@@ -263,22 +263,10 @@ data class ReaderAudioManifest(
             val ranges = mutableListOf<IntRange>()
             val names = mutableSetOf<String>()
 
-            when {
-                trimmedKey == "*" || trimmedKey.equals("default", ignoreCase = true) -> isDefault = true
-                singleIntRegex.matches(trimmedKey) -> {
-                    val idx = trimmedKey.toIntOrNull() ?: return
-                    ranges.add(idx..idx)
-                }
-                rangeRegex.matches(trimmedKey) -> {
-                    val match = rangeRegex.matchEntire(trimmedKey) ?: return
-                    val start = match.groupValues[1].toIntOrNull() ?: return
-                    val endRaw = match.groupValues[2]
-                    val end = if (endRaw.isEmpty()) Int.MAX_VALUE else endRaw.toIntOrNull() ?: return
-                    if (end >= start) {
-                        ranges.add(start..end)
-                    }
-                }
-                else -> names.add(trimmedKey.substringAfterLast('/').lowercase())
+            if (trimmedKey == "*" || trimmedKey.equals("default", ignoreCase = true)) {
+                isDefault = true
+            } else {
+                parsePageSelectorText(trimmedKey, ranges, names)
             }
 
             if (!isDefault && ranges.isEmpty() && names.isEmpty()) return
@@ -346,6 +334,14 @@ data class ReaderAudioManifest(
                 return
             }
             val text = primitive.contentOrNull?.trim()?.takeIf { it.isNotEmpty() } ?: return
+            parsePageSelectorText(text, ranges, names)
+        }
+
+        private fun parsePageSelectorText(
+            text: String,
+            ranges: MutableList<IntRange>,
+            names: MutableSet<String>,
+        ) {
             when {
                 singleIntRegex.matches(text) -> text.toIntOrNull()?.let { ranges.add(it..it) }
                 rangeRegex.matches(text) -> {
@@ -371,26 +367,8 @@ data class ReaderAudioManifest(
             allowSilence: Boolean,
         ): AudioSpec? =
             when (element) {
-                is JsonNull ->
-                    if (allowSilence) {
-                        AudioSpec(trackPath = null, volume = 1f, loop = defaultLoop)
-                    } else {
-                        null
-                    }
-                is JsonPrimitive -> {
-                    if (!element.isString) return null
-                    val raw = element.content
-                    if (raw.isBlank()) {
-                        if (allowSilence) {
-                            AudioSpec(trackPath = null, volume = 1f, loop = defaultLoop)
-                        } else {
-                            null
-                        }
-                    } else {
-                        val safe = resolveRelativeAudioPath(raw) ?: return null
-                        AudioSpec(trackPath = safe, volume = 1f, loop = defaultLoop)
-                    }
-                }
+                is JsonPrimitive ->
+                    parsePathSpec(element, volume = 1f, loop = defaultLoop, allowSilence = allowSilence)
                 is JsonObject -> {
                     val pathElement =
                         element["file"]
@@ -400,28 +378,36 @@ data class ReaderAudioManifest(
                             ?: element["url"]
                     val volume = ((element["volume"] as? JsonPrimitive)?.floatOrNull ?: 1f).coerceIn(0f, 1f)
                     val loop = (element["loop"] as? JsonPrimitive)?.booleanOrNull ?: defaultLoop
-                    when (pathElement) {
-                        null, is JsonNull ->
-                            if (allowSilence && pathElement is JsonNull) {
-                                AudioSpec(trackPath = null, volume = volume, loop = loop)
-                            } else {
-                                null
-                            }
-                        is JsonPrimitive -> {
-                            if (!pathElement.isString) return null
-                            val raw = pathElement.content
-                            if (raw.isBlank()) {
-                                if (allowSilence) {
-                                    AudioSpec(trackPath = null, volume = volume, loop = loop)
-                                } else {
-                                    null
-                                }
-                            } else {
-                                val safe = resolveRelativeAudioPath(raw) ?: return null
-                                AudioSpec(trackPath = safe, volume = volume, loop = loop)
-                            }
+                    parsePathSpec(pathElement, volume = volume, loop = loop, allowSilence = allowSilence)
+                }
+                else -> null
+            }
+
+        private fun parsePathSpec(
+            pathElement: JsonElement?,
+            volume: Float,
+            loop: Boolean,
+            allowSilence: Boolean,
+        ): AudioSpec? =
+            when (pathElement) {
+                is JsonNull ->
+                    if (allowSilence) {
+                        AudioSpec(trackPath = null, volume = volume, loop = loop)
+                    } else {
+                        null
+                    }
+                is JsonPrimitive -> {
+                    if (!pathElement.isString) return null
+                    val raw = pathElement.content
+                    if (raw.isBlank()) {
+                        if (allowSilence) {
+                            AudioSpec(trackPath = null, volume = volume, loop = loop)
+                        } else {
+                            null
                         }
-                        else -> null
+                    } else {
+                        val safe = resolveRelativeAudioPath(raw) ?: return null
+                        AudioSpec(trackPath = safe, volume = volume, loop = loop)
                     }
                 }
                 else -> null

@@ -539,48 +539,20 @@ class StatsDetailsController :
     }
 
     private fun onChipClear(kind: StatsFilterKind) {
-        when (kind) {
-            StatsFilterKind.CATEGORY -> {
-                if (presenter.selectedCategory.isNotEmpty()) {
-                    presenter.selectedCategory = mutableSetOf()
-                    resetAndSetup(keepAdapter = true)
-                } else {
-                    onChipClick(kind)
-                }
+        val selected: MutableSet<*>? =
+            when (kind) {
+                StatsFilterKind.CATEGORY -> presenter.selectedCategory
+                StatsFilterKind.SOURCE -> presenter.selectedSource
+                StatsFilterKind.STATUS -> presenter.selectedStatus
+                StatsFilterKind.SERIES_TYPE -> presenter.selectedSeriesType
+                StatsFilterKind.LANGUAGE -> presenter.selectedLanguage
+                StatsFilterKind.STAT -> null
             }
-            StatsFilterKind.SOURCE -> {
-                if (presenter.selectedSource.isNotEmpty()) {
-                    presenter.selectedSource = mutableSetOf()
-                    resetAndSetup(keepAdapter = true)
-                } else {
-                    onChipClick(kind)
-                }
-            }
-            StatsFilterKind.STATUS -> {
-                if (presenter.selectedStatus.isNotEmpty()) {
-                    presenter.selectedStatus = mutableSetOf()
-                    resetAndSetup(keepAdapter = true)
-                } else {
-                    onChipClick(kind)
-                }
-            }
-            StatsFilterKind.SERIES_TYPE -> {
-                if (presenter.selectedSeriesType.isNotEmpty()) {
-                    presenter.selectedSeriesType = mutableSetOf()
-                    resetAndSetup(keepAdapter = true)
-                } else {
-                    onChipClick(kind)
-                }
-            }
-            StatsFilterKind.LANGUAGE -> {
-                if (presenter.selectedLanguage.isNotEmpty()) {
-                    presenter.selectedLanguage = mutableSetOf()
-                    resetAndSetup(keepAdapter = true)
-                } else {
-                    onChipClick(kind)
-                }
-            }
-            StatsFilterKind.STAT -> onChipClick(kind)
+        if (selected != null && selected.isNotEmpty()) {
+            selected.clear()
+            resetAndSetup(keepAdapter = true)
+        } else {
+            onChipClick(kind)
         }
     }
 

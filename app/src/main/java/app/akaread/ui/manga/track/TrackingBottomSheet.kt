@@ -741,10 +741,6 @@ class TrackingBottomSheet(
         selection: Int,
     ) {
         presenter.setStatus(item, selection)
-        refreshItem(item)
-    }
-
-    private fun refreshItem(item: TrackItem) {
         refreshTrack(item.service)
     }
 
@@ -764,7 +760,7 @@ class TrackingBottomSheet(
         score: Int,
     ) {
         presenter.setScore(item, score)
-        refreshItem(item)
+        refreshTrack(item.service)
     }
 
     private fun setChaptersRead(
@@ -772,7 +768,7 @@ class TrackingBottomSheet(
         chaptersRead: Int,
     ) {
         presenter.setLastChapterRead(item, chaptersRead)
-        refreshItem(item)
+        refreshTrack(item.service)
     }
 
     private fun removeTracker(

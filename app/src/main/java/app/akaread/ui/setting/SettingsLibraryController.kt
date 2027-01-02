@@ -96,19 +96,6 @@ class SettingsLibraryController : ComposeSettingsController() {
                     key = Keys.showLibrarySearchSuggestions
                     titleRes = R.string.search_suggestions
                     summaryRes = R.string.search_tips_show_periodically
-
-                    onChange {
-                        it as Boolean
-                        if (it) {
-                            launchIO {
-                                LibraryPresenter.setSearchSuggestion(preferences, db, AppGraph.get().sourceManager)
-                            }
-                        } else {
-                            DelayedLibrarySuggestionsJob.setupTask(context, false)
-                            preferences.librarySearchSuggestion().set("")
-                        }
-                        true
-                    }
                 }
 
                 preference {
@@ -116,10 +103,6 @@ class SettingsLibraryController : ComposeSettingsController() {
                     isPersistent = false
                     titleRes = R.string.display_options
                     summaryRes = R.string.can_be_found_in_library_filters
-
-                    onClick {
-                        TabbedLibraryDisplaySheet(this@SettingsLibraryController).show()
-                    }
                 }
 
                 val columnValues = (LibraryGridColumns.AUTO..LibraryGridColumns.MAX_COLUMNS).toList()
@@ -202,10 +185,9 @@ class SettingsLibraryController : ComposeSettingsController() {
                 preference {
                     key = "edit_categories"
                     isPersistent = false
-                    val catCount = db.getCategories().executeAsBlocking().size
+                    val catCount = dbCategories.size
                     titleRes = if (catCount > 0) R.string.edit_categories else R.string.add_categories
                     if (catCount > 0) summary = context.resources.getQuantityString(R.plurals.category_plural, catCount, catCount)
-                    onClick { router.pushController(CategoryController().withFadeTransaction()) }
                 }
                 intListPreference(activity) {
                     key = Keys.defaultCategory
@@ -251,15 +233,6 @@ class SettingsLibraryController : ComposeSettingsController() {
                         )
                     entryValues = listOf(0, 12, 24, 48, 72, 168)
                     defaultValue = 24
-
-                    onChange { newValue ->
-                        val interval = newValue as Int
-                        if (interval > 0) {
-                            (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
-                        }
-                        LibraryUpdateJob.setupTask(context, interval)
-                        true
-                    }
                 }
                 multiSelectListPreferenceMat(activity) {
                     bindTo(preferences.libraryUpdateDeviceRestriction())
@@ -271,12 +244,6 @@ class SettingsLibraryController : ComposeSettingsController() {
 
                     preferences.libraryUpdateInterval().asImmediateFlowIn(viewScope) {
                         isVisible = it > 0
-                    }
-
-                    onChange {
-                        // Post to event looper to allow the preference to be updated.
-                        viewScope.launchUI { LibraryUpdateJob.setupTask(context) }
-                        true
                     }
                 }
 

@@ -45,7 +45,7 @@ class StatsPresenter(
             mangaDistinct = distinct,
             tracksByMangaId = tracksByManga,
             globalUpdateCount = getGlobalUpdateManga(library).count(),
-            chaptersDownloaded = distinct.sumOf { getDownloadCount(it) },
+            chaptersDownloaded = distinct.sumOf { downloadManager.getDownloadCount(it) },
             readDurationText = getReadDuration(),
             sourcesCount = getSources().count(),
             trackersCount = getLoggedTrackers().count(),
@@ -80,8 +80,6 @@ class StatsPresenter(
                     FetchInterval.shouldSkipForReleasePeriod(restrictions, manga.next_update, fetchWindowUpperBound)
             }
     }
-
-    fun getDownloadCount(manga: LibraryManga): Int = downloadManager.getDownloadCount(manga)
 
     fun get10PointScore(track: Track): Float? {
         val service = trackManager.getService(track.sync_id)

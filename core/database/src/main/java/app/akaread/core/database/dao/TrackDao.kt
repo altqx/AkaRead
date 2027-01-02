@@ -57,31 +57,10 @@ interface TrackDao {
 
     // Room @Upsert falls back to UPDATE WHERE _id = 0 when a unique (manga_id, sync_id) conflict hits with id == 0.
     @Transaction
-    suspend fun upsert(track: TrackEntity): Long {
-        val existingId = getIdByMangaIdAndSyncId(track.mangaId, track.syncId)
-        return when {
-            existingId != null -> {
-                updateRaw(track.copy(id = existingId))
-                -1L
-            }
-            track.id != 0L && updateRaw(track) > 0 -> -1L
-            else -> insertRaw(track)
-        }
-    }
+    suspend fun upsert(track: TrackEntity): Long = upsertSingle(track)
 
     @Transaction
-    suspend fun upsertAll(tracks: List<TrackEntity>): List<Long> =
-        tracks.map { track ->
-            val existingId = getIdByMangaIdAndSyncId(track.mangaId, track.syncId)
-            when {
-                existingId != null -> {
-                    updateRaw(track.copy(id = existingId))
-                    -1L
-                }
-                track.id != 0L && updateRaw(track) > 0 -> -1L
-                else -> insertRaw(track)
-            }
-        }
+    suspend fun upsertAll(tracks: List<TrackEntity>): List<Long> = tracks.map { upsertSingle(it) }
 
     @Query("DELETE FROM manga_sync WHERE manga_id = :mangaId AND sync_id = :syncId")
     suspend fun deleteByMangaIdAndSyncId(
@@ -97,4 +76,16 @@ interface TrackDao {
 
     @Query("DELETE FROM manga_sync WHERE _id = :id")
     suspend fun deleteById(id: Long)
+}
+
+private suspend fun TrackDao.upsertSingle(track: TrackEntity): Long {
+    val existingId = getIdByMangaIdAndSyncId(track.mangaId, track.syncId)
+    return when {
+        existingId != null -> {
+            updateRaw(track.copy(id = existingId))
+            -1L
+        }
+        track.id != 0L && updateRaw(track) > 0 -> -1L
+        else -> insertRaw(track)
+    }
 }

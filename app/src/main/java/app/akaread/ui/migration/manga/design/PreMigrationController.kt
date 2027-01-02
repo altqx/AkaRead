@@ -6,7 +6,6 @@ import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
-import android.widget.FrameLayout
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
@@ -16,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import app.akaread.di.fromAppGraph
 import com.bluelinelabs.conductor.Router
-import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import app.akaread.R
 import app.akaread.data.preference.PreferencesHelper
@@ -40,7 +38,6 @@ import app.akaread.ui.migration.manga.design.compose.PreMigrationUiState
 import app.akaread.ui.migration.manga.process.MigrationListController
 import app.akaread.ui.migration.manga.process.MigrationProcedureConfig
 import app.akaread.util.compose.AppComposeTheme
-import app.akaread.util.view.expand
 import app.akaread.util.view.withFadeTransaction
 
 class PreMigrationController(
@@ -134,15 +131,6 @@ class PreMigrationController(
         if (dialog?.isShowing != true) {
             dialog = MigrationBottomSheetDialog(activity, this)
             dialog?.show()
-            val bottomSheet =
-                dialog?.findViewById<FrameLayout>(
-                    com.google.android.material.R.id.design_bottom_sheet,
-                )
-            if (bottomSheet != null) {
-                val behavior: BottomSheetBehavior<*> = BottomSheetBehavior.from(bottomSheet)
-                behavior.expand()
-                behavior.skipCollapsed = true
-            }
         }
     }
 

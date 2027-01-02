@@ -13,13 +13,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.doOnLayout
 import coil3.request.ImageRequest
 import com.bluelinelabs.conductor.ControllerChangeHandler
 import com.bluelinelabs.conductor.ControllerChangeType
@@ -47,6 +43,7 @@ import app.akaread.ui.main.compose.recordAppBarScrollProgress
 import app.akaread.ui.main.compose.recordBottomBarHiddenProgress
 import app.akaread.ui.main.compose.rememberShellContentPadding
 import app.akaread.ui.manga.MangaDetailsController
+import app.akaread.ui.source.SearchHistoryInsetsHelper
 import app.akaread.ui.source.browse.compose.BrowseMangaUi
 import app.akaread.ui.source.browse.compose.BrowseSourceScreen
 import app.akaread.ui.source.browse.compose.BrowseSourceUiState
@@ -69,10 +66,8 @@ import app.akaread.util.system.connectivityManager
 import app.akaread.util.system.openInBrowser
 import app.akaread.util.system.toast
 import app.akaread.util.view.activityBinding
-import app.akaread.util.view.fullAppBarHeight
 import app.akaread.util.view.isControllerVisible
 import app.akaread.util.view.previousController
-import app.akaread.util.view.requestApplyInsetsWhenAttached
 import app.akaread.util.view.requestFilePermissionsSafe
 import app.akaread.di.fromAppGraph
 import app.akaread.util.view.setOnQueryTextChangeListener
@@ -100,19 +95,11 @@ open class BrowseSourceController(
         },
     )
 
-    constructor(source: CatalogueSource) : this(
-        Bundle().apply {
-            putLong(SOURCE_ID_KEY, source.id)
-        },
-    )
-
     private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
 
     private var snack: Snackbar? = null
 
     private var uiState by mutableStateOf(BrowseSourceUiState())
-    private var topPaddingPx by mutableIntStateOf(0)
-    private var bottomPaddingPx by mutableIntStateOf(0)
     private var coverContext: Context? = null
     private val coverRequestCache = mutableMapOf<Long, Pair<String?, ImageRequest>>()
     private val displayItems = mutableListOf<BrowseSourceItem>()
@@ -142,7 +129,6 @@ open class BrowseSourceController(
                     showProgressBar()
                     clearDisplayItems()
                     presenter.setSourceFilter(presenter.sourceFilters)
-                    syncUiState()
                 }
                 syncUiState()
                 result
@@ -159,6 +145,11 @@ open class BrowseSourceController(
                 recordAppBarScrollProgress(0f)
             },
         )
+
+    private val historyInsets =
+        SearchHistoryInsetsHelper(this, searchHistory) {
+            if (uiState.showFloatingBar) floatingBarHeightPx else 0
+        }
 
     private var filterSheet: SourceFilterSheet? = null
     private var lastPosition: Int = -1
@@ -196,9 +187,9 @@ open class BrowseSourceController(
 
         coverContext = activity ?: binding.composeView.context
         binding.setOwnersFrom(activity ?: binding.composeView.context)
-        setupWindowInsets()
+        historyInsets.attach(binding.composeView)
         searchHistory.setUp()
-        updateHistoryPadding()
+        historyInsets.updatePadding()
 
         activityBinding?.appBar?.y = 0f
         activityBinding?.appBar?.lockYPos = true
@@ -246,7 +237,7 @@ open class BrowseSourceController(
                         onFirstVisibleIndexChange = { lastReportedScrollIndex = it },
                         onBarHeightChange = { height ->
                             floatingBarHeightPx = height
-                            updateHistoryPadding()
+                            historyInsets.updatePadding()
                         },
                     )
                 }
@@ -266,7 +257,7 @@ open class BrowseSourceController(
         setTitle()
         activity?.invalidateOptionsMenu()
         syncUiState()
-        updateHistoryPadding()
+        historyInsets.updatePadding()
         requestFilePermissionsSafe(301, preferences, presenter.source is LocalSource)
     }
 
@@ -277,33 +268,6 @@ open class BrowseSourceController(
         } else if (router.backstack.any { it.controller === this }) {
             router.popController(this)
         }
-    }
-
-    private fun setupWindowInsets() {
-        val composeView = binding.composeView
-        ViewCompat.setOnApplyWindowInsetsListener(composeView) { _, insets ->
-            val systemInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            topPaddingPx = systemInsets.top + (fullAppBarHeight ?: 0)
-            bottomPaddingPx =
-                insets
-                    .getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
-                    .bottom
-            updateHistoryPadding()
-            insets
-        }
-        composeView.requestApplyInsetsWhenAttached()
-        activityBinding?.appBar?.doOnLayout { composeView.requestApplyInsets() }
-    }
-
-    private fun updateHistoryPadding() {
-        if (!isBindingInitialized) return
-        val appBar = activityBinding?.appBar
-        val visibleAppBarHeight =
-            ((appBar?.height ?: 0) + (appBar?.translationY ?: 0f)).toInt().coerceAtLeast(0)
-        searchHistory.view?.setContentPadding(
-            top = visibleAppBarHeight.takeIf { it > 0 } ?: topPaddingPx,
-            bottom = bottomPaddingPx + if (uiState.showFloatingBar) floatingBarHeightPx else 0,
-        )
     }
 
     override fun onDestroyView(view: View) {

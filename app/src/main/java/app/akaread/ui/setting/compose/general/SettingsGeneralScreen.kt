@@ -18,7 +18,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.preference.PreferenceManager
 import app.akaread.R
 import app.akaread.data.notification.LiveUpdateNotificationHelper
 import app.akaread.data.preference.PreferencesHelper
@@ -33,7 +32,6 @@ import app.akaread.ui.setting.compose.SingleChoiceDialog
 import app.akaread.ui.setting.compose.SwitchPreferenceRow
 import app.akaread.ui.setting.compose.collectAsState
 import app.akaread.ui.setting.compose.rememberScrollToKeyEffect
-import com.fredporciuncula.flow.preferences.FlowSharedPreferences
 import java.util.Date
 import app.akaread.data.preference.PreferenceKeys as Keys
 
@@ -89,13 +87,11 @@ fun SettingsGeneralScreen(
     }
     val supportsQsTilePinning = remember { QuickSettingsTileSync.canRequestAddTile() }
 
-    val flowPrefs =
-        remember { FlowSharedPreferences(PreferenceManager.getDefaultSharedPreferences(context)) }
-    val showSeriesPref = remember { flowPrefs.getBoolean(Keys.showSeriesInShortcuts, true) }
+    val showSeriesPref = remember(preferences) { preferences.getBooleanPref(Keys.showSeriesInShortcuts, true) }
     val showSeriesInShortcuts by showSeriesPref.collectAsState()
-    val showSourcesPref = remember { flowPrefs.getBoolean(Keys.showSourcesInShortcuts, true) }
+    val showSourcesPref = remember(preferences) { preferences.getBooleanPref(Keys.showSourcesInShortcuts, true) }
     val showSourcesInShortcuts by showSourcesPref.collectAsState()
-    val openChapterPref = remember { flowPrefs.getBoolean(Keys.openChapterInShortcuts, true) }
+    val openChapterPref = remember(preferences) { preferences.getBooleanPref(Keys.openChapterInShortcuts, true) }
     val openChapterInShortcuts by openChapterPref.collectAsState()
 
     val shouldAutoUpdate by

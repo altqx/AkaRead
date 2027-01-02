@@ -1,6 +1,7 @@
 package app.akaread.ui.setting
 
 import android.app.StatusBarManager
+import android.content.Context
 import android.content.Intent
 import android.content.res.XmlResourceParser
 import android.os.Build
@@ -42,7 +43,7 @@ class SettingsGeneralController : ComposeSettingsController() {
     @Composable
     override fun ComposeContent() {
         val context = LocalContext.current
-        val languageOptions = remember { buildLanguageOptions() }
+        val languageOptions = remember(context) { buildLanguageOptions(context) }
         val languageTitle =
             stringResource(R.string.language).let {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
@@ -134,13 +135,10 @@ class SettingsGeneralController : ComposeSettingsController() {
         AppCompatDelegate.setApplicationLocales(appLocale)
     }
 
-    private fun buildLanguageOptions(): LanguageOptions {
-        val ctx =
-            applicationContext
-                ?: return LanguageOptions(entries = listOf(""), entryValues = listOf(""), selectedIndex = 0)
+    private fun buildLanguageOptions(context: Context): LanguageOptions {
         val locales = mutableListOf<String>()
         val availLocales = Locale.getAvailableLocales()
-        ctx.resources.getXml(R.xml.locales_config).use { parser ->
+        context.resources.getXml(R.xml.locales_config).use { parser ->
             while (parser.next() != XmlResourceParser.END_DOCUMENT) {
                 if (parser.eventType == XmlResourceParser.START_TAG && parser.name == "locale") {
                     val locale =
@@ -170,7 +168,7 @@ class SettingsGeneralController : ComposeSettingsController() {
                 }
         val localArray = localesMap.keys.toTypedArray()
         val localeList = LocaleListCompat.create(*localArray)
-        val sysDef = ctx.systemLangContext.getString(R.string.system_default)
+        val sysDef = context.systemLangContext.getString(R.string.system_default)
         val entries =
             listOf(sysDef) +
                 localesMap.keys.map { locale ->
@@ -235,15 +233,6 @@ class SettingsGeneralController : ComposeSettingsController() {
             preference {
                 key = "pref_manage_notifications"
                 titleRes = R.string.pref_manage_notifications
-                onClick {
-                    val intent =
-                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                        }
-                    runCatching { startActivity(intent) }.onFailure {
-                        activity?.toast(it.message ?: context.getString(R.string.unknown_error))
-                    }
-                }
             }
             if (LiveUpdateNotificationHelper.supportsLiveUpdates()) {
                 switchPreference {
@@ -320,76 +309,13 @@ class SettingsGeneralController : ComposeSettingsController() {
                             }
                         }
                     dialogTitleRes = R.string.language
-                    val locales = mutableListOf<String>()
-                    val availLocales = Locale.getAvailableLocales()
-                    resources?.getXml(R.xml.locales_config).use { parser ->
-                        parser ?: return@use
-                        while (parser.next() != XmlResourceParser.END_DOCUMENT) {
-                            if (parser.eventType == XmlResourceParser.START_TAG && parser.name == "locale") {
-                                val locale =
-                                    parser.getAttributeValue(
-                                        "http://schemas.android.com/apk/res/android",
-                                        "name",
-                                    ) ?: continue
-                                if (availLocales.contains(Locale.forLanguageTag(locale))) {
-                                    locales.add(locale)
-                                }
-                            }
-                        }
-                    }
-                    val localesMap =
-                        locales
-                            .associateBy { Locale.forLanguageTag(it) }
-                            .toSortedMap { locale1, locale2 ->
-                                val l1 =
-                                    locale1
-                                        .getDisplayName(locale1)
-                                        .replaceFirstChar { it.uppercase(locale1) }
-                                val l2 =
-                                    locale2
-                                        .getDisplayName(locale2)
-                                        .replaceFirstChar { it.uppercase(locale2) }
-                                l1.compareToCaseInsensitiveNaturalOrder(l2)
-                            }
-                    val localArray = localesMap.keys.toTypedArray()
-                    val localeList = LocaleListCompat.create(*localArray)
-                    val sysDef = context.systemLangContext.getString(R.string.system_default)
-                    entries = listOf(sysDef) +
-                        localesMap.keys.map { locale ->
-                            locale.getDisplayName(locale).replaceFirstChar { it.uppercase(locale) }
-                        }
-                    entryValues = listOf("") + localesMap.values
+                    val languageOptions = buildLanguageOptions(context)
+                    entries = languageOptions.entries
+                    entryValues = languageOptions.entryValues
                     defaultValue = ""
-                    val locale =
-                        AppCompatDelegate
-                            .getApplicationLocales()
-                            .getFirstMatch(locales.toTypedArray())
-                    if (locale != null) {
-                        tempValue = localArray.indexOf(
-                            if (locales.contains(locale.toLanguageTag())) {
-                                locale
-                            } else {
-                                localeList.getFirstMatch(arrayOf(locale.toLanguageTag()))
-                            },
-                        ) + 1
-                        tempEntry =
-                            locale.getDisplayName(locale).replaceFirstChar { it.uppercase(locale) }
-                    }
-
-                    onChange {
-                        val value = it as String
-                        val appLocale: LocaleListCompat =
-                            if (value.isBlank()) {
-                                preferences.appLanguage().delete()
-                                LocaleListCompat.getEmptyLocaleList()
-                            } else {
-                                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                                    preferences.appLanguage().set(value)
-                                }
-                                LocaleListCompat.forLanguageTags(value)
-                            }
-                        AppCompatDelegate.setApplicationLocales(appLocale)
-                        true
+                    if (languageOptions.selectedIndex > 0) {
+                        tempValue = languageOptions.selectedIndex
+                        tempEntry = languageOptions.entries.getOrNull(languageOptions.selectedIndex)
                     }
                 }
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {

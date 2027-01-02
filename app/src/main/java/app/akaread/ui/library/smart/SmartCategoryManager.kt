@@ -112,14 +112,12 @@ class SmartCategoryManager(
         return BUILT_IN_PRESETS
     }
 
-    fun compileQuery(query: String): QueryNode = QueryNode.from(query)
-
     fun evaluate(
         smartCategory: SmartCategory,
         items: List<LibraryItem>,
         nowMillis: Long = System.currentTimeMillis(),
     ): List<LibraryItem> {
-        val ast = compileQuery(smartCategory.query)
+        val ast = QueryNode.from(smartCategory.query)
         return items.filter { ast.matches(it, nowMillis = nowMillis) }
     }
 
@@ -131,7 +129,7 @@ class SmartCategoryManager(
         matchesSource: (LibraryManga, String) -> Boolean = { _, _ -> false },
         sourceName: (LibraryManga) -> String = { "" },
     ): List<LibraryManga> {
-        val ast = compileQuery(smartCategory.query)
+        val ast = QueryNode.from(smartCategory.query)
         return series.filter { entry ->
             ast.matches(
                 manga = entry,

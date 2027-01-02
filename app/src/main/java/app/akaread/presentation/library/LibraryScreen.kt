@@ -21,6 +21,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -38,15 +39,18 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
@@ -907,30 +911,15 @@ fun LibraryScreen(
                         var entered by remember { mutableStateOf(false) }
                         LaunchedEffect(Unit) { entered = true }
                         Box(modifier = Modifier.fillMaxSize()) {
-                            BulkActionBar(
+                            LibraryBulkActionBar(
                                 visible = entered && selectionActiveState.value,
                                 actions = selectionActionsState.value,
+                                startPadding = startPaddingState.value,
+                                endPadding = endPaddingState.value,
+                                bottomPadding = bottomPaddingState.value,
+                                onSelectionAction = onSelectionActionState.value,
+                                onDownloadOptionSelected = onDownloadOptionSelectedState.value,
                                 blurState = shellBlurState,
-                                onActionClick = { actionId ->
-                                    LibrarySelectionAction.entries
-                                        .firstOrNull { it.name == actionId }
-                                        ?.let(onSelectionActionState.value)
-                                },
-                                onDropdownItemClick = { actionId, itemId ->
-                                    if (actionId == LibrarySelectionAction.DOWNLOAD_UNREAD.name) {
-                                        BulkDownloadOption.entries
-                                            .firstOrNull { it.name == itemId }
-                                            ?.let(onDownloadOptionSelectedState.value)
-                                    }
-                                },
-                                modifier =
-                                    Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .padding(
-                                            start = startPaddingState.value,
-                                            end = endPaddingState.value,
-                                            bottom = bottomPaddingState.value,
-                                        ),
                             )
                         }
                     }
@@ -957,25 +946,52 @@ fun LibraryScreen(
             }
 
             if (mainShellState == null) {
-                BulkActionBar(
+                LibraryBulkActionBar(
                     visible = state.selectionMode.isActive,
                     actions = selectionActions,
-                    onActionClick = { actionId ->
-                        LibrarySelectionAction.entries.firstOrNull { it.name == actionId }?.let(onSelectionAction)
-                    },
-                    onDropdownItemClick = { actionId, itemId ->
-                        if (actionId == LibrarySelectionAction.DOWNLOAD_UNREAD.name) {
-                            BulkDownloadOption.entries.firstOrNull { it.name == itemId }?.let(onDownloadOptionSelected)
-                        }
-                    },
-                    modifier =
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(start = startPadding, end = endPadding, bottom = bottomPadding),
+                    startPadding = startPadding,
+                    endPadding = endPadding,
+                    bottomPadding = bottomPadding,
+                    onSelectionAction = onSelectionAction,
+                    onDownloadOptionSelected = onDownloadOptionSelected,
                 )
             }
         }
     }
+}
+
+@Composable
+private fun BoxScope.LibraryBulkActionBar(
+    visible: Boolean,
+    actions: List<BulkActionItem>,
+    startPadding: Dp,
+    endPadding: Dp,
+    bottomPadding: Dp,
+    onSelectionAction: (LibrarySelectionAction) -> Unit,
+    onDownloadOptionSelected: (BulkDownloadOption) -> Unit,
+    blurState: HazeState? = null,
+) {
+    BulkActionBar(
+        visible = visible,
+        actions = actions,
+        blurState = blurState,
+        onActionClick = { actionId ->
+            LibrarySelectionAction.entries
+                .firstOrNull { it.name == actionId }
+                ?.let(onSelectionAction)
+        },
+        onDropdownItemClick = { actionId, itemId ->
+            if (actionId == LibrarySelectionAction.DOWNLOAD_UNREAD.name) {
+                BulkDownloadOption.entries
+                    .firstOrNull { it.name == itemId }
+                    ?.let(onDownloadOptionSelected)
+            }
+        },
+        modifier =
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(start = startPadding, end = endPadding, bottom = bottomPadding),
+    )
 }
 
 private data class ContinuousCategorySection(
@@ -1347,19 +1363,16 @@ private fun LibraryContinuousContent(
             buildContinuousSections(state, groupType, showCategoryHeaders)
         }
     val categoryHeaderIndices = remember(sections) { sections.map { it.headerItemIndex } }
-    val currentHeaderIndices by rememberUpdatedState(categoryHeaderIndices)
-    val currentOnScrollToCategoryConsumed by rememberUpdatedState(onScrollToCategoryConsumed)
-    val currentOnVisibleCategoryChanged by rememberUpdatedState(onVisibleCategoryChanged)
-    val currentOnPageScrollStateChanged by rememberUpdatedState(onPageScrollStateChanged)
+    val headerCallbacks =
+        CategoryHeaderCallbacks(
+            onToggleCollapse = onCategoryToggleCollapse,
+            onSelectAll = onCategorySelectAllClick,
+            onSortClick = onCategorySortClick,
+            onShuffleClick = onCategoryShuffleClick,
+            onRefreshClick = onCategoryRefreshClick,
+            onManageClick = onCategoryManageClick,
+        )
 
-    val globalSearchQuery = state.globalSearchQuery
-    val selectedIds = state.selectionMode.selectedIds
-    val selectionActive = state.selectionMode.isActive
-    val layoutDirection = LocalLayoutDirection.current
-    val baseStart = contentPadding.calculateStartPadding(layoutDirection)
-    val baseEnd = contentPadding.calculateEndPadding(layoutDirection)
-    val baseTop = contentPadding.calculateTopPadding()
-    val baseBottom = contentPadding.calculateBottomPadding()
     val labelForContinuousIndex: (Int) -> String = { itemIndex ->
         if (!isSingleCategory) {
             val secIdx = categoryHeaderIndices.indexOfLast { it <= itemIndex }.coerceAtLeast(0)
@@ -1381,60 +1394,202 @@ private fun LibraryContinuousContent(
         }
     }
 
-    if (state.displayMode == LibraryDisplayMode.LIST) {
-        val listState = rememberLazyListState()
-        RegisterScrollOffsetProvider(scrollOffsetProviders, CONTINUOUS_SCROLL_KEY, listState) {
-            listState.scrollOffsetFromTopPx()
-        }
-        val programmaticScrollCount = remember { AtomicInteger(0) }
-        LaunchedEffect(listState) {
-            launch {
-                snapshotFlow {
-                    val headers = currentHeaderIndices
-                    val firstVisible = listState.firstVisibleItemIndex
-                    val idx = headers.indexOfLast { it <= firstVisible }
-                    if (idx >= 0) idx else 0
-                }.distinctUntilChanged().collect { idx ->
-                    if (programmaticScrollCount.get() == 0) {
-                        currentOnVisibleCategoryChanged(idx)
+    LibraryItemsLayout(
+        state = state,
+        contentPadding = contentPadding,
+        labelForIndex = labelForContinuousIndex,
+        onGlobalSearchClick = onGlobalSearchClick,
+        onFastScrollDraggingChanged = onFastScrollDraggingChanged,
+        scrollEffects = { adapter ->
+            ContinuousScrollEffects(
+                adapter = adapter,
+                scrollOffsetProviders = scrollOffsetProviders,
+                categoryHeaderIndices = categoryHeaderIndices,
+                scrollToCategoryIndex = scrollToCategoryIndex,
+                scrollToCategoryToken = scrollToCategoryToken,
+                scrollToTopToken = state.scrollToTopToken,
+                onScrollToCategoryConsumed = onScrollToCategoryConsumed,
+                onVisibleCategoryChanged = onVisibleCategoryChanged,
+                onPageScrollStateChanged = onPageScrollStateChanged,
+            )
+        },
+        listContent = {
+            sections.forEachIndexed { sectionPos, section ->
+                val category = section.category
+                val catKey = "${groupType}_${section.categoryIndex}_${category.id ?: "none"}"
+                if (showCategoryHeaders) {
+                    val previousCollapsed = sectionPos > 0 && sections[sectionPos - 1].category.isHidden
+                    item(key = "header_$catKey", contentType = CONTENT_TYPE_CATEGORY_HEADER) {
+                        ContinuousCategoryHeaderItem(
+                            category = category,
+                            isFirst = sectionPos == 0,
+                            previousCollapsed = previousCollapsed,
+                            isSingleCategory = isSingleCategory,
+                            state = state,
+                            callbacks = headerCallbacks,
+                            modifier = Modifier.animateItem(),
+                        )
                     }
                 }
-            }
-            launch {
-                snapshotFlow {
-                    val firstVisible = listState.firstVisibleItemIndex
-                    val idx = currentHeaderIndices.indexOfLast { it <= firstVisible }.coerceAtLeast(0)
-                    val atTop = firstVisible == 0 && listState.firstVisibleItemScrollOffset == 0
-                    Triple(idx, atTop, listState.isScrollInProgress)
-                }.distinctUntilChanged().collect { (catIdx, atTop, scrolling) ->
-                    currentOnPageScrollStateChanged(catIdx, atTop, scrolling)
+                itemsIndexed(
+                    items = section.items,
+                    key = { index, item -> section.itemKeys.getOrElse(index) { "cat_${catKey}_manga_${item.id}#$index" } },
+                    contentType = { _, _ -> CONTENT_TYPE_LIST_ITEM },
+                ) { index, item ->
+                    LibraryMangaListRow(
+                        item = item,
+                        index = index,
+                        lastIndex = section.items.lastIndex,
+                        state = state,
+                        onItemClick = onItemClick,
+                        onItemLongClick = onItemLongClick,
+                        onStartReadingClick = onStartReadingClick,
+                    )
                 }
             }
-        }
-        LaunchedEffect(scrollToCategoryToken) {
-            if (scrollToCategoryToken == 0) return@LaunchedEffect
-            try {
-                val target = currentHeaderIndices.getOrNull(scrollToCategoryIndex) ?: return@LaunchedEffect
-                programmaticScrollCount.incrementAndGet()
-                try {
-                    listState.fastAnimateScrollToItem(target)
-                } finally {
-                    programmaticScrollCount.decrementAndGet()
+        },
+        staggeredContent = {
+            val itemContentType = staggeredContentType(state.displayMode)
+            sections.forEachIndexed { sectionPos, section ->
+                val category = section.category
+                val catKey = "${groupType}_${section.categoryIndex}_${category.id ?: "none"}"
+                if (showCategoryHeaders) {
+                    val previousCollapsed = sectionPos > 0 && sections[sectionPos - 1].category.isHidden
+                    item(
+                        key = "header_$catKey",
+                        span = StaggeredGridItemSpan.FullLine,
+                        contentType = CONTENT_TYPE_CATEGORY_HEADER,
+                    ) {
+                        ContinuousCategoryHeaderItem(
+                            category = category,
+                            isFirst = sectionPos == 0,
+                            previousCollapsed = previousCollapsed,
+                            isSingleCategory = isSingleCategory,
+                            state = state,
+                            callbacks = headerCallbacks,
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
                 }
-            } finally {
-                currentOnScrollToCategoryConsumed(scrollToCategoryToken)
-            }
-        }
-        LaunchedEffect(state.scrollToTopToken) {
-            if (state.scrollToTopToken > 0) {
-                programmaticScrollCount.incrementAndGet()
-                try {
-                    listState.fastAnimateScrollToItem(0)
-                } finally {
-                    programmaticScrollCount.decrementAndGet()
+                itemsIndexed(
+                    items = section.items,
+                    key = { index, item -> section.itemKeys.getOrElse(index) { "cat_${catKey}_manga_${item.id}#$index" } },
+                    contentType = { _, _ -> itemContentType },
+                ) { _, item ->
+                    LibraryMangaGridCell(
+                        item = item,
+                        state = state,
+                        staggered = true,
+                        onItemClick = onItemClick,
+                        onItemLongClick = onItemLongClick,
+                        onStartReadingClick = onStartReadingClick,
+                    )
                 }
             }
-        }
+        },
+        gridContent = {
+            val itemContentType = gridContentType(state.displayMode)
+            sections.forEachIndexed { sectionPos, section ->
+                val category = section.category
+                val catKey = "${groupType}_${section.categoryIndex}_${category.id ?: "none"}"
+                if (showCategoryHeaders) {
+                    val previousCollapsed = sectionPos > 0 && sections[sectionPos - 1].category.isHidden
+                    item(
+                        key = "header_$catKey",
+                        span = { GridItemSpan(maxLineSpan) },
+                        contentType = CONTENT_TYPE_CATEGORY_HEADER,
+                    ) {
+                        ContinuousCategoryHeaderItem(
+                            category = category,
+                            isFirst = sectionPos == 0,
+                            previousCollapsed = previousCollapsed,
+                            isSingleCategory = isSingleCategory,
+                            state = state,
+                            callbacks = headerCallbacks,
+                            modifier = Modifier.animateItem(),
+                        )
+                    }
+                }
+                itemsIndexed(
+                    items = section.items,
+                    key = { index, item -> section.itemKeys.getOrElse(index) { "cat_${catKey}_manga_${item.id}#$index" } },
+                    contentType = { _, _ -> itemContentType },
+                ) { _, item ->
+                    LibraryMangaGridCell(
+                        item = item,
+                        state = state,
+                        staggered = false,
+                        onItemClick = onItemClick,
+                        onItemLongClick = onItemLongClick,
+                        onStartReadingClick = onStartReadingClick,
+                    )
+                }
+            }
+        },
+    )
+}
+
+private class LazyScrollAdapter(
+    val stateKey: Any,
+    val scrollOffsetFromTopPx: () -> Int,
+    val firstVisibleItemIndex: () -> Int,
+    val firstVisibleItemScrollOffset: () -> Int,
+    val isScrollInProgress: () -> Boolean,
+    val animateScrollToItem: suspend (Int) -> Unit,
+)
+
+private fun LazyListState.asScrollAdapter() =
+    LazyScrollAdapter(
+        stateKey = this,
+        scrollOffsetFromTopPx = { scrollOffsetFromTopPx() },
+        firstVisibleItemIndex = { firstVisibleItemIndex },
+        firstVisibleItemScrollOffset = { firstVisibleItemScrollOffset },
+        isScrollInProgress = { isScrollInProgress },
+        animateScrollToItem = { fastAnimateScrollToItem(it) },
+    )
+
+private fun LazyGridState.asScrollAdapter(columnsProvider: () -> Int) =
+    LazyScrollAdapter(
+        stateKey = this,
+        scrollOffsetFromTopPx = { scrollOffsetFromTopPx() },
+        firstVisibleItemIndex = { firstVisibleItemIndex },
+        firstVisibleItemScrollOffset = { firstVisibleItemScrollOffset },
+        isScrollInProgress = { isScrollInProgress },
+        animateScrollToItem = { fastAnimateScrollToItem(it, columnsProvider()) },
+    )
+
+private fun LazyStaggeredGridState.asScrollAdapter(columnsProvider: () -> Int) =
+    LazyScrollAdapter(
+        stateKey = this,
+        scrollOffsetFromTopPx = { scrollOffsetFromTopPx() },
+        firstVisibleItemIndex = { firstVisibleItemIndex },
+        firstVisibleItemScrollOffset = { firstVisibleItemScrollOffset },
+        isScrollInProgress = { isScrollInProgress },
+        animateScrollToItem = { fastAnimateScrollToItem(it, columnsProvider()) },
+    )
+
+@Composable
+private fun LibraryItemsLayout(
+    state: LibraryUiState,
+    contentPadding: PaddingValues,
+    labelForIndex: (Int) -> String,
+    onGlobalSearchClick: () -> Unit,
+    onFastScrollDraggingChanged: (Boolean) -> Unit,
+    scrollEffects: @Composable (LazyScrollAdapter) -> Unit,
+    listContent: LazyListScope.() -> Unit,
+    staggeredContent: LazyStaggeredGridScope.() -> Unit,
+    gridContent: LazyGridScope.() -> Unit,
+) {
+    val globalSearchQuery = state.globalSearchQuery
+    val layoutDirection = LocalLayoutDirection.current
+    val baseStart = contentPadding.calculateStartPadding(layoutDirection)
+    val baseEnd = contentPadding.calculateEndPadding(layoutDirection)
+    val baseTop = contentPadding.calculateTopPadding()
+    val baseBottom = contentPadding.calculateBottomPadding()
+
+    if (state.displayMode == LibraryDisplayMode.LIST) {
+        val listState = rememberLazyListState()
+        scrollEffects(remember(listState) { listState.asScrollAdapter() })
         Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
                 state = listState,
@@ -1452,64 +1607,13 @@ private fun LibraryContinuousContent(
                         GlobalSearchRow(query = globalSearchQuery, onClick = onGlobalSearchClick)
                     }
                 }
-                sections.forEachIndexed { sectionPos, section ->
-                    val category = section.category
-                    val catKey = "${groupType}_${section.categoryIndex}_${category.id ?: "none"}"
-                    if (showCategoryHeaders) {
-                        val previousCollapsed = sectionPos > 0 && sections[sectionPos - 1].category.isHidden
-                        item(
-                            key = "header_$catKey",
-                            contentType = CONTENT_TYPE_CATEGORY_HEADER,
-                        ) {
-                            CategorySectionHeader(
-                                category = category,
-                                isFirst = sectionPos == 0,
-                                previousCollapsed = previousCollapsed,
-                                isSingleCategory = isSingleCategory,
-                                selectionActive = selectionActive,
-                                showRefresh = state.showCategoryRefresh,
-                                onToggleCollapse = { category.id?.let(onCategoryToggleCollapse) },
-                                onSelectAll = { category.id?.let(onCategorySelectAllClick) },
-                                onSortClick = { category.id?.let(onCategorySortClick) },
-                                onShuffleClick = { category.id?.let(onCategoryShuffleClick) },
-                                onRefreshClick = { category.id?.let(onCategoryRefreshClick) },
-                                onManageClick = { category.id?.let(onCategoryManageClick) },
-                                modifier = Modifier.animateItem(),
-                            )
-                        }
-                    }
-                    itemsIndexed(
-                        items = section.items,
-                        key = { index, item -> section.itemKeys.getOrElse(index) { "cat_${catKey}_manga_${item.id}#$index" } },
-                        contentType = { _, _ -> CONTENT_TYPE_LIST_ITEM },
-                    ) { index, item ->
-                        val shape =
-                            RoundedCornerShape(
-                                topStart = if (index == 0) 16.dp else 0.dp,
-                                topEnd = if (index == 0) 16.dp else 0.dp,
-                                bottomStart = if (index == section.items.lastIndex) 16.dp else 0.dp,
-                                bottomEnd = if (index == section.items.lastIndex) 16.dp else 0.dp,
-                            )
-                        LibraryMangaListItem(
-                            item = item,
-                            badgeConfig = state.badgeConfig,
-                            outlineOnCovers = state.outlineOnCovers,
-                            hideStartReadingButton = state.hideStartReadingButton,
-                            selected = selectionActive && item.id in selectedIds,
-                            modifier = Modifier.onSecondaryClick(item.id) { onItemLongClick(item) },
-                            shape = shape,
-                            onClick = onItemClick,
-                            onLongClick = onItemLongClick,
-                            onStartReadingClick = onStartReadingClick,
-                        )
-                    }
-                }
+                listContent()
             }
             FastListScrollbar(
                 listState = listState,
                 topPadding = baseTop,
                 bottomPadding = baseBottom,
-                labelForIndex = labelForContinuousIndex,
+                labelForIndex = labelForIndex,
                 onDraggingChanged = onFastScrollDraggingChanged,
             )
         }
@@ -1537,58 +1641,7 @@ private fun LibraryContinuousContent(
 
             if (state.useStaggeredGrid) {
                 val staggeredState = rememberLazyStaggeredGridState()
-                RegisterScrollOffsetProvider(scrollOffsetProviders, CONTINUOUS_SCROLL_KEY, staggeredState) {
-                    staggeredState.scrollOffsetFromTopPx()
-                }
-                val programmaticScrollCount = remember { AtomicInteger(0) }
-                LaunchedEffect(staggeredState) {
-                    launch {
-                        snapshotFlow {
-                            val headers = currentHeaderIndices
-                            val firstVisible = staggeredState.firstVisibleItemIndex
-                            val idx = headers.indexOfLast { it <= firstVisible }
-                            if (idx >= 0) idx else 0
-                        }.distinctUntilChanged().collect { idx ->
-                            if (programmaticScrollCount.get() == 0) {
-                                currentOnVisibleCategoryChanged(idx)
-                            }
-                        }
-                    }
-                    launch {
-                        snapshotFlow {
-                            val firstVisible = staggeredState.firstVisibleItemIndex
-                            val idx = currentHeaderIndices.indexOfLast { it <= firstVisible }.coerceAtLeast(0)
-                            val atTop = firstVisible == 0 && staggeredState.firstVisibleItemScrollOffset == 0
-                            Triple(idx, atTop, staggeredState.isScrollInProgress)
-                        }.distinctUntilChanged().collect { (catIdx, atTop, scrolling) ->
-                            currentOnPageScrollStateChanged(catIdx, atTop, scrolling)
-                        }
-                    }
-                }
-                LaunchedEffect(scrollToCategoryToken) {
-                    if (scrollToCategoryToken == 0) return@LaunchedEffect
-                    try {
-                        val target = currentHeaderIndices.getOrNull(scrollToCategoryIndex) ?: return@LaunchedEffect
-                        programmaticScrollCount.incrementAndGet()
-                        try {
-                            staggeredState.fastAnimateScrollToItem(target, currentColumns)
-                        } finally {
-                            programmaticScrollCount.decrementAndGet()
-                        }
-                    } finally {
-                        currentOnScrollToCategoryConsumed(scrollToCategoryToken)
-                    }
-                }
-                LaunchedEffect(state.scrollToTopToken) {
-                    if (state.scrollToTopToken > 0) {
-                        programmaticScrollCount.incrementAndGet()
-                        try {
-                            staggeredState.fastAnimateScrollToItem(0, currentColumns)
-                        } finally {
-                            programmaticScrollCount.decrementAndGet()
-                        }
-                    }
-                }
+                scrollEffects(remember(staggeredState) { staggeredState.asScrollAdapter { currentColumns } })
                 LazyVerticalStaggeredGrid(
                     columns = StaggeredGridCells.Fixed(columns),
                     state = staggeredState,
@@ -1606,116 +1659,18 @@ private fun LibraryContinuousContent(
                             GlobalSearchRow(query = globalSearchQuery, onClick = onGlobalSearchClick)
                         }
                     }
-                    sections.forEachIndexed { sectionPos, section ->
-                        val category = section.category
-                        val catKey = "${groupType}_${section.categoryIndex}_${category.id ?: "none"}"
-                        if (showCategoryHeaders) {
-                            val previousCollapsed = sectionPos > 0 && sections[sectionPos - 1].category.isHidden
-                            item(
-                                key = "header_$catKey",
-                                span = StaggeredGridItemSpan.FullLine,
-                                contentType = CONTENT_TYPE_CATEGORY_HEADER,
-                            ) {
-                                CategorySectionHeader(
-                                    category = category,
-                                    isFirst = sectionPos == 0,
-                                    previousCollapsed = previousCollapsed,
-                                    isSingleCategory = isSingleCategory,
-                                    selectionActive = selectionActive,
-                                    showRefresh = state.showCategoryRefresh,
-                                    onToggleCollapse = { category.id?.let(onCategoryToggleCollapse) },
-                                    onSelectAll = { category.id?.let(onCategorySelectAllClick) },
-                                    onSortClick = { category.id?.let(onCategorySortClick) },
-                                    onShuffleClick = { category.id?.let(onCategoryShuffleClick) },
-                                    onRefreshClick = { category.id?.let(onCategoryRefreshClick) },
-                                    onManageClick = { category.id?.let(onCategoryManageClick) },
-                                    modifier = Modifier.animateItem(),
-                                )
-                            }
-                        }
-                        val itemContentType = staggeredContentType(state.displayMode)
-                        itemsIndexed(
-                            items = section.items,
-                            key = { index, item -> section.itemKeys.getOrElse(index) { "cat_${catKey}_manga_${item.id}#$index" } },
-                            contentType = { _, _ -> itemContentType },
-                        ) { _, item ->
-                            LibraryMangaGridItem(
-                                item = item,
-                                displayMode = state.displayMode,
-                                badgeConfig = state.badgeConfig,
-                                outlineOnCovers = state.outlineOnCovers,
-                                hideStartReadingButton = state.hideStartReadingButton,
-                                selected = selectionActive && item.id in selectedIds,
-                                modifier = Modifier.onSecondaryClick(item.id) { onItemLongClick(item) },
-                                staggered = true,
-                                onClick = onItemClick,
-                                onLongClick = onItemLongClick,
-                                onStartReadingClick = onStartReadingClick,
-                            )
-                        }
-                    }
+                    staggeredContent()
                 }
                 FastStaggeredGridScrollbar(
                     staggeredState = staggeredState,
                     topPadding = baseTop,
                     bottomPadding = baseBottom,
-                    labelForIndex = labelForContinuousIndex,
+                    labelForIndex = labelForIndex,
                     onDraggingChanged = onFastScrollDraggingChanged,
                 )
             } else {
                 val gridState = rememberLazyGridState()
-                RegisterScrollOffsetProvider(scrollOffsetProviders, CONTINUOUS_SCROLL_KEY, gridState) {
-                    gridState.scrollOffsetFromTopPx()
-                }
-                val programmaticScrollCount = remember { AtomicInteger(0) }
-                LaunchedEffect(gridState) {
-                    launch {
-                        snapshotFlow {
-                            val headers = currentHeaderIndices
-                            val firstVisible = gridState.firstVisibleItemIndex
-                            val idx = headers.indexOfLast { it <= firstVisible }
-                            if (idx >= 0) idx else 0
-                        }.distinctUntilChanged().collect { idx ->
-                            if (programmaticScrollCount.get() == 0) {
-                                currentOnVisibleCategoryChanged(idx)
-                            }
-                        }
-                    }
-                    launch {
-                        snapshotFlow {
-                            val firstVisible = gridState.firstVisibleItemIndex
-                            val idx = currentHeaderIndices.indexOfLast { it <= firstVisible }.coerceAtLeast(0)
-                            val atTop = firstVisible == 0 && gridState.firstVisibleItemScrollOffset == 0
-                            Triple(idx, atTop, gridState.isScrollInProgress)
-                        }.distinctUntilChanged().collect { (catIdx, atTop, scrolling) ->
-                            currentOnPageScrollStateChanged(catIdx, atTop, scrolling)
-                        }
-                    }
-                }
-                LaunchedEffect(scrollToCategoryToken) {
-                    if (scrollToCategoryToken == 0) return@LaunchedEffect
-                    try {
-                        val target = currentHeaderIndices.getOrNull(scrollToCategoryIndex) ?: return@LaunchedEffect
-                        programmaticScrollCount.incrementAndGet()
-                        try {
-                            gridState.fastAnimateScrollToItem(target, currentColumns)
-                        } finally {
-                            programmaticScrollCount.decrementAndGet()
-                        }
-                    } finally {
-                        currentOnScrollToCategoryConsumed(scrollToCategoryToken)
-                    }
-                }
-                LaunchedEffect(state.scrollToTopToken) {
-                    if (state.scrollToTopToken > 0) {
-                        programmaticScrollCount.incrementAndGet()
-                        try {
-                            gridState.fastAnimateScrollToItem(0, currentColumns)
-                        } finally {
-                            programmaticScrollCount.decrementAndGet()
-                        }
-                    }
-                }
+                scrollEffects(remember(gridState) { gridState.asScrollAdapter { currentColumns } })
                 LazyVerticalGrid(
                     state = gridState,
                     columns = GridCells.Fixed(columns),
@@ -1733,64 +1688,202 @@ private fun LibraryContinuousContent(
                             GlobalSearchRow(query = globalSearchQuery, onClick = onGlobalSearchClick)
                         }
                     }
-                    sections.forEachIndexed { sectionPos, section ->
-                        val category = section.category
-                        val catKey = "${groupType}_${section.categoryIndex}_${category.id ?: "none"}"
-                        if (showCategoryHeaders) {
-                            val previousCollapsed = sectionPos > 0 && sections[sectionPos - 1].category.isHidden
-                            item(
-                                key = "header_$catKey",
-                                span = { GridItemSpan(maxLineSpan) },
-                                contentType = CONTENT_TYPE_CATEGORY_HEADER,
-                            ) {
-                                CategorySectionHeader(
-                                    category = category,
-                                    isFirst = sectionPos == 0,
-                                    previousCollapsed = previousCollapsed,
-                                    isSingleCategory = isSingleCategory,
-                                    selectionActive = selectionActive,
-                                    showRefresh = state.showCategoryRefresh,
-                                    onToggleCollapse = { category.id?.let(onCategoryToggleCollapse) },
-                                    onSelectAll = { category.id?.let(onCategorySelectAllClick) },
-                                    onSortClick = { category.id?.let(onCategorySortClick) },
-                                    onShuffleClick = { category.id?.let(onCategoryShuffleClick) },
-                                    onRefreshClick = { category.id?.let(onCategoryRefreshClick) },
-                                    onManageClick = { category.id?.let(onCategoryManageClick) },
-                                    modifier = Modifier.animateItem(),
-                                )
-                            }
-                        }
-                        val itemContentType = gridContentType(state.displayMode)
-                        itemsIndexed(
-                            items = section.items,
-                            key = { index, item -> section.itemKeys.getOrElse(index) { "cat_${catKey}_manga_${item.id}#$index" } },
-                            contentType = { _, _ -> itemContentType },
-                        ) { _, item ->
-                            LibraryMangaGridItem(
-                                item = item,
-                                displayMode = state.displayMode,
-                                badgeConfig = state.badgeConfig,
-                                outlineOnCovers = state.outlineOnCovers,
-                                hideStartReadingButton = state.hideStartReadingButton,
-                                selected = selectionActive && item.id in selectedIds,
-                                modifier = Modifier.onSecondaryClick(item.id) { onItemLongClick(item) },
-                                onClick = onItemClick,
-                                onLongClick = onItemLongClick,
-                                onStartReadingClick = onStartReadingClick,
-                            )
-                        }
-                    }
+                    gridContent()
                 }
                 FastGridScrollbar(
                     gridState = gridState,
                     topPadding = baseTop,
                     bottomPadding = baseBottom,
-                    labelForIndex = labelForContinuousIndex,
+                    labelForIndex = labelForIndex,
                     onDraggingChanged = onFastScrollDraggingChanged,
                 )
             }
         }
     }
+}
+
+private class CategoryHeaderCallbacks(
+    val onToggleCollapse: (Int) -> Unit,
+    val onSelectAll: (Int) -> Unit,
+    val onSortClick: (Int) -> Unit,
+    val onShuffleClick: (Int) -> Unit,
+    val onRefreshClick: (Int) -> Unit,
+    val onManageClick: (Int) -> Unit,
+)
+
+@Composable
+private fun ContinuousCategoryHeaderItem(
+    category: CategoryUi,
+    isFirst: Boolean,
+    previousCollapsed: Boolean,
+    isSingleCategory: Boolean,
+    state: LibraryUiState,
+    callbacks: CategoryHeaderCallbacks,
+    modifier: Modifier = Modifier,
+) {
+    CategorySectionHeader(
+        category = category,
+        isFirst = isFirst,
+        previousCollapsed = previousCollapsed,
+        isSingleCategory = isSingleCategory,
+        selectionActive = state.selectionMode.isActive,
+        showRefresh = state.showCategoryRefresh,
+        onToggleCollapse = { category.id?.let(callbacks.onToggleCollapse) },
+        onSelectAll = { category.id?.let(callbacks.onSelectAll) },
+        onSortClick = { category.id?.let(callbacks.onSortClick) },
+        onShuffleClick = { category.id?.let(callbacks.onShuffleClick) },
+        onRefreshClick = { category.id?.let(callbacks.onRefreshClick) },
+        onManageClick = { category.id?.let(callbacks.onManageClick) },
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun ContinuousScrollEffects(
+    adapter: LazyScrollAdapter,
+    scrollOffsetProviders: MutableMap<Int, () -> Int>,
+    categoryHeaderIndices: List<Int>,
+    scrollToCategoryIndex: Int,
+    scrollToCategoryToken: Int,
+    scrollToTopToken: Int,
+    onScrollToCategoryConsumed: (Int) -> Unit,
+    onVisibleCategoryChanged: (Int) -> Unit,
+    onPageScrollStateChanged: (Int, Boolean, Boolean) -> Unit,
+) {
+    val currentHeaderIndices by rememberUpdatedState(categoryHeaderIndices)
+    val currentOnScrollToCategoryConsumed by rememberUpdatedState(onScrollToCategoryConsumed)
+    val currentOnVisibleCategoryChanged by rememberUpdatedState(onVisibleCategoryChanged)
+    val currentOnPageScrollStateChanged by rememberUpdatedState(onPageScrollStateChanged)
+
+    RegisterScrollOffsetProvider(scrollOffsetProviders, CONTINUOUS_SCROLL_KEY, adapter.stateKey, adapter.scrollOffsetFromTopPx)
+    val programmaticScrollCount = remember { AtomicInteger(0) }
+    LaunchedEffect(adapter.stateKey) {
+        launch {
+            snapshotFlow {
+                val headers = currentHeaderIndices
+                val firstVisible = adapter.firstVisibleItemIndex()
+                val idx = headers.indexOfLast { it <= firstVisible }
+                if (idx >= 0) idx else 0
+            }.distinctUntilChanged().collect { idx ->
+                if (programmaticScrollCount.get() == 0) {
+                    currentOnVisibleCategoryChanged(idx)
+                }
+            }
+        }
+        launch {
+            snapshotFlow {
+                val firstVisible = adapter.firstVisibleItemIndex()
+                val idx = currentHeaderIndices.indexOfLast { it <= firstVisible }.coerceAtLeast(0)
+                val atTop = firstVisible == 0 && adapter.firstVisibleItemScrollOffset() == 0
+                Triple(idx, atTop, adapter.isScrollInProgress())
+            }.distinctUntilChanged().collect { (catIdx, atTop, scrolling) ->
+                currentOnPageScrollStateChanged(catIdx, atTop, scrolling)
+            }
+        }
+    }
+    LaunchedEffect(scrollToCategoryToken) {
+        if (scrollToCategoryToken == 0) return@LaunchedEffect
+        try {
+            val target = currentHeaderIndices.getOrNull(scrollToCategoryIndex) ?: return@LaunchedEffect
+            programmaticScrollCount.incrementAndGet()
+            try {
+                adapter.animateScrollToItem(target)
+            } finally {
+                programmaticScrollCount.decrementAndGet()
+            }
+        } finally {
+            currentOnScrollToCategoryConsumed(scrollToCategoryToken)
+        }
+    }
+    LaunchedEffect(scrollToTopToken) {
+        if (scrollToTopToken > 0) {
+            programmaticScrollCount.incrementAndGet()
+            try {
+                adapter.animateScrollToItem(0)
+            } finally {
+                programmaticScrollCount.decrementAndGet()
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryPageScrollEffects(
+    adapter: LazyScrollAdapter,
+    categoryIndex: Int,
+    scrollOffsetProviders: MutableMap<Int, () -> Int>,
+    scrollToTopToken: Int,
+    onPageScrollStateChanged: (categoryIndex: Int, isAtTop: Boolean, isScrolling: Boolean) -> Unit,
+) {
+    val currentOnPageScrollStateChanged by rememberUpdatedState(onPageScrollStateChanged)
+
+    RegisterScrollOffsetProvider(scrollOffsetProviders, categoryIndex, adapter.stateKey, adapter.scrollOffsetFromTopPx)
+    LaunchedEffect(adapter.stateKey) {
+        snapshotFlow {
+            (adapter.firstVisibleItemIndex() == 0 && adapter.firstVisibleItemScrollOffset() == 0) to
+                adapter.isScrollInProgress()
+        }.distinctUntilChanged().collect { (atTop, scrolling) ->
+            currentOnPageScrollStateChanged(categoryIndex, atTop, scrolling)
+        }
+    }
+    LaunchedEffect(scrollToTopToken) {
+        if (scrollToTopToken > 0) adapter.animateScrollToItem(0)
+    }
+}
+
+@Composable
+private fun LibraryMangaListRow(
+    item: MangaItemUi,
+    index: Int,
+    lastIndex: Int,
+    state: LibraryUiState,
+    onItemClick: (MangaItemUi) -> Unit,
+    onItemLongClick: (MangaItemUi) -> Unit,
+    onStartReadingClick: ((MangaItemUi) -> Unit)?,
+) {
+    val shape =
+        RoundedCornerShape(
+            topStart = if (index == 0) 16.dp else 0.dp,
+            topEnd = if (index == 0) 16.dp else 0.dp,
+            bottomStart = if (index == lastIndex) 16.dp else 0.dp,
+            bottomEnd = if (index == lastIndex) 16.dp else 0.dp,
+        )
+    LibraryMangaListItem(
+        item = item,
+        badgeConfig = state.badgeConfig,
+        outlineOnCovers = state.outlineOnCovers,
+        hideStartReadingButton = state.hideStartReadingButton,
+        selected = state.selectionMode.isActive && item.id in state.selectionMode.selectedIds,
+        modifier = Modifier.onSecondaryClick(item.id) { onItemLongClick(item) },
+        shape = shape,
+        onClick = onItemClick,
+        onLongClick = onItemLongClick,
+        onStartReadingClick = onStartReadingClick,
+    )
+}
+
+@Composable
+private fun LibraryMangaGridCell(
+    item: MangaItemUi,
+    state: LibraryUiState,
+    staggered: Boolean,
+    onItemClick: (MangaItemUi) -> Unit,
+    onItemLongClick: (MangaItemUi) -> Unit,
+    onStartReadingClick: ((MangaItemUi) -> Unit)?,
+) {
+    LibraryMangaGridItem(
+        item = item,
+        displayMode = state.displayMode,
+        badgeConfig = state.badgeConfig,
+        outlineOnCovers = state.outlineOnCovers,
+        hideStartReadingButton = state.hideStartReadingButton,
+        selected = state.selectionMode.isActive && item.id in state.selectionMode.selectedIds,
+        modifier = Modifier.onSecondaryClick(item.id) { onItemLongClick(item) },
+        staggered = staggered,
+        onClick = onItemClick,
+        onLongClick = onItemLongClick,
+        onStartReadingClick = onStartReadingClick,
+    )
 }
 
 @Composable
@@ -1827,11 +1920,6 @@ private fun LibraryCategoryPage(
 ) {
     val items = state.itemsFor(categoryIndex)
     val globalSearchQuery = state.globalSearchQuery
-    val layoutDirection = LocalLayoutDirection.current
-    val baseStart = contentPadding.calculateStartPadding(layoutDirection)
-    val baseEnd = contentPadding.calculateEndPadding(layoutDirection)
-    val baseTop = contentPadding.calculateTopPadding()
-    val baseBottom = contentPadding.calculateBottomPadding()
     val labelForPageIndex: (Int) -> String = { itemIndex ->
         val offset = itemIndex - if (globalSearchQuery != null) 1 else 0
         initialBubbleLabel(items.getOrNull(offset.coerceAtLeast(0))?.title.orEmpty())
@@ -1870,223 +1958,75 @@ private fun LibraryCategoryPage(
         return
     }
 
-    val selectedIds = state.selectionMode.selectedIds
-    val selectionActive = state.selectionMode.isActive
     val itemKeys = remember(items, groupType, categoryIndex) { buildUniqueKeys(items, prefix = "${groupType}_${categoryIndex}_") { it.id } }
 
-    if (state.displayMode == LibraryDisplayMode.LIST) {
-        val listState = rememberLazyListState()
-        RegisterScrollOffsetProvider(scrollOffsetProviders, categoryIndex, listState) {
-            listState.scrollOffsetFromTopPx()
-        }
-        LaunchedEffect(listState) {
-            snapshotFlow {
-                (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0) to
-                    listState.isScrollInProgress
-            }.distinctUntilChanged().collect { (atTop, scrolling) ->
-                onPageScrollStateChanged(categoryIndex, atTop, scrolling)
-            }
-        }
-        LaunchedEffect(state.scrollToTopToken) {
-            if (state.scrollToTopToken > 0) listState.fastAnimateScrollToItem(0)
-        }
-        Box(modifier = Modifier.fillMaxSize()) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize(),
-                contentPadding =
-                    PaddingValues(
-                        start = baseStart + 10.dp,
-                        top = baseTop + 6.dp,
-                        end = baseEnd + 10.dp,
-                        bottom = baseBottom + 8.dp,
-                    ),
-            ) {
-                if (globalSearchQuery != null) {
-                    item(key = "global-search", contentType = CONTENT_TYPE_GLOBAL_SEARCH) {
-                        GlobalSearchRow(query = globalSearchQuery, onClick = onGlobalSearchClick)
-                    }
-                }
-                itemsIndexed(
-                    items = items,
-                    key = { index, item -> itemKeys.getOrElse(index) { "${groupType}_${categoryIndex}_${item.id}#$index" } },
-                    contentType = { _, _ -> CONTENT_TYPE_LIST_ITEM },
-                ) { index, item ->
-                    val shape =
-                        RoundedCornerShape(
-                            topStart = if (index == 0) 16.dp else 0.dp,
-                            topEnd = if (index == 0) 16.dp else 0.dp,
-                            bottomStart = if (index == items.lastIndex) 16.dp else 0.dp,
-                            bottomEnd = if (index == items.lastIndex) 16.dp else 0.dp,
-                        )
-                    LibraryMangaListItem(
-                        item = item,
-                        badgeConfig = state.badgeConfig,
-                        outlineOnCovers = state.outlineOnCovers,
-                        hideStartReadingButton = state.hideStartReadingButton,
-                        selected = selectionActive && item.id in selectedIds,
-                        modifier = Modifier.onSecondaryClick(item.id) { onItemLongClick(item) },
-                        shape = shape,
-                        onClick = onItemClick,
-                        onLongClick = onItemLongClick,
-                        onStartReadingClick = onStartReadingClick,
-                    )
-                }
-            }
-            FastListScrollbar(
-                listState = listState,
-                topPadding = baseTop,
-                bottomPadding = baseBottom,
-                labelForIndex = labelForPageIndex,
-                onDraggingChanged = onFastScrollDraggingChanged,
+    LibraryItemsLayout(
+        state = state,
+        contentPadding = contentPadding,
+        labelForIndex = labelForPageIndex,
+        onGlobalSearchClick = onGlobalSearchClick,
+        onFastScrollDraggingChanged = onFastScrollDraggingChanged,
+        scrollEffects = { adapter ->
+            CategoryPageScrollEffects(
+                adapter = adapter,
+                categoryIndex = categoryIndex,
+                scrollOffsetProviders = scrollOffsetProviders,
+                scrollToTopToken = state.scrollToTopToken,
+                onPageScrollStateChanged = onPageScrollStateChanged,
             )
-        }
-    } else {
-        val density = LocalDensity.current
-        val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val widthPx = with(density) { (maxWidth - baseStart - baseEnd).roundToPx() }.coerceAtLeast(1)
-            val rawSliderValue = ((state.gridSize + 0.5f) * 2f).roundToInt().toFloat()
-            val columns =
-                LibraryGridColumns.resolve(
-                    isLandscape = isLandscape,
-                    portraitColumns = state.portraitColumns,
-                    landscapeColumns = state.landscapeColumns,
-                    autoColumns = widthPx.numberOfRowsForValue(rawSliderValue),
-                )
-            val currentColumns by rememberUpdatedState(columns)
-            val gridContentPadding =
-                PaddingValues(
-                    start = baseStart + 6.dp,
-                    top = baseTop + 8.dp,
-                    end = baseEnd + 6.dp,
-                    bottom = baseBottom + 10.dp,
-                )
-
-            if (state.useStaggeredGrid) {
-                val staggeredState = rememberLazyStaggeredGridState()
-                RegisterScrollOffsetProvider(scrollOffsetProviders, categoryIndex, staggeredState) {
-                    staggeredState.scrollOffsetFromTopPx()
-                }
-                LaunchedEffect(staggeredState) {
-                    snapshotFlow {
-                        (staggeredState.firstVisibleItemIndex == 0 && staggeredState.firstVisibleItemScrollOffset == 0) to
-                            staggeredState.isScrollInProgress
-                    }.distinctUntilChanged().collect { (atTop, scrolling) ->
-                        onPageScrollStateChanged(categoryIndex, atTop, scrolling)
-                    }
-                }
-                LaunchedEffect(state.scrollToTopToken) {
-                    if (state.scrollToTopToken > 0) staggeredState.fastAnimateScrollToItem(0, currentColumns)
-                }
-                LazyVerticalStaggeredGrid(
-                    columns = StaggeredGridCells.Fixed(columns),
-                    state = staggeredState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = gridContentPadding,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalItemSpacing = 8.dp,
-                ) {
-                    if (globalSearchQuery != null) {
-                        item(
-                            key = "global-search",
-                            span = StaggeredGridItemSpan.FullLine,
-                            contentType = CONTENT_TYPE_GLOBAL_SEARCH,
-                        ) {
-                            GlobalSearchRow(query = globalSearchQuery, onClick = onGlobalSearchClick)
-                        }
-                    }
-                    val itemContentType = staggeredContentType(state.displayMode)
-                    itemsIndexed(
-                        items = items,
-                        key = { index, item -> itemKeys.getOrElse(index) { "${groupType}_${categoryIndex}_${item.id}#$index" } },
-                        contentType = { _, _ -> itemContentType },
-                    ) { _, item ->
-                        LibraryMangaGridItem(
-                            item = item,
-                            displayMode = state.displayMode,
-                            badgeConfig = state.badgeConfig,
-                            outlineOnCovers = state.outlineOnCovers,
-                            hideStartReadingButton = state.hideStartReadingButton,
-                            selected = selectionActive && item.id in selectedIds,
-                            modifier = Modifier.onSecondaryClick(item.id) { onItemLongClick(item) },
-                            staggered = true,
-                            onClick = onItemClick,
-                            onLongClick = onItemLongClick,
-                            onStartReadingClick = onStartReadingClick,
-                        )
-                    }
-                }
-                FastStaggeredGridScrollbar(
-                    staggeredState = staggeredState,
-                    topPadding = baseTop,
-                    bottomPadding = baseBottom,
-                    labelForIndex = labelForPageIndex,
-                    onDraggingChanged = onFastScrollDraggingChanged,
-                )
-            } else {
-                val gridState = rememberLazyGridState()
-                RegisterScrollOffsetProvider(scrollOffsetProviders, categoryIndex, gridState) {
-                    gridState.scrollOffsetFromTopPx()
-                }
-                LaunchedEffect(gridState) {
-                    snapshotFlow {
-                        (gridState.firstVisibleItemIndex == 0 && gridState.firstVisibleItemScrollOffset == 0) to
-                            gridState.isScrollInProgress
-                    }.distinctUntilChanged().collect { (atTop, scrolling) ->
-                        onPageScrollStateChanged(categoryIndex, atTop, scrolling)
-                    }
-                }
-                LaunchedEffect(state.scrollToTopToken) {
-                    if (state.scrollToTopToken > 0) gridState.fastAnimateScrollToItem(0, currentColumns)
-                }
-                LazyVerticalGrid(
-                    state = gridState,
-                    columns = GridCells.Fixed(columns),
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = gridContentPadding,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (globalSearchQuery != null) {
-                        item(
-                            key = "global-search",
-                            span = { GridItemSpan(maxLineSpan) },
-                            contentType = CONTENT_TYPE_GLOBAL_SEARCH,
-                        ) {
-                            GlobalSearchRow(query = globalSearchQuery, onClick = onGlobalSearchClick)
-                        }
-                    }
-                    val itemContentType = gridContentType(state.displayMode)
-                    itemsIndexed(
-                        items = items,
-                        key = { index, item -> itemKeys.getOrElse(index) { "${groupType}_${categoryIndex}_${item.id}#$index" } },
-                        contentType = { _, _ -> itemContentType },
-                    ) { _, item ->
-                        LibraryMangaGridItem(
-                            item = item,
-                            displayMode = state.displayMode,
-                            badgeConfig = state.badgeConfig,
-                            outlineOnCovers = state.outlineOnCovers,
-                            hideStartReadingButton = state.hideStartReadingButton,
-                            selected = selectionActive && item.id in selectedIds,
-                            modifier = Modifier.onSecondaryClick(item.id) { onItemLongClick(item) },
-                            onClick = onItemClick,
-                            onLongClick = onItemLongClick,
-                            onStartReadingClick = onStartReadingClick,
-                        )
-                    }
-                }
-                FastGridScrollbar(
-                    gridState = gridState,
-                    topPadding = baseTop,
-                    bottomPadding = baseBottom,
-                    labelForIndex = labelForPageIndex,
-                    onDraggingChanged = onFastScrollDraggingChanged,
+        },
+        listContent = {
+            itemsIndexed(
+                items = items,
+                key = { index, item -> itemKeys.getOrElse(index) { "${groupType}_${categoryIndex}_${item.id}#$index" } },
+                contentType = { _, _ -> CONTENT_TYPE_LIST_ITEM },
+            ) { index, item ->
+                LibraryMangaListRow(
+                    item = item,
+                    index = index,
+                    lastIndex = items.lastIndex,
+                    state = state,
+                    onItemClick = onItemClick,
+                    onItemLongClick = onItemLongClick,
+                    onStartReadingClick = onStartReadingClick,
                 )
             }
-        }
-    }
+        },
+        staggeredContent = {
+            val itemContentType = staggeredContentType(state.displayMode)
+            itemsIndexed(
+                items = items,
+                key = { index, item -> itemKeys.getOrElse(index) { "${groupType}_${categoryIndex}_${item.id}#$index" } },
+                contentType = { _, _ -> itemContentType },
+            ) { _, item ->
+                LibraryMangaGridCell(
+                    item = item,
+                    state = state,
+                    staggered = true,
+                    onItemClick = onItemClick,
+                    onItemLongClick = onItemLongClick,
+                    onStartReadingClick = onStartReadingClick,
+                )
+            }
+        },
+        gridContent = {
+            val itemContentType = gridContentType(state.displayMode)
+            itemsIndexed(
+                items = items,
+                key = { index, item -> itemKeys.getOrElse(index) { "${groupType}_${categoryIndex}_${item.id}#$index" } },
+                contentType = { _, _ -> itemContentType },
+            ) { _, item ->
+                LibraryMangaGridCell(
+                    item = item,
+                    state = state,
+                    staggered = false,
+                    onItemClick = onItemClick,
+                    onItemLongClick = onItemLongClick,
+                    onStartReadingClick = onStartReadingClick,
+                )
+            }
+        },
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)

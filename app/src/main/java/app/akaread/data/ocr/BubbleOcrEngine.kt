@@ -62,18 +62,7 @@ class MokuroOcrBackend(
     ): OcrPageResult {
         val page = findPage(pageIndex, pageKey)
             ?: return OcrPageResult(pageIndex = pageIndex, blocks = emptyList(), backendName = name)
-        val blocks =
-            page.blocks.mapNotNull { block ->
-                val bounds = block.normalizedBounds(page.imgWidth, page.imgHeight) ?: return@mapNotNull null
-                OcrTextBlock(
-                    text = block.joinedText,
-                    lines = block.lines,
-                    bounds = bounds,
-                    vertical = block.vertical,
-                    confidence = 1f,
-                )
-            }
-        return OcrPageResult(pageIndex = pageIndex, blocks = blocks, backendName = name)
+        return OcrPageResult(pageIndex = pageIndex, blocks = page.toOcrTextBlocks(), backendName = name)
     }
 
     private fun findPage(
@@ -252,17 +241,12 @@ class ChapterOcrSearchIndex {
 
     fun indexMokuroDocument(document: MokuroDocument) {
         document.pages.forEachIndexed { pageIndex, page ->
-            val blocks =
-                page.blocks.mapNotNull { block ->
-                    val bounds = block.normalizedBounds(page.imgWidth, page.imgHeight) ?: return@mapNotNull null
-                    OcrTextBlock(
-                        text = block.joinedText,
-                        lines = block.lines,
-                        bounds = bounds,
-                        vertical = block.vertical,
-                    )
-                }
-            pages[pageIndex] = OcrPageResult(pageIndex = pageIndex, blocks = blocks, backendName = MokuroOcrBackend.BACKEND_NAME)
+            pages[pageIndex] =
+                OcrPageResult(
+                    pageIndex = pageIndex,
+                    blocks = page.toOcrTextBlocks(),
+                    backendName = MokuroOcrBackend.BACKEND_NAME,
+                )
         }
     }
 
@@ -320,3 +304,14 @@ class BubbleOcrEngine(
         return lastResult
     }
 }
+
+private fun MokuroPage.toOcrTextBlocks(): List<OcrTextBlock> =
+    blocks.mapNotNull { block ->
+        val bounds = block.normalizedBounds(imgWidth, imgHeight) ?: return@mapNotNull null
+        OcrTextBlock(
+            text = block.joinedText,
+            lines = block.lines,
+            bounds = bounds,
+            vertical = block.vertical,
+        )
+    }

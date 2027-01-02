@@ -133,11 +133,6 @@ class SettingsSourcesController :
             searchView?.clearFocus()
         }
 
-        setOnQueryTextChangeListener(activityBinding?.searchToolbar?.searchView) {
-            query = it ?: ""
-            true
-        }
-
         setOnQueryTextChangeListener(searchView) {
             query = it ?: ""
             true

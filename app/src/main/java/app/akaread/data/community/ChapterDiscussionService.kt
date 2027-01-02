@@ -318,9 +318,9 @@ class ChapterDiscussionService(
                         .newCall(buildMangaDexMangaStatisticsRequest(mangaDexMatch.uuid, mangaDexUserAgent))
                         .awaitSuccess()
                         .use { it.body.string() }
-                parseMangaDexMangaStatistics(
+                parseMangaDexChapterStatistics(
                     payload = payload,
-                    mangaUuid = mangaDexMatch.uuid,
+                    chapterUuid = mangaDexMatch.uuid,
                     seriesTitle = canonicalMangaDexTitle ?: cleanTitle,
                     json = json,
                 )
@@ -1293,22 +1293,6 @@ class ChapterDiscussionService(
                     )
                 }.distinctBy { canonicalDedupeKey(it) }
                 .sortedByDescending { it.replyCount ?: -1 }
-        }
-
-        fun parseMangaDexMangaStatistics(
-            payload: String,
-            mangaUuid: String,
-            seriesTitle: String = "",
-            json: Json = DEFAULT_JSON,
-        ): ChapterDiscussionLink? {
-            val root = runCatching { json.parseToJsonElement(payload) as? JsonObject }.getOrNull() ?: return null
-            val statistics = root["statistics"] as? JsonObject ?: return null
-            val entry = statistics[mangaUuid.trim()] as? JsonObject ?: return null
-            return parseMangaDexCommentEntry(
-                entry = entry,
-                seriesTitle = seriesTitle,
-                chapterLabel = null,
-            )
         }
 
         private fun parseMangaDexCommentEntry(

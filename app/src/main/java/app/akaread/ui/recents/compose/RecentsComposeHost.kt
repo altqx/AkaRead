@@ -386,6 +386,66 @@ fun RecentsComposeHost(
 private val DOWNLOADS_PEEK_BAR_HEIGHT = 56.dp
 
 @Composable
+internal fun BottomPeekBarSurface(
+    height: Dp,
+    blurState: HazeState?,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+    showClickIndication: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val peekShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    val dragThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
+    val currentOnOpen by rememberUpdatedState(onOpen)
+    val clickModifier =
+        if (showClickIndication) {
+            Modifier.clickable(onClick = { currentOnOpen() })
+        } else {
+            Modifier.clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = { currentOnOpen() },
+            )
+        }
+
+    Surface(
+        shape = peekShape,
+        color = if (blurState != null) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .height(height)
+                .clip(peekShape)
+                .blurBarBackground(
+                    blurState = blurState,
+                    tint = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
+                ).pointerInput(dragThresholdPx) {
+                    var dragged = 0f
+                    var triggered = false
+                    detectVerticalDragGestures(
+                        onDragStart = {
+                            dragged = 0f
+                            triggered = false
+                        },
+                        onVerticalDrag = { change, dragAmount ->
+                            if (triggered) return@detectVerticalDragGestures
+                            dragged += dragAmount
+                            if (dragged < -dragThresholdPx) {
+                                triggered = true
+                                change.consume()
+                                currentOnOpen()
+                            }
+                        },
+                    )
+                }.then(clickModifier),
+        content = content,
+    )
+}
+
+@Composable
 private fun DownloadsPeekBar(
     visible: Boolean,
     queueCount: Int,
@@ -395,60 +455,23 @@ private fun DownloadsPeekBar(
     blurState: HazeState?,
     modifier: Modifier = Modifier,
 ) {
-    val peekShape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-    val dragThresholdPx = with(LocalDensity.current) { 24.dp.toPx() }
-    val currentOnClick by rememberUpdatedState(onClick)
-
     AnimatedVisibility(
         visible = visible,
         enter = fadeIn() + slideInVertically { it },
         exit = fadeOut() + slideOutVertically { it },
         modifier = modifier,
     ) {
-        Surface(
-            shape = peekShape,
-            color = if (blurState != null) Color.Transparent else MaterialTheme.colorScheme.surfaceContainer,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            tonalElevation = 0.dp,
-            shadowElevation = 0.dp,
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .height(DOWNLOADS_PEEK_BAR_HEIGHT)
-                    .clip(peekShape)
-                    .blurBarBackground(
-                        blurState = blurState,
-                        tint = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f),
-                    ).pointerInput(dragThresholdPx) {
-                        var dragged = 0f
-                        var triggered = false
-                        detectVerticalDragGestures(
-                            onDragStart = {
-                                dragged = 0f
-                                triggered = false
-                            },
-                            onVerticalDrag = { change, dragAmount ->
-                                if (triggered) return@detectVerticalDragGestures
-                                dragged += dragAmount
-                                if (dragged < -dragThresholdPx) {
-                                    triggered = true
-                                    change.consume()
-                                    currentOnClick()
-                                }
-                            },
-                        )
-                    }.clickable(onClick = onClick),
+        BottomPeekBarSurface(
+            height = DOWNLOADS_PEEK_BAR_HEIGHT,
+            blurState = blurState,
+            onOpen = onClick,
         ) {
-            Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.TopCenter,
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(DOWNLOADS_PEEK_BAR_HEIGHT),
             ) {
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .height(DOWNLOADS_PEEK_BAR_HEIGHT),
-                ) {
                 Box(
                     modifier =
                         Modifier
@@ -551,7 +574,6 @@ private fun DownloadsPeekBar(
                         }
                     }
                 }
-            }
             }
         }
     }

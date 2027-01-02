@@ -1017,50 +1017,9 @@ private fun ChapterRowSurface(
 }
 
 @Preview(name = "ChapterListItem", showBackground = true)
-@Composable
-private fun ChapterListItemPreview() {
-    AppComposeTheme {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            ChapterListItem(
-                chapter =
-                    ChapterUiState(
-                        id = 1,
-                        title = "Chapter 1 - The Real One",
-                        dateText = "3 days ago",
-                        subtitleText = "Scanlator",
-                        bookmarked = true,
-                        downloadState = ChapterDownloadUiState.Downloaded,
-                        missingGap = true,
-                        missingGapText = "Missing 2 chapters",
-                    ),
-            )
-            ChapterListItem(
-                chapter =
-                    ChapterUiState(
-                        id = 2,
-                        title = "Chapter 2",
-                        dateText = "2 days ago",
-                        read = true,
-                        downloadState = ChapterDownloadUiState.Downloading,
-                        downloadProgress = 0.4f,
-                    ),
-            )
-            ChapterListItem(
-                chapter =
-                    ChapterUiState(
-                        id = 3,
-                        title = "Chapter 3",
-                        subtitleText = "On page 45 of 60",
-                        downloadState = ChapterDownloadUiState.Checked,
-                    ),
-            )
-        }
-    }
-}
-
 @Preview(name = "ChapterListItem (Night)", uiMode = Configuration.UI_MODE_NIGHT_YES, showBackground = true)
 @Composable
-private fun ChapterListItemNightPreview() {
+private fun ChapterListItemPreview() {
     AppComposeTheme {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             ChapterListItem(

@@ -41,6 +41,7 @@ import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
 import app.akaread.ui.manga.chapter.ChapterItem
+import app.akaread.ui.manga.syncDuplicateChapterReadProgress
 import app.akaread.ui.reader.chapter.ReaderChapterItem
 import app.akaread.ui.reader.loader.ChapterLoader
 import app.akaread.ui.reader.loader.DownloadPageLoader
@@ -61,7 +62,6 @@ import app.akaread.ui.reader.viewer.NormalizedCropRect
 import app.akaread.ui.reader.viewer.PanelCropAndStitch
 import app.akaread.data.merged.MergedSeriesManager
 import app.akaread.util.chapter.ChapterFilter
-import app.akaread.util.chapter.ScanlatorPriorityEngine
 import app.akaread.util.chapter.ChapterSort
 import app.akaread.util.chapter.ChapterUtil.Companion.preferredChapterName
 import app.akaread.util.chapter.syncChaptersWithSource
@@ -944,29 +944,14 @@ class ReaderViewModel(
         if (!markDuplicateAsRead || !readerChapter.chapter.isRecognizedNumber) return
 
         launchIO {
-            val allChapters = db.getChapters(manga).executeAsBlocking().toMutableList()
-            val mergedConfig = mergedSeriesManager.findConfigContaining(manga.url, manga.source)
-            if (mergedConfig != null && mergedConfig.settings.syncReadAcrossMerged) {
-                val linkedTargets =
-                    buildList {
-                        add(mergedConfig.primaryUrl to mergedConfig.primarySourceId)
-                        mergedConfig.references.forEach { add(it.url to it.sourceId) }
-                    }
-                linkedTargets.forEach { (url, sourceId) ->
-                    if (url == manga.url && sourceId == manga.source) return@forEach
-                    val linkedManga = db.getManga(url, sourceId).executeAsBlocking() ?: return@forEach
-                    allChapters += db.getChapters(linkedManga).executeAsBlocking()
-                }
-            }
-
             val duplicateUnreadChapters =
-                ScanlatorPriorityEngine.syncReadFlagsAcrossDuplicates(
+                syncDuplicateChapterReadProgress(
+                    db = db,
+                    mergedSeriesManager = mergedSeriesManager,
+                    manga = manga,
                     updatedChapters = listOf(readerChapter.chapter),
-                    allSeriesChapters = allChapters,
                 )
             if (duplicateUnreadChapters.isEmpty()) return@launchIO
-
-            db.updateChaptersProgress(duplicateUnreadChapters).executeAsBlocking()
 
             if (preferences.removeAfterReadSlots().get() != -1) {
                 val downloadedDuplicates =
@@ -1164,14 +1149,32 @@ class ReaderViewModel(
      * Updates the viewer position for the open manga.
      */
     fun setMangaReadingMode(readingModeType: Int) {
+        updateMangaReadingModeFlags(preserveScrollFraction = true) { manga ->
+            manga.readingModeType = readingModeType
+            if (ReadingModeType.isWebtoonType(readingModeType)) {
+                manga.isAutoWebtoonDeclined = false
+            }
+        }
+    }
+
+    fun declineAutoWebtoonForSeries(clearPersistedWebtoon: Boolean) {
+        updateMangaReadingModeFlags(preserveScrollFraction = false) { manga ->
+            manga.isAutoWebtoonDeclined = true
+            if (clearPersistedWebtoon && ReadingModeType.isWebtoonType(manga.readingModeType)) {
+                manga.readingModeType = ReadingModeType.DEFAULT.flagValue
+            }
+        }
+    }
+
+    private fun updateMangaReadingModeFlags(
+        preserveScrollFraction: Boolean,
+        mutateManga: (Manga) -> Unit,
+    ) {
         val manga = manga ?: return
         autoWebtoonProbeJob?.cancel()
         transientChapterReadingMode = null
         transientChapterId = null
-        manga.readingModeType = readingModeType
-        if (ReadingModeType.isWebtoonType(readingModeType)) {
-            manga.isAutoWebtoonDeclined = false
-        }
+        mutateManga(manga)
 
         viewModelScope.launch(Dispatchers.IO) {
             db.updateViewerFlags(manga).executeAsBlocking()
@@ -1180,40 +1183,12 @@ class ReaderViewModel(
                 val currChapter = currChapters.currChapter
                 currChapter.requestedPage = currChapter.chapter.last_page_read
                 currChapter.requestedPageScrollFraction =
-                    if (!currChapter.chapter.read) {
+                    if (preserveScrollFraction && !currChapter.chapter.read) {
                         currChapter.chapter.last_page_scroll_fraction.coerceIn(0f, 1f)
                     } else {
                         0f
                     }
 
-                mutableState.update {
-                    it.copy(
-                        manga = db.getManga(manga.id!!).executeAsBlocking(),
-                        viewerChapters = currChapters,
-                    )
-                }
-                eventChannel.send(Event.ReloadMangaAndChapters)
-            }
-        }
-    }
-
-    fun declineAutoWebtoonForSeries(clearPersistedWebtoon: Boolean) {
-        val manga = manga ?: return
-        autoWebtoonProbeJob?.cancel()
-        transientChapterReadingMode = null
-        transientChapterId = null
-
-        viewModelScope.launch(Dispatchers.IO) {
-            manga.isAutoWebtoonDeclined = true
-            if (clearPersistedWebtoon && ReadingModeType.isWebtoonType(manga.readingModeType)) {
-                manga.readingModeType = ReadingModeType.DEFAULT.flagValue
-            }
-            db.updateViewerFlags(manga).executeAsBlocking()
-            val currChapters = state.value.viewerChapters
-            if (currChapters != null) {
-                val currChapter = currChapters.currChapter
-                currChapter.requestedPage = currChapter.chapter.last_page_read
-                currChapter.requestedPageScrollFraction = 0f
                 mutableState.update {
                     it.copy(
                         manga = db.getManga(manga.id!!).executeAsBlocking(),
@@ -1531,34 +1506,23 @@ class ReaderViewModel(
         return destFile
     }
 
-    fun saveImage(page: ReaderPage) {
-        if (page.status != Page.State.READY) return
-        val manga = manga ?: return
+    private fun launchSaveImage(
+        manga: Manga,
+        saveToQ: (Context, String) -> Uri,
+        saveLegacy: (File) -> File,
+    ) {
         val context = AppGraph.get().application
-
         val notifier = SaveImageNotifier(context.localeContext)
         notifier.onClear()
 
         viewModelScope.launchNonCancellable {
             try {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    val stream = page.stream ?: throw IOException("Page stream unavailable")
-                    val type = ImageUtil.findImageType(stream) ?: throw IOException("Not an image")
-                    val filename =
-                        buildPageFilename(context, manga, page.chapter.chapter, "${page.number}", type.extension)
-                    val uri =
-                        saveToMediaStore(
-                            context = context,
-                            filename = filename,
-                            mimeType = type.mime,
-                            relativePath = buildPicturesRelativePath(context, manga),
-                        ) { output ->
-                            stream().use { input -> input.copyTo(output) }
-                        }
+                    val uri = saveToQ(context, buildPicturesRelativePath(context, manga))
                     notifier.onComplete(uri)
                     eventChannel.send(Event.SavedImage(SaveImageResult.Success(uri)))
                 } else {
-                    val file = saveImage(page, buildLegacyPicturesDir(context, manga), manga)
+                    val file = saveLegacy(buildLegacyPicturesDir(context, manga))
                     DiskUtil.scanMedia(context, file)
                     notifier.onComplete(file)
                     eventChannel.send(Event.SavedImage(SaveImageResult.Success(file.getUriCompat(context))))
@@ -1568,6 +1532,24 @@ class ReaderViewModel(
                 eventChannel.send(Event.SavedImage(SaveImageResult.Error(e)))
             }
         }
+    }
+
+    fun saveImage(page: ReaderPage) {
+        if (page.status != Page.State.READY) return
+        val manga = manga ?: return
+        launchSaveImage(
+            manga = manga,
+            saveToQ = { context, relativePath ->
+                val stream = page.stream ?: throw IOException("Page stream unavailable")
+                val type = ImageUtil.findImageType(stream) ?: throw IOException("Not an image")
+                val filename =
+                    buildPageFilename(context, manga, page.chapter.chapter, "${page.number}", type.extension)
+                saveToMediaStore(context, filename, type.mime, relativePath) { output ->
+                    stream().use { input -> input.copyTo(output) }
+                }
+            },
+            saveLegacy = { directory -> saveImage(page, directory, manga) },
+        )
     }
 
     fun saveImages(
@@ -1576,45 +1558,43 @@ class ReaderViewModel(
         isLTR: Boolean,
         @ColorInt bg: Int,
     ) {
-        if (firstPage.status != Page.State.READY) return
-        if (secondPage.status != Page.State.READY) return
+        if (firstPage.status != Page.State.READY || secondPage.status != Page.State.READY) return
         val manga = manga ?: return
-        val context = AppGraph.get().application
+        launchSaveImage(
+            manga = manga,
+            saveToQ = { context, relativePath ->
+                val filename =
+                    buildPageFilename(
+                        context,
+                        manga,
+                        firstPage.chapter.chapter,
+                        "${firstPage.number}-${secondPage.number}",
+                        "jpg",
+                    )
+                saveToMediaStore(context, filename, "image/jpeg", relativePath) { output ->
+                    mergePages(firstPage, secondPage, isLTR, bg).use { input -> input.copyTo(output) }
+                }
+            },
+            saveLegacy = { directory -> saveImages(firstPage, secondPage, isLTR, bg, directory, manga) },
+        )
+    }
 
-        val notifier = SaveImageNotifier(context.localeContext)
-        notifier.onClear()
+    private fun launchSharedImageTask(
+        sendErrorEvent: Boolean = true,
+        block: suspend (Context, File) -> Event,
+    ) {
+        val context = AppGraph.get().application
+        val destDir = File(context.cacheDir, "shared_image")
 
         viewModelScope.launchNonCancellable {
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    val filename =
-                        buildPageFilename(
-                            context,
-                            manga,
-                            firstPage.chapter.chapter,
-                            "${firstPage.number}-${secondPage.number}",
-                            "jpg",
-                        )
-                    val uri =
-                        saveToMediaStore(
-                            context = context,
-                            filename = filename,
-                            mimeType = "image/jpeg",
-                            relativePath = buildPicturesRelativePath(context, manga),
-                        ) { output ->
-                            mergePages(firstPage, secondPage, isLTR, bg).use { input -> input.copyTo(output) }
-                        }
-                    notifier.onComplete(uri)
-                    eventChannel.send(Event.SavedImage(SaveImageResult.Success(uri)))
-                } else {
-                    val file = saveImages(firstPage, secondPage, isLTR, bg, buildLegacyPicturesDir(context, manga), manga)
-                    DiskUtil.scanMedia(context, file)
-                    notifier.onComplete(file)
-                    eventChannel.send(Event.SavedImage(SaveImageResult.Success(file.getUriCompat(context))))
-                }
+                destDir.deleteRecursively()
+                eventChannel.send(block(context, destDir))
             } catch (e: Exception) {
-                notifier.onError(e.message)
-                eventChannel.send(Event.SavedImage(SaveImageResult.Error(e)))
+                Timber.e(e)
+                if (sendErrorEvent) {
+                    eventChannel.send(Event.ShareImageError(e))
+                }
             }
         }
     }
@@ -1622,37 +1602,16 @@ class ReaderViewModel(
     fun shareImage(page: ReaderPage) {
         if (page.status != Page.State.READY) return
         val manga = manga ?: return
-        val context = AppGraph.get().application
-
-        val destDir = File(context.cacheDir, "shared_image")
-
-        viewModelScope.launchNonCancellable {
-            try {
-                destDir.deleteRecursively()
-                val file = saveImage(page, destDir, manga)
-                eventChannel.send(Event.ShareImage(file, page))
-            } catch (e: Exception) {
-                Timber.e(e)
-                eventChannel.send(Event.ShareImageError(e))
-            }
+        launchSharedImageTask { _, destDir ->
+            Event.ShareImage(saveImage(page, destDir, manga), page)
         }
     }
 
     fun copyImage(page: ReaderPage) {
         if (page.status != Page.State.READY) return
         val manga = manga ?: return
-        val context = AppGraph.get().application
-
-        val destDir = File(context.cacheDir, "shared_image")
-
-        viewModelScope.launchNonCancellable {
-            try {
-                destDir.deleteRecursively()
-                val file = saveImage(page, destDir, manga)
-                eventChannel.send(Event.CopyImage(file))
-            } catch (e: Exception) {
-                Timber.e(e)
-            }
+        launchSharedImageTask(sendErrorEvent = false) { _, destDir ->
+            Event.CopyImage(saveImage(page, destDir, manga))
         }
     }
 
@@ -1662,22 +1621,10 @@ class ReaderViewModel(
         isLTR: Boolean,
         @ColorInt bg: Int,
     ) {
-        if (firstPage.status != Page.State.READY) return
-        if (secondPage.status != Page.State.READY) return
+        if (firstPage.status != Page.State.READY || secondPage.status != Page.State.READY) return
         val manga = manga ?: return
-        val context = AppGraph.get().application
-
-        val destDir = File(context.cacheDir, "shared_image")
-
-        viewModelScope.launchNonCancellable {
-            try {
-                destDir.deleteRecursively()
-                val file = saveImages(firstPage, secondPage, isLTR, bg, destDir, manga)
-                eventChannel.send(Event.ShareImage(file, firstPage, secondPage))
-            } catch (e: Exception) {
-                Timber.e(e)
-                eventChannel.send(Event.ShareImageError(e))
-            }
+        launchSharedImageTask { _, destDir ->
+            Event.ShareImage(saveImages(firstPage, secondPage, isLTR, bg, destDir, manga), firstPage, secondPage)
         }
     }
 
@@ -1694,53 +1641,65 @@ class ReaderViewModel(
         cropRect: NormalizedCropRect,
         @ColorInt bg: Int = Color.BLACK,
     ) {
+        shareProcessedPages(pages = pages, minPages = 1, bg = bg, cropRect = cropRect)
+    }
+
+    private fun shareProcessedPages(
+        pages: List<ReaderPage>,
+        minPages: Int,
+        @ColorInt bg: Int,
+        cropRect: NormalizedCropRect?,
+    ) {
         val readyPages =
             pages
                 .filter { it.status == Page.State.READY && it.stream != null }
                 .take(PanelCropAndStitch.DEFAULT_MAX_STRIPS)
-        if (readyPages.isEmpty()) return
+        if (readyPages.size < minPages) return
         val manga = manga ?: return
-        val context = AppGraph.get().application
-        val destDir = File(context.cacheDir, "shared_image")
 
-        viewModelScope.launchNonCancellable {
+        launchSharedImageTask { context, destDir ->
             val decoded = mutableListOf<Bitmap>()
             var stitched: Bitmap? = null
             var croppedBitmap: Bitmap? = null
             try {
-                destDir.deleteRecursively()
                 destDir.mkdirs()
-                if (readyPages.size == 1) {
-                    val page = readyPages.first()
-                    val bytes = page.stream?.invoke()?.use { it.readBytes() } ?: throw IOException("Missing page stream")
-                    croppedBitmap = decodeCroppedRegionOrNull(bytes, cropRect)
-                    if (croppedBitmap == null) {
-                        val source = decodePageBitmap(bytes)
-                        decoded.add(source)
-                        croppedBitmap = PanelCropAndStitch.cropBitmap(source, cropRect)
+                val finalBitmap =
+                    if (cropRect != null && readyPages.size == 1) {
+                        val bytes =
+                            readyPages.first().stream?.invoke()?.use { it.readBytes() }
+                                ?: throw IOException("Missing page stream")
+                        croppedBitmap = decodeCroppedRegionOrNull(bytes, cropRect)
+                        if (croppedBitmap == null) {
+                            val source = decodePageBitmap(bytes)
+                            decoded.add(source)
+                            croppedBitmap = PanelCropAndStitch.cropBitmap(source, cropRect)
+                        }
+                        croppedBitmap ?: throw IOException("Failed to crop panel")
+                    } else {
+                        for (page in readyPages) {
+                            val bytes = page.stream?.invoke()?.use { it.readBytes() } ?: continue
+                            decoded.add(decodePageBitmap(bytes))
+                        }
+                        stitched =
+                            PanelCropAndStitch.stitchBitmapsVertically(decoded, backgroundColor = bg)
+                                ?: throw IOException("Failed to stitch strips")
+                        if (cropRect != null) {
+                            croppedBitmap = PanelCropAndStitch.cropBitmap(stitched, cropRect)
+                            croppedBitmap ?: throw IOException("Failed to crop panel")
+                        } else {
+                            stitched
+                        }
                     }
-                } else {
-                    for (page in readyPages) {
-                        val bytes = page.stream?.invoke()?.use { it.readBytes() } ?: continue
-                        decoded.add(decodePageBitmap(bytes))
-                    }
-                    stitched = PanelCropAndStitch.stitchBitmapsVertically(decoded, backgroundColor = bg)
-                        ?: throw IOException("Failed to stitch strips")
-                    croppedBitmap = PanelCropAndStitch.cropBitmap(stitched, cropRect)
-                }
-                val finalBitmap = croppedBitmap ?: throw IOException("Failed to crop panel")
                 val first = readyPages.first()
                 val last = readyPages.last()
-                val pageTag = if (readyPages.size == 1) "${first.number}-crop" else "${first.number}-${last.number}-crop"
+                val baseTag = if (readyPages.size == 1) "${first.number}" else "${first.number}-${last.number}"
+                val pageTag = if (cropRect != null) "$baseTag-crop" else baseTag
                 val filename = buildPageFilename(context, manga, first.chapter.chapter, pageTag, "png")
                 val destFile = File(destDir, filename)
                 destFile.outputStream().use { out ->
                     finalBitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
                 }
-                eventChannel.send(Event.ShareImage(destFile, first, if (readyPages.size > 1) last else null))
-            } catch (e: Exception) {
-                Timber.e(e)
-                eventChannel.send(Event.ShareImageError(e))
+                Event.ShareImage(destFile, first, if (readyPages.size > 1) last else null)
             } finally {
                 croppedBitmap?.let { bmp ->
                     if (!bmp.isRecycled && bmp !== stitched && decoded.none { it === bmp }) {
@@ -1780,45 +1739,7 @@ class ReaderViewModel(
         pages: List<ReaderPage>,
         @ColorInt bg: Int,
     ) {
-        val readyPages =
-            pages
-                .filter { it.status == Page.State.READY && it.stream != null }
-                .take(PanelCropAndStitch.DEFAULT_MAX_STRIPS)
-        if (readyPages.size < 2) return
-        val manga = manga ?: return
-        val context = AppGraph.get().application
-        val destDir = File(context.cacheDir, "shared_image")
-
-        viewModelScope.launchNonCancellable {
-            val decoded = mutableListOf<Bitmap>()
-            var stitched: Bitmap? = null
-            try {
-                destDir.deleteRecursively()
-                destDir.mkdirs()
-                for (page in readyPages) {
-                    val stream = page.stream ?: continue
-                    val bytes = stream().use { it.readBytes() }
-                    decoded.add(decodePageBitmap(bytes))
-                }
-                stitched = PanelCropAndStitch.stitchBitmapsVertically(decoded, backgroundColor = bg)
-                    ?: throw IOException("Failed to stitch strips")
-                val first = readyPages.first()
-                val last = readyPages.last()
-                val filename =
-                    buildPageFilename(context, manga, first.chapter.chapter, "${first.number}-${last.number}", "png")
-                val destFile = File(destDir, filename)
-                destFile.outputStream().use { out ->
-                    stitched.compress(Bitmap.CompressFormat.PNG, 100, out)
-                }
-                eventChannel.send(Event.ShareImage(destFile, first, last))
-            } catch (e: Exception) {
-                Timber.e(e)
-                eventChannel.send(Event.ShareImageError(e))
-            } finally {
-                stitched?.let { if (!it.isRecycled) it.recycle() }
-                decoded.forEach { if (!it.isRecycled) it.recycle() }
-            }
-        }
+        shareProcessedPages(pages = pages, minPages = 2, bg = bg, cropRect = null)
     }
 
     /**

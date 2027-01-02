@@ -422,7 +422,7 @@ private fun GlobalSearchMangaGridItem(
 }
 
 @Composable
-private fun GridBadge(
+internal fun GridBadge(
     text: String,
     modifier: Modifier = Modifier,
 ) {
@@ -441,29 +441,29 @@ private fun GridBadge(
     }
 }
 
-internal fun buildUniqueGlobalSearchSourceKeys(sources: List<GlobalSearchSourceUi>): List<Any> {
-    if (sources.isEmpty()) return emptyList()
-    val counts = HashMap<Long, Int>(sources.size)
-    return sources.map { source ->
-        val count = (counts[source.sourceId] ?: 0) + 1
-        counts[source.sourceId] = count
-        if (count == 1) source.sourceId else "${source.sourceId}#$count"
-    }
-}
-
-internal fun buildUniqueGlobalSearchMangaKeys(mangas: List<GlobalSearchMangaUi>): List<Any> {
-    if (mangas.isEmpty()) return emptyList()
-    val counts = HashMap<Any, Int>(mangas.size)
-    return mangas.map { manga ->
-        val id = manga.id
-        val baseKey: Any =
-            if (id != null && id != -1L) {
-                "${manga.sourceId}-$id"
-            } else {
-                "${manga.sourceId}-${manga.title}"
-            }
+internal fun <T> buildUniqueKeys(
+    items: List<T>,
+    keySelector: (T) -> Any,
+): List<Any> {
+    if (items.isEmpty()) return emptyList()
+    val counts = HashMap<Any, Int>(items.size)
+    return items.map { item ->
+        val baseKey = keySelector(item)
         val count = (counts[baseKey] ?: 0) + 1
         counts[baseKey] = count
         if (count == 1) baseKey else "$baseKey#$count"
     }
 }
+
+internal fun buildUniqueGlobalSearchSourceKeys(sources: List<GlobalSearchSourceUi>): List<Any> =
+    buildUniqueKeys(sources) { it.sourceId }
+
+internal fun buildUniqueGlobalSearchMangaKeys(mangas: List<GlobalSearchMangaUi>): List<Any> =
+    buildUniqueKeys(mangas) { manga ->
+        val id = manga.id
+        if (id != null && id != -1L) {
+            "${manga.sourceId}-$id"
+        } else {
+            "${manga.sourceId}-${manga.title}"
+        }
+    }

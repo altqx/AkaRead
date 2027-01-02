@@ -2,12 +2,12 @@ package app.akaread.ui.reader.chapter
 
 import android.content.Context
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.graphics.RenderEffect
 import android.graphics.Shader
 import android.os.Build
 import android.util.AttributeSet
 import android.view.View
+import android.view.ViewGroup
 import android.view.ViewParent
 import android.widget.LinearLayout
 import androidx.compose.foundation.layout.PaddingValues
@@ -46,8 +46,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.roundToInt
 
 class ReaderChapterSheet
     @JvmOverloads
@@ -202,22 +200,18 @@ class ReaderChapterSheet
                         updateReaderBackdropBlur(trueProgress)
                         activity.binding.readerNav.root.alpha = (1 - abs(progress)).coerceIn(0f, 1f)
                         backgroundTintList =
-                            ColorStateList.valueOf(lerpColor(primary, fullPrimary, trueProgress))
+                            ColorStateList.valueOf(ColorUtils.blendARGB(primary, fullPrimary, trueProgress))
                         binding.chapterRecycler.alpha = trueProgress
                         binding.chapterRecycler.isInvisible = progress <= 0f
                         if (activity.sheetManageNavColor && progress > 0f) {
                             activity.binding.navBar.backgroundColor =
-                                lerpColor(ColorUtils.setAlphaComponent(navPrimary, 0), navPrimary, trueProgress)
+                                ColorUtils.blendARGB(
+                                    ColorUtils.setAlphaComponent(navPrimary, 0),
+                                    navPrimary,
+                                    trueProgress,
+                                )
                         }
-                        if (lastScale != 1f && scaleY != 1f) {
-                            val scaleProgress = ((1f - progress) * (1f - lastScale)) + lastScale
-                            scaleX = scaleProgress
-                            scaleY = scaleProgress
-                            for (i in 0 until childCount) {
-                                val childView = getChildAt(i)
-                                childView.scaleY = scaleProgress
-                            }
-                        }
+                        updatePredictiveBackSheetScale(progress, lastScale)
                     }
 
                     override fun onStateChanged(
@@ -275,21 +269,7 @@ class ReaderChapterSheet
                             state == BottomSheetBehavior.STATE_EXPANDED
                         activity.reEnableBackPressedCallBack()
 
-                        if ((
-                                state == BottomSheetBehavior.STATE_COLLAPSED ||
-                                    state == BottomSheetBehavior.STATE_EXPANDED ||
-                                    state == BottomSheetBehavior.STATE_HIDDEN
-                            ) &&
-                            scaleY != 1f
-                        ) {
-                            scaleX = 1f
-                            scaleY = 1f
-                            pivotY = 0f
-                            translationX = 0f
-                            for (i in 0 until childCount) {
-                                val childView = getChildAt(i)
-                                childView.scaleY = 1f
-                            }
+                        if (resetPredictiveBackSheetScale(state)) {
                             lastScale = 1f
                         }
                     }
@@ -355,33 +335,41 @@ class ReaderChapterSheet
                 listState.scrollToItem(position, offset)
             }
         }
-
-        fun lerpColor(
-            colorStart: Int,
-            colorEnd: Int,
-            percent: Float,
-        ): Int {
-            val perc = (percent * 100).roundToInt()
-            return Color.argb(
-                lerpColorCalc(Color.alpha(colorStart), Color.alpha(colorEnd), perc),
-                lerpColorCalc(Color.red(colorStart), Color.red(colorEnd), perc),
-                lerpColorCalc(Color.green(colorStart), Color.green(colorEnd), perc),
-                lerpColorCalc(Color.blue(colorStart), Color.blue(colorEnd), perc),
-            )
-        }
-
-        fun lerpColorCalc(
-            colorStart: Int,
-            colorEnd: Int,
-            percent: Int,
-        ): Int =
-            (
-                min(colorStart, colorEnd) * (100 - percent) + max(
-                    colorStart,
-                    colorEnd,
-                ) * percent
-            ) / 100
     }
+
+internal fun ViewGroup.updatePredictiveBackSheetScale(
+    progress: Float,
+    lastScale: Float,
+) {
+    if (lastScale != 1f && scaleY != 1f) {
+        val scaleProgress = ((1f - progress) * (1f - lastScale)) + lastScale
+        scaleX = scaleProgress
+        scaleY = scaleProgress
+        for (i in 0 until childCount) {
+            getChildAt(i).scaleY = scaleProgress
+        }
+    }
+}
+
+internal fun ViewGroup.resetPredictiveBackSheetScale(state: Int): Boolean {
+    if ((
+            state == BottomSheetBehavior.STATE_COLLAPSED ||
+                state == BottomSheetBehavior.STATE_EXPANDED ||
+                state == BottomSheetBehavior.STATE_HIDDEN
+        ) &&
+        scaleY != 1f
+    ) {
+        scaleX = 1f
+        scaleY = 1f
+        pivotY = 0f
+        translationX = 0f
+        for (i in 0 until childCount) {
+            getChildAt(i).scaleY = 1f
+        }
+        return true
+    }
+    return false
+}
 
 private fun View.isOrDescendantOf(ancestor: View): Boolean {
     if (this === ancestor) return true

@@ -113,6 +113,15 @@ private fun MigrationSheetContent(
     var skipStep by remember { mutableStateOf(preferences.skipPreMigration().get()) }
     val scrollState = rememberScrollState()
 
+    fun updateFlag(
+        index: Int,
+        checked: Boolean,
+    ) {
+        enabledFlags[index] = checked
+        val updatedFlags = MigrationFlags.getFlagsFromPositions(enabledFlags.toTypedArray())
+        preferences.migrateFlags().set(updatedFlags)
+    }
+
     Column(
         modifier =
             Modifier
@@ -141,12 +150,7 @@ private fun MigrationSheetContent(
                     SheetSwitchRow(
                         label = stringResource(flagTitles[flagIndex]),
                         checked = enabledFlags.getOrElse(flagIndex) { false },
-                        onCheckedChange = { checked ->
-                            enabledFlags[flagIndex] = checked
-                            val updatedFlags =
-                                MigrationFlags.getFlagsFromPositions(enabledFlags.toTypedArray())
-                            preferences.migrateFlags().set(updatedFlags)
-                        },
+                        onCheckedChange = { checked -> updateFlag(flagIndex, checked) },
                     )
                 }
             }
@@ -234,12 +238,7 @@ private fun MigrationSheetContent(
                     SheetSwitchRow(
                         label = stringResource(flagTitles[removeDownloadIndex]),
                         checked = enabledFlags.getOrElse(removeDownloadIndex) { false },
-                        onCheckedChange = { checked ->
-                            enabledFlags[removeDownloadIndex] = checked
-                            val updatedFlags =
-                                MigrationFlags.getFlagsFromPositions(enabledFlags.toTypedArray())
-                            preferences.migrateFlags().set(updatedFlags)
-                        },
+                        onCheckedChange = { checked -> updateFlag(removeDownloadIndex, checked) },
                     )
                 }
             }

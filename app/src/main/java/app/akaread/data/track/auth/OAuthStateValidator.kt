@@ -54,10 +54,8 @@ class OAuthStateValidator(
     private val ttlMillis: Long = DEFAULT_TTL_MILLIS,
 ) {
     private val lock = Any()
-    private var pendingState: String? = null
-    private var pendingStateCreatedAt: Long = 0L
-    private var pendingCodeVerifier: String? = null
-    private var pendingVerifierCreatedAt: Long = 0L
+    private val stateSlot = PendingSlot("state")
+    private val verifierSlot = PendingSlot("verifier")
     private val random = SecureRandom()
 
     fun createState(codeVerifier: String? = null): String {
@@ -66,22 +64,8 @@ class OAuthStateValidator(
         val state = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
         val now = clock.nowMillis()
         synchronized(lock) {
-            pendingState = state
-            pendingStateCreatedAt = now
-            pendingCodeVerifier = codeVerifier
-            pendingVerifierCreatedAt = if (codeVerifier != null) now else 0L
-            val prefix = storageKey
-            if (prefix != null && store != null) {
-                store.putString("${prefix}_state", state)
-                store.putString("${prefix}_state_ts", now.toString())
-                if (codeVerifier != null) {
-                    store.putString("${prefix}_verifier", codeVerifier)
-                    store.putString("${prefix}_verifier_ts", now.toString())
-                } else {
-                    store.remove("${prefix}_verifier")
-                    store.remove("${prefix}_verifier_ts")
-                }
-            }
+            stateSlot.setLocked(state, now)
+            verifierSlot.setLocked(codeVerifier, now)
         }
         return state
     }
@@ -90,14 +74,14 @@ class OAuthStateValidator(
         if (received.isNullOrEmpty()) return false
         val now = clock.nowMillis()
         synchronized(lock) {
-            val expected = loadStateLocked(now) ?: return false
+            val expected = stateSlot.loadLocked(now) ?: return false
             val matches =
                 MessageDigest.isEqual(
                     expected.toByteArray(Charsets.UTF_8),
                     received.toByteArray(Charsets.UTF_8),
                 )
             if (matches) {
-                clearStateLocked()
+                stateSlot.clearLocked()
             }
             return matches
         }
@@ -106,68 +90,63 @@ class OAuthStateValidator(
     fun consumeCodeVerifier(): String {
         val now = clock.nowMillis()
         synchronized(lock) {
-            val verifier = loadVerifierLocked(now)
-            clearVerifierLocked()
+            val verifier = verifierSlot.loadLocked(now)
+            verifierSlot.clearLocked()
             return verifier.orEmpty()
         }
     }
 
-    private fun loadStateLocked(now: Long): String? {
-        val inMemory = pendingState
-        if (inMemory != null) {
-            if (isExpired(pendingStateCreatedAt, now)) {
-                clearStateLocked()
+    private inner class PendingSlot(
+        private val suffix: String,
+    ) {
+        private var value: String? = null
+        private var createdAt: Long = 0L
+
+        fun setLocked(
+            newValue: String?,
+            now: Long,
+        ) {
+            if (newValue == null) {
+                clearLocked()
+                return
+            }
+            value = newValue
+            createdAt = now
+            val prefix = storageKey
+            if (prefix != null && store != null) {
+                store.putString("${prefix}_$suffix", newValue)
+                store.putString("${prefix}_${suffix}_ts", now.toString())
+            }
+        }
+
+        fun loadLocked(now: Long): String? {
+            val inMemory = value
+            if (inMemory != null) {
+                if (isExpired(createdAt, now)) {
+                    clearLocked()
+                    return null
+                }
+                return inMemory
+            }
+            val prefix = storageKey ?: return null
+            val persistedStore = store ?: return null
+            val persisted = persistedStore.getString("${prefix}_$suffix") ?: return null
+            val persistedTs = persistedStore.getString("${prefix}_${suffix}_ts")?.toLongOrNull() ?: 0L
+            if (isExpired(persistedTs, now)) {
+                clearLocked()
                 return null
             }
-            return inMemory
+            return persisted
         }
-        val prefix = storageKey ?: return null
-        val persistedStore = store ?: return null
-        val persistedState = persistedStore.getString("${prefix}_state") ?: return null
-        val persistedTs = persistedStore.getString("${prefix}_state_ts")?.toLongOrNull() ?: 0L
-        if (isExpired(persistedTs, now)) {
-            clearStateLocked()
-            return null
-        }
-        return persistedState
-    }
 
-    private fun loadVerifierLocked(now: Long): String? {
-        val inMemory = pendingCodeVerifier
-        if (inMemory != null) {
-            if (isExpired(pendingVerifierCreatedAt, now)) {
-                clearVerifierLocked()
-                return null
-            }
-            return inMemory
+        fun clearLocked() {
+            value = null
+            createdAt = 0L
+            val prefix = storageKey ?: return
+            val persistedStore = store ?: return
+            persistedStore.remove("${prefix}_$suffix")
+            persistedStore.remove("${prefix}_${suffix}_ts")
         }
-        val prefix = storageKey ?: return null
-        val persistedStore = store ?: return null
-        val persistedVerifier = persistedStore.getString("${prefix}_verifier") ?: return null
-        val persistedTs = persistedStore.getString("${prefix}_verifier_ts")?.toLongOrNull() ?: 0L
-        if (isExpired(persistedTs, now)) {
-            clearVerifierLocked()
-            return null
-        }
-        return persistedVerifier
-    }
-
-    private fun clearStateLocked() {
-        pendingState = null
-        pendingStateCreatedAt = 0L
-        val prefix = storageKey ?: return
-        val persistedStore = store ?: return
-        persistedStore.remove("${prefix}_state")
-        persistedStore.remove("${prefix}_state_ts")
-    }
-
-    private fun clearVerifierLocked() {
-        pendingCodeVerifier = null
-        pendingVerifierCreatedAt = 0L
-        val prefix = storageKey ?: return
-        val persistedStore = store ?: return
-        persistedStore.remove("${prefix}_verifier")
-        persistedStore.remove("${prefix}_verifier_ts")
     }
 
     private fun isExpired(

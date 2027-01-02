@@ -25,12 +25,17 @@ import app.akaread.data.storage.StorageManager
 import app.akaread.ui.setting.compose.ConnectedTogglePreferenceRow
 import app.akaread.ui.setting.compose.InfoBannerCard
 import app.akaread.ui.setting.compose.ListPreferenceRow
+import app.akaread.ui.setting.compose.MultiChoiceDialog
 import app.akaread.ui.setting.compose.SegmentedPreferenceGroup
+import app.akaread.ui.setting.compose.SingleChoiceDialog
 import app.akaread.ui.setting.compose.SliderPreferenceRow
 import app.akaread.ui.setting.compose.SwitchPreferenceRow
 import app.akaread.ui.setting.compose.TextPreferenceRow
+import app.akaread.ui.setting.compose.TriStateChoiceDialog
 import app.akaread.ui.setting.compose.collectAsState
+import app.akaread.ui.setting.compose.multiSelectionSummary
 import app.akaread.ui.setting.compose.rememberScrollToKeyEffect
+import app.akaread.ui.setting.compose.triStateSelectionSummary
 import app.akaread.util.storage.DiskUtil
 import com.fredporciuncula.flow.preferences.FlowSharedPreferences
 import com.hippo.unifile.UniFile
@@ -125,8 +130,13 @@ fun DownloadsSettingsScreen(
     var showAutoDownloadDialog by remember { mutableStateOf(false) }
     var showScheduleStartDialog by remember { mutableStateOf(false) }
     var showScheduleEndDialog by remember { mutableStateOf(false) }
-    val hourValues = remember { (0 until 24).map { it * 60 } }
-    val hourEntries = remember { hourValues.map(DownloadScheduleCalculator::formatMinutes) }
+    val hourOptions =
+        remember {
+            (0 until 24).map { hour ->
+                val minutes = hour * 60
+                minutes to DownloadScheduleCalculator.formatMinutes(minutes)
+            }
+        }
 
     val listState = rememberLazyListState()
     val keyToIndex =
@@ -294,7 +304,13 @@ fun DownloadsSettingsScreen(
                     item { shapes ->
                         ListPreferenceRow(
                             title = stringResource(R.string.pref_remove_exclude_categories),
-                            summary = multiSelectSummary(categoryValues, categoryNames, removeExcludeCategories) ?: stringResource(R.string.none),
+                            summary =
+                                multiSelectionSummary(
+                                    entryValues = categoryValues,
+                                    entries = categoryNames,
+                                    selected = removeExcludeCategories,
+                                    emptyLabel = stringResource(R.string.none),
+                                ),
                             onClick = { showRemoveExcludeCategoriesDialog = true },
                             shapes = shapes,
                             highlighted = highlightedKey == "remove_exclude_categories",
@@ -342,13 +358,11 @@ fun DownloadsSettingsScreen(
                         ListPreferenceRow(
                             title = stringResource(R.string.categories),
                             summary =
-                                triStateSummary(
-                                    categoryValues = categoryValues,
-                                    categoryNames = categoryNames,
+                                triStateSelectionSummary(
+                                    entryValues = categoryValues,
+                                    entries = categoryNames,
                                     included = downloadNewChaptersInCategories,
                                     excluded = excludeCategoriesInDownloadNew,
-                                    allLabel = stringResource(R.string.all),
-                                    noneLabel = stringResource(R.string.none),
                                 ),
                             onClick = { showDownloadNewCategoriesDialog = true },
                             shapes = shapes,
@@ -488,116 +502,80 @@ fun DownloadsSettingsScreen(
     }
 
     if (showScheduleStartDialog) {
-        IntListDialog(
+        SingleChoiceDialog(
             title = stringResource(R.string.storage_schedule_start_time),
-            entries = hourEntries,
-            entryValues = hourValues,
+            options = hourOptions,
             selectedValue = scheduleStartMinutes,
+            onDismiss = { showScheduleStartDialog = false },
             onSelect = {
                 preferences.downloadScheduleStartMinutes().set(it)
                 if (scheduleEnabled) ScheduledDownloadWorker.scheduleNextWindow(context, preferences)
+                showScheduleStartDialog = false
             },
-            onDismiss = { showScheduleStartDialog = false },
         )
     }
     if (showScheduleEndDialog) {
-        IntListDialog(
+        SingleChoiceDialog(
             title = stringResource(R.string.storage_schedule_end_time),
-            entries = hourEntries,
-            entryValues = hourValues,
+            options = hourOptions,
             selectedValue = scheduleEndMinutes,
+            onDismiss = { showScheduleEndDialog = false },
             onSelect = {
                 preferences.downloadScheduleEndMinutes().set(it)
                 if (scheduleEnabled) ScheduledDownloadWorker.scheduleNextWindow(context, preferences)
+                showScheduleEndDialog = false
             },
-            onDismiss = { showScheduleEndDialog = false },
         )
     }
 
     if (showRemoveAfterReadDialog) {
-        IntListDialog(
+        SingleChoiceDialog(
             title = stringResource(R.string.remove_after_read),
-            entries = removeAfterReadEntries,
-            entryValues = removeAfterReadValues,
+            options = removeAfterReadValues.zip(removeAfterReadEntries),
             selectedValue = removeAfterReadSlots,
-            onSelect = { preferences.removeAfterReadSlots().set(it) },
             onDismiss = { showRemoveAfterReadDialog = false },
+            onSelect = {
+                preferences.removeAfterReadSlots().set(it)
+                showRemoveAfterReadDialog = false
+            },
         )
     }
     if (showRemoveExcludeCategoriesDialog) {
-        MultiSelectDialog(
+        MultiChoiceDialog(
             title = stringResource(R.string.pref_remove_exclude_categories),
-            entries = categoryNames,
-            entryValues = categoryValues,
+            options = categoryValues.zip(categoryNames),
             selectedValues = removeExcludeCategories,
-            onConfirm = { preferences.removeExcludeCategories().set(it) },
+            onConfirm = {
+                preferences.removeExcludeCategories().set(it)
+                showRemoveExcludeCategoriesDialog = false
+            },
             onDismiss = { showRemoveExcludeCategoriesDialog = false },
         )
     }
     if (showDownloadNewCategoriesDialog) {
-        TriStateCategoriesDialog(
+        TriStateChoiceDialog(
             title = stringResource(R.string.categories),
-            entries = categoryNames,
-            entryValues = categoryValues,
+            options = categoryValues.zip(categoryNames),
             includedValues = downloadNewChaptersInCategories,
             excludedValues = excludeCategoriesInDownloadNew,
-            allLabel = stringResource(R.string.all),
             onConfirm = { included, excluded ->
                 preferences.downloadNewChaptersInCategories().set(included)
                 preferences.excludeCategoriesInDownloadNew().set(excluded)
+                showDownloadNewCategoriesDialog = false
             },
             onDismiss = { showDownloadNewCategoriesDialog = false },
         )
     }
     if (showAutoDownloadDialog) {
-        IntListDialog(
+        SingleChoiceDialog(
             title = stringResource(R.string.auto_download_while_reading),
-            entries = autoDownloadEntries,
-            entryValues = autoDownloadValues,
+            options = autoDownloadValues.zip(autoDownloadEntries),
             selectedValue = autoDownloadWhileReading,
-            onSelect = { preferences.autoDownloadWhileReading().set(it) },
             onDismiss = { showAutoDownloadDialog = false },
+            onSelect = {
+                preferences.autoDownloadWhileReading().set(it)
+                showAutoDownloadDialog = false
+            },
         )
     }
-}
-
-private fun multiSelectSummary(
-    entryValues: List<String>,
-    entries: List<String>,
-    selected: Set<String>,
-): String? {
-    val values =
-        selected
-            .mapNotNull { value -> entryValues.indexOf(value).takeUnless { it == -1 } }
-            .sorted()
-            .map { entries[it] }
-    return values.takeIf { it.isNotEmpty() }?.joinToString()
-}
-
-@Composable
-private fun triStateSummary(
-    categoryValues: List<String>,
-    categoryNames: List<String>,
-    included: Set<String>,
-    excluded: Set<String>,
-    allLabel: String,
-    noneLabel: String,
-): String {
-    val includedStrings =
-        included
-            .mapNotNull { value -> categoryValues.indexOf(value).takeUnless { it == -1 } }
-            .sorted()
-            .map { categoryNames[it] }
-            .takeIf { it.isNotEmpty() }
-            ?: listOf(allLabel)
-    val excludedStrings =
-        excluded
-            .mapNotNull { value -> categoryValues.indexOf(value).takeUnless { it == -1 } }
-            .sorted()
-            .map { categoryNames[it] }
-            .takeIf { it.isNotEmpty() }
-            ?: listOf(noneLabel)
-    val includeLine = stringResource(R.string.include_, includedStrings.joinToString())
-    val excludeLine = stringResource(R.string.exclude_, excludedStrings.joinToString())
-    return includeLine + "\n" + excludeLine
 }

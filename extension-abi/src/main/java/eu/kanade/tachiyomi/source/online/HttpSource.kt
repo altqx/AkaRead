@@ -12,6 +12,7 @@ import eu.kanade.tachiyomi.source.model.MangasPage
 import eu.kanade.tachiyomi.source.model.Page
 import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.source.model.formatChapterNumber
 import eu.kanade.tachiyomi.util.system.awaitSingle
 import okhttp3.Headers
 import okhttp3.OkHttpClient
@@ -639,18 +640,11 @@ abstract class HttpSource : CatalogueSource {
                 lowerUrl.contains("mahoushoujobu") ||
                 (lowerUrl.contains("cubari") && !mangaUrl.contains("imgur")) -> {
                 // cubari links would have double / without the trim end
-                mangaUrl.trimEnd('/') + "/" + chapter.chapter_number.fmt().replace(".", "-")
+                mangaUrl.trimEnd('/') + "/" + formatChapterNumber(chapter.chapter_number).replace(".", "-")
             }
             else -> baseUrl + chapterUrl
         }
     }
-
-    private fun Float.fmt(): String =
-        if (this == toLong().toFloat()) {
-            String.format("%d", toLong())
-        } else {
-            String.format("%s", this)
-        }
 
     /**
      * Called before inserting a new chapter into database. Use it if you need to override chapter

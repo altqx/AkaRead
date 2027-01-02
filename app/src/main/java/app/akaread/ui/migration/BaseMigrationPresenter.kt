@@ -32,21 +32,7 @@ abstract class BaseMigrationPresenter<T : BaseMigrationInterface>(
 
     fun refreshMigrations() {
         presenterScope.launch {
-            val favs = db.getFavoriteMangas().executeOnIO()
-            sourceItems = findSourcesWithManga(favs)
-            mangaItems =
-                HashMap(
-                    sourceItems.associate {
-                        it.source.id to libraryToMigrationItem(favs, it.source.id)
-                    },
-                )
-            withContext(Dispatchers.Main) {
-                if (selectedSource != null) {
-                    view?.setMigrationManga(selectedSource!!.first, mangaItems[selectedSource!!.second])
-                } else {
-                    view?.setMigrationSources(sourceItems)
-                }
-            }
+            firstTimeMigration()
         }
     }
 

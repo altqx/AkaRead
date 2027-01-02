@@ -46,8 +46,6 @@ import app.akaread.extension.util.ExtensionInstaller
 import app.akaread.presentation.browse.BrowseSourceUi
 import app.akaread.presentation.browse.SourceLanguageSectionUi
 import app.akaread.presentation.browse.SourceListState
-import app.akaread.presentation.browse.rememberShellScrollConnection
-import app.akaread.presentation.browse.scrollOffsetFromTopPx
 import eu.kanade.tachiyomi.source.CatalogueSource
 import app.akaread.source.LocalSource
 import eu.kanade.tachiyomi.source.Source
@@ -63,6 +61,8 @@ import app.akaread.ui.main.compose.mainShellState
 import app.akaread.ui.main.compose.recordAppBarScrollProgress
 import app.akaread.ui.main.compose.recordBottomBarHiddenProgress
 import app.akaread.ui.main.compose.rememberShellContentPadding
+import app.akaread.ui.reader.chapter.resetPredictiveBackSheetScale
+import app.akaread.ui.reader.chapter.updatePredictiveBackSheetScale
 import app.akaread.ui.source.browse.compose.ComposeViewBinding
 import app.akaread.ui.source.browse.compose.createComposeViewBinding
 import app.akaread.ui.source.browse.compose.setOwnersFrom
@@ -217,16 +217,7 @@ class BrowseController :
                         extraBottom = peekExtraBottom,
                     )
                 val listState = rememberLazyListState()
-                val scrollConnection =
-                    rememberShellScrollConnection(
-                        getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
-                        setAppBarProgress = ::recordAppBarScrollProgress,
-                        getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
-                        setBottomBarProgress = ::recordBottomBarHiddenProgress,
-                        appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
-                        twoStageAppBarProvider = { shellState?.hasMorphingHeader == true },
-                        scrollOffsetFromTopPx = { listState.scrollOffsetFromTopPx() },
-                    )
+                val scrollConnection = rememberControllerShellScrollConnection(shellState, listState)
                 val sheet = extSheet
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -322,17 +313,7 @@ class BrowseController :
                     bottomSheet: View,
                     progress: Float,
                 ) {
-                    sheet.apply {
-                        if (lastScale != 1f && scaleY != 1f) {
-                            val scaleProgress = ((1f - progress) * (1f - lastScale)) + lastScale
-                            scaleX = scaleProgress
-                            scaleY = scaleProgress
-                            for (i in 0 until childCount) {
-                                val childView = getChildAt(i)
-                                childView.scaleY = scaleProgress
-                            }
-                        }
-                    }
+                    sheet.updatePredictiveBackSheetScale(progress, lastScale)
                     if (!sheet.sheetToolbarView.isVisible) {
                         sheet.sheetToolbarView.isVisible = true
                     }
@@ -354,24 +335,8 @@ class BrowseController :
                         sheet.isExpanding = false
                     }
 
-                    sheet.apply {
-                        if ((
-                                state == BottomSheetBehavior.STATE_COLLAPSED ||
-                                    state == BottomSheetBehavior.STATE_EXPANDED ||
-                                    state == BottomSheetBehavior.STATE_HIDDEN
-                            ) &&
-                            scaleY != 1f
-                        ) {
-                            scaleX = 1f
-                            scaleY = 1f
-                            pivotY = 0f
-                            translationX = 0f
-                            for (i in 0 until childCount) {
-                                val childView = getChildAt(i)
-                                childView.scaleY = 1f
-                            }
-                            lastScale = 1f
-                        }
+                    if (sheet.resetPredictiveBackSheetScale(state)) {
+                        lastScale = 1f
                     }
 
                     if (state == BottomSheetBehavior.STATE_EXPANDED ||

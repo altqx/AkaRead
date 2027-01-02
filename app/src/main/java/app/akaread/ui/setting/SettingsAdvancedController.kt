@@ -55,8 +55,6 @@ import app.akaread.network.SourceUrlOverrideRegistry
 import app.akaread.network.adblock.WebViewAdBlockEngine
 import app.akaread.network.dns.CustomHostsParser
 import app.akaread.network.proxy.ProxyCredentialStore
-import app.akaread.network.proxy.ProxyCredentials
-import app.akaread.network.proxy.ProxyEndpoint
 import app.akaread.network.proxy.ProxyRuleResolver
 import app.akaread.network.proxy.WebViewProxyBridge
 import eu.kanade.tachiyomi.network.NetworkHelper
@@ -527,38 +525,22 @@ class SettingsAdvancedController : ComposeSettingsController() {
         screen.apply {
             titleRes = R.string.advanced
 
-            (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
-
             preference {
                 key = "dump_crash_logs"
                 titleRes = R.string.dump_crash_logs
                 summaryRes = R.string.saves_error_logs
-
-                onClick {
-                    viewScope.launchIO {
-                        CrashLogUtil(context.localeContext).dumpLogs()
-                    }
-                }
             }
 
             switchPreference {
                 bindTo(preferences.verboseLogging())
                 titleRes = R.string.pref_verbose_logging
                 summaryRes = R.string.pref_verbose_logging_summary
-                onChange {
-                    activity?.toast(R.string.requires_app_restart)
-                    true
-                }
             }
 
             switchPreference {
                 bindTo(preferences.redactSensitiveHeaders())
                 titleRes = R.string.pref_redact_sensitive_headers
                 summaryRes = R.string.pref_redact_sensitive_headers_summary
-                onChange {
-                    activity?.toast(R.string.requires_app_restart)
-                    true
-                }
                 preferences.verboseLogging().asImmediateFlowIn(viewScope) {
                     isVisible = it
                 }
@@ -567,20 +549,12 @@ class SettingsAdvancedController : ComposeSettingsController() {
             preference {
                 key = "debug_info"
                 titleRes = R.string.pref_debug_info
-
-                onClick {
-                    hostRouter.pushController(DebugController().withFadeTransaction())
-                }
             }
 
             preference {
                 key = "onboarding_guide"
                 titleRes = R.string.pref_onboarding_guide
                 summaryRes = R.string.pref_onboarding_guide_summary
-
-                onClick {
-                    hostRouter.pushController(OnboardingController().withFadeTransaction())
-                }
             }
 
             preferenceCategory {
@@ -591,8 +565,6 @@ class SettingsAdvancedController : ComposeSettingsController() {
                         key = "disable_batt_opt"
                         titleRes = R.string.disable_battery_optimization
                         summaryRes = R.string.disable_if_issues_with_updating
-
-                        onClick { onDisableBatteryOptimizationClick() }
                     }
                 }
 
@@ -600,10 +572,6 @@ class SettingsAdvancedController : ComposeSettingsController() {
                     key = "pref_dont_kill_my_app"
                     title = "Don't kill my app!"
                     summaryRes = R.string.about_dont_kill_my_app
-
-                    onClick {
-                        openInBrowser("https://dontkillmyapp.com/")
-                    }
                 }
             }
 
@@ -613,8 +581,6 @@ class SettingsAdvancedController : ComposeSettingsController() {
                     key = CLEAR_CACHE_KEY
                     titleRes = R.string.clear_chapter_cache
                     summary = context.getString(R.string.used_, chapterCache.readableSize)
-
-                    onClick { clearChapterCache() }
                 }
 
                 switchPreference {
@@ -625,10 +591,6 @@ class SettingsAdvancedController : ComposeSettingsController() {
                 preference {
                     titleRes = R.string.force_download_cache_refresh
                     summaryRes = R.string.force_download_cache_refresh_summary
-                    onClick {
-                        downloadManager.refreshCache()
-                        context.toast(R.string.finding_downloads)
-                    }
                 }
 
                 preference {
@@ -639,13 +601,6 @@ class SettingsAdvancedController : ComposeSettingsController() {
                             R.string.delete_old_covers_in_library_used_,
                             coverCache.getCoverCacheSize(),
                         )
-
-                    onClick {
-                        context.toast(R.string.starting_cleanup)
-                        (activity as? AppCompatActivity)?.lifecycleScope?.launchIO {
-                            coverCache.deleteOldCovers()
-                        }
-                    }
                 }
                 preference {
                     key = "clear_cached_not_library"
@@ -655,21 +610,11 @@ class SettingsAdvancedController : ComposeSettingsController() {
                             R.string.delete_all_covers__not_in_library_used_,
                             coverCache.getOnlineCoverCacheSize(),
                         )
-
-                    onClick {
-                        context.toast(R.string.starting_cleanup)
-                        (activity as? AppCompatActivity)?.lifecycleScope?.launchIO {
-                            coverCache.deleteAllCachedCovers()
-                        }
-                    }
                 }
                 preference {
                     key = "clean_downloaded_chapters"
                     titleRes = R.string.clean_up_downloaded_chapters
-
                     summaryRes = R.string.delete_unused_chapters
-
-                    onClick { showCleanDownloadsDialog() }
                 }
                 switchPreference {
                     bindTo(preferences.disallowNonAsciiFilenames())
@@ -684,14 +629,11 @@ class SettingsAdvancedController : ComposeSettingsController() {
                 preference {
                     key = "pref_clear_webview_data"
                     titleRes = R.string.pref_clear_webview_data
-
-                    onClick { clearWebViewData() }
                 }
                 preference {
                     key = "clear_database"
                     titleRes = R.string.clear_database
                     summaryRes = R.string.clear_database_summary
-                    onClick { hostRouter.pushController(ClearDatabaseController().withFadeTransaction()) }
                 }
                 preference {
                     key = "reset_viewer_flags"
@@ -705,11 +647,6 @@ class SettingsAdvancedController : ComposeSettingsController() {
                 preference {
                     key = "clear_cookies"
                     titleRes = R.string.clear_cookies
-
-                    onClick {
-                        network.cookieJar.removeAll()
-                        activity?.toast(R.string.cookies_cleared)
-                    }
                 }
                 intListPreference(activity) {
                     key = PreferenceKeys.dohProvider
@@ -748,10 +685,6 @@ class SettingsAdvancedController : ComposeSettingsController() {
                         )
 
                     defaultValue = -1
-                    onChange {
-                        activity?.toast(R.string.requires_app_restart)
-                        true
-                    }
                 }
                 switchPreference {
                     key = NetworkPreferences.KEY_ENABLE_ECH
@@ -793,17 +726,6 @@ class SettingsAdvancedController : ComposeSettingsController() {
                 editTextPreference(activity) {
                     bindTo(preferences.defaultUserAgent())
                     titleRes = R.string.user_agent_string
-
-                    onChange {
-                        it as String
-                        try {
-                            Headers.Builder().add("User-Agent", it)
-                        } catch (_: IllegalArgumentException) {
-                            context.toast(R.string.error_user_agent_string_invalid)
-                            return@onChange false
-                        }
-                        true
-                    }
                 }
                 switchPreference {
                     key = PreferenceKeys.forceBypassCloudflare
@@ -811,40 +733,17 @@ class SettingsAdvancedController : ComposeSettingsController() {
                     summaryRes = R.string.force_bypass_cloudflare_summary
                     defaultValue = false
                 }
-                val useFlareSolverr =
-                    switchPreference {
-                        key = PreferenceKeys.useFlareSolverr
-                        titleRes = R.string.use_flaresolverr
-                        summaryRes = R.string.use_flaresolverr_summary
-                        defaultValue = false
-                    }
-                val server =
-                    editTextPreference(activity) {
-                        key = PreferenceKeys.flareSolverrUrl
-                        titleRes = R.string.flaresolverr_url
-                        dialogSummary = context.getString(R.string.flaresolverr_url_hint)
-                        defaultValue = ""
-
-                        onChange { input ->
-                            val url = (input as String).trim()
-                            when {
-                                url.isEmpty() -> useFlareSolverr.isChecked = false
-                                FlareSolverr.endpoint(url) == null -> {
-                                    context.toast(R.string.flaresolverr_invalid_url)
-                                    return@onChange false
-                                }
-                                preferences.flareSolverrUrl().isEmpty() -> useFlareSolverr.isChecked = true
-                            }
-                            true
-                        }
-                    }
-                useFlareSolverr.onChange { enabled ->
-                    if (enabled == true && FlareSolverr.endpoint(preferences.flareSolverrUrl()) == null) {
-                        server.performClick()
-                        false
-                    } else {
-                        true
-                    }
+                switchPreference {
+                    key = PreferenceKeys.useFlareSolverr
+                    titleRes = R.string.use_flaresolverr
+                    summaryRes = R.string.use_flaresolverr_summary
+                    defaultValue = false
+                }
+                editTextPreference(activity) {
+                    key = PreferenceKeys.flareSolverrUrl
+                    titleRes = R.string.flaresolverr_url
+                    dialogSummary = context.getString(R.string.flaresolverr_url_hint)
+                    defaultValue = ""
                 }
             }
 
@@ -865,26 +764,6 @@ class SettingsAdvancedController : ComposeSettingsController() {
                         }
                     entriesRes = installerOptions.map { it.second }.toTypedArray()
                     entryValues = installerOptions.map { it.first }
-
-                    onChange {
-                        it as Int
-                        if (it == ExtensionInstaller.SHIZUKU) {
-                            return@onChange if (!context.isPackageInstalled(ShizukuInstaller.shizukuPkgName) && !Sui.isSui()) {
-                                context
-                                    .materialAlertDialog()
-                                    .setTitle(R.string.ext_installer_shizuku)
-                                    .setMessage(R.string.ext_installer_shizuku_unavailable_dialog)
-                                    .setPositiveButton(R.string.download) { _, _ ->
-                                        openInBrowser(ShizukuInstaller.downloadLink)
-                                    }.setNegativeButton(android.R.string.cancel, null)
-                                    .show()
-                                false
-                            } else {
-                                true
-                            }
-                        }
-                        true
-                    }
                 }
                 infoPreference(R.string.ext_installer_summary).apply {
                     preferences.extensionInstaller().asImmediateFlowIn(viewScope) {
@@ -898,11 +777,6 @@ class SettingsAdvancedController : ComposeSettingsController() {
                 }
                 preference {
                     titleRes = R.string.ext_revoke_trust
-
-                    onClick {
-                        trustExtension.revokeAll()
-                        activity?.toast(R.string.requires_app_restart)
-                    }
                 }
             }
 
@@ -912,15 +786,11 @@ class SettingsAdvancedController : ComposeSettingsController() {
                     key = "refresh_lib_meta"
                     titleRes = R.string.refresh_library_metadata
                     summaryRes = R.string.updates_covers_genres_desc
-
-                    onClick { LibraryUpdateJob.startNow(context, target = Target.DETAILS) }
                 }
                 preference {
                     key = "refresh_teacking_meta"
                     titleRes = R.string.refresh_tracking_metadata
                     summaryRes = R.string.updates_tracking_details
-
-                    onClick { LibraryUpdateJob.startNow(context, target = Target.TRACKING) }
                 }
             }
         }

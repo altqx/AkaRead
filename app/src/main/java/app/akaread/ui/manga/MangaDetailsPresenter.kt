@@ -43,7 +43,6 @@ import app.akaread.ui.security.SecureActivityDelegate
 import app.akaread.ui.library.smart.CategoryAutoMoveEngine
 import app.akaread.data.merged.MergedSeriesManager
 import app.akaread.util.chapter.ChapterFilter
-import app.akaread.util.chapter.ScanlatorPriorityEngine
 import app.akaread.util.chapter.ChapterSort
 import app.akaread.util.chapter.ChapterUtil
 import app.akaread.util.chapter.isRestricted
@@ -122,10 +121,94 @@ class MangaDetailsPresenter(
 
     fun chapterById(id: Long): ChapterItem? = chaptersById[id]
 
-    private fun setVisibleChapters(next: List<ChapterItem>) {
-        chaptersById = indexChaptersById(next)
-        chapters = next
+    private data class ChapterFilterSnapshot(
+        val selectedLanguages: Set<String>,
+        val visible: List<ChapterItem>,
+        val chaptersById: Map<Long, ChapterItem>,
+        val missing: List<ChapterGap>,
+    )
+
+    private data class ChapterFilterFlags(
+        val read: Int,
+        val downloaded: Int,
+        val bookmarked: Int,
+        val access: Int,
+    )
+
+    private fun buildChapterFilterSnapshot(
+        sourceChapters: List<ChapterItem>,
+        selectedLanguages: Set<String>,
+        showMissingWarnings: Boolean,
+        sortDesc: Boolean,
+    ): ChapterFilterSnapshot {
+        val visible = applyChapterFilters(sourceChapters, selectedLanguages)
+        val missing =
+            if (showMissingWarnings) {
+                chapterGaps(visible, sourceChapters.size, sortDesc)
+            } else {
+                emptyList()
+            }
+        return ChapterFilterSnapshot(
+            selectedLanguages = selectedLanguages,
+            visible = visible,
+            chaptersById = indexChaptersById(visible),
+            missing = missing,
+        )
     }
+
+    private fun commitChapterFilterSnapshot(
+        sourceChapters: List<ChapterItem>,
+        initial: ChapterFilterSnapshot,
+        latestSelectedLanguages: Set<String>,
+        showMissingWarnings: Boolean,
+        sortDesc: Boolean,
+        computedScrollType: Int,
+    ): List<ChapterItem> {
+        val resolved =
+            if (latestSelectedLanguages == initial.selectedLanguages) {
+                initial
+            } else {
+                buildChapterFilterSnapshot(sourceChapters, latestSelectedLanguages, showMissingWarnings, sortDesc)
+            }
+        scrollType = computedScrollType
+        chaptersById = resolved.chaptersById
+        chapters = resolved.visible
+        missingChapters = resolved.missing
+        return resolved.visible
+    }
+
+    private fun mapChapterFilterFlags(
+        unread: TriStateCheckBox.State,
+        downloaded: TriStateCheckBox.State,
+        bookmarked: TriStateCheckBox.State,
+        access: TriStateCheckBox.State,
+    ): ChapterFilterFlags =
+        ChapterFilterFlags(
+            read =
+                when (unread) {
+                    TriStateCheckBox.State.CHECKED -> Manga.CHAPTER_SHOW_UNREAD
+                    TriStateCheckBox.State.IGNORE -> Manga.CHAPTER_SHOW_READ
+                    else -> Manga.SHOW_ALL
+                },
+            downloaded =
+                when (downloaded) {
+                    TriStateCheckBox.State.CHECKED -> Manga.CHAPTER_SHOW_DOWNLOADED
+                    TriStateCheckBox.State.IGNORE -> Manga.CHAPTER_SHOW_NOT_DOWNLOADED
+                    else -> Manga.SHOW_ALL
+                },
+            bookmarked =
+                when (bookmarked) {
+                    TriStateCheckBox.State.CHECKED -> Manga.CHAPTER_SHOW_BOOKMARKED
+                    TriStateCheckBox.State.IGNORE -> Manga.CHAPTER_SHOW_NOT_BOOKMARKED
+                    else -> Manga.SHOW_ALL
+                },
+            access =
+                when (access) {
+                    TriStateCheckBox.State.CHECKED -> Manga.CHAPTER_SHOW_LOCKED
+                    TriStateCheckBox.State.IGNORE -> Manga.CHAPTER_SHOW_ACCESSIBLE
+                    else -> Manga.SHOW_ALL
+                },
+        )
 
     @Volatile
     internal var missingChapters: List<ChapterGap> = emptyList()
@@ -256,46 +339,23 @@ class MangaDetailsPresenter(
             val computedScrollType =
                 if (isLockedFromSearch) scrollType else computeScrollType(loadedChapters)
             val initialFilteredSelected = filterSelectedLanguages(selectedChapterLanguages, availableNormalized)
-            val initialVisible = applyChapterFilters(loadedChapters, initialFilteredSelected)
-            val initialChaptersById = indexChaptersById(initialVisible)
-            val initialMissing =
-                if (showMissingWarnings) {
-                    chapterGaps(initialVisible, loadedChapters.size, sortDesc)
-                } else {
-                    emptyList()
-                }
+            val initialSnapshot =
+                buildChapterFilterSnapshot(loadedChapters, initialFilteredSelected, showMissingWarnings, sortDesc)
 
             withContext(Dispatchers.Main.immediate) {
                 val filteredSelected = filterSelectedLanguages(selectedChapterLanguages, availableNormalized)
-                val visible =
-                    if (filteredSelected == initialFilteredSelected) {
-                        initialVisible
-                    } else {
-                        applyChapterFilters(loadedChapters, filteredSelected)
-                    }
-                val visibleById =
-                    if (visible === initialVisible) {
-                        initialChaptersById
-                    } else {
-                        indexChaptersById(visible)
-                    }
-                val missing =
-                    if (visible === initialVisible) {
-                        initialMissing
-                    } else if (showMissingWarnings) {
-                        chapterGaps(visible, loadedChapters.size, sortDesc)
-                    } else {
-                        emptyList()
-                    }
                 allChapterScanlators = scanlators
                 availableChapterLanguages = availableLanguages
                 selectedChapterLanguages = filteredSelected
                 allChapters = loadedChapters
-                scrollType = computedScrollType
-                chaptersById = visibleById
-                chapters = visible
-                missingChapters = missing
-                visible
+                commitChapterFilterSnapshot(
+                    sourceChapters = loadedChapters,
+                    initial = initialSnapshot,
+                    latestSelectedLanguages = filteredSelected,
+                    showMissingWarnings = showMissingWarnings,
+                    sortDesc = sortDesc,
+                    computedScrollType = computedScrollType,
+                )
             }
         }
 
@@ -308,42 +368,18 @@ class MangaDetailsPresenter(
             val sortDesc = sortDescending()
             val computedScrollType =
                 if (isLockedFromSearch) scrollType else computeScrollType(currentChapters)
-            val selectedSnapshot = selectedChapterLanguages
-            val initialVisible = applyChapterFilters(currentChapters, selectedSnapshot)
-            val initialChaptersById = indexChaptersById(initialVisible)
-            val initialMissing =
-                if (showMissingWarnings) {
-                    chapterGaps(initialVisible, currentChapters.size, sortDesc)
-                } else {
-                    emptyList()
-                }
+            val initialSnapshot =
+                buildChapterFilterSnapshot(currentChapters, selectedChapterLanguages, showMissingWarnings, sortDesc)
 
             withContext(Dispatchers.Main.immediate) {
-                val latestSelected = selectedChapterLanguages
-                val visible =
-                    if (latestSelected == selectedSnapshot) {
-                        initialVisible
-                    } else {
-                        applyChapterFilters(currentChapters, latestSelected)
-                    }
-                val visibleById =
-                    if (visible === initialVisible) {
-                        initialChaptersById
-                    } else {
-                        indexChaptersById(visible)
-                    }
-                val missing =
-                    if (visible === initialVisible) {
-                        initialMissing
-                    } else if (showMissingWarnings) {
-                        chapterGaps(visible, currentChapters.size, sortDesc)
-                    } else {
-                        emptyList()
-                    }
-                scrollType = computedScrollType
-                chaptersById = visibleById
-                chapters = visible
-                missingChapters = missing
+                commitChapterFilterSnapshot(
+                    sourceChapters = currentChapters,
+                    initial = initialSnapshot,
+                    latestSelectedLanguages = selectedChapterLanguages,
+                    showMissingWarnings = showMissingWarnings,
+                    sortDesc = sortDesc,
+                    computedScrollType = computedScrollType,
+                )
             }
             true
         }
@@ -850,28 +886,12 @@ class MangaDetailsPresenter(
             }
             db.updateChaptersProgress(selectedChapters).executeAsBlocking()
             if (preferences.syncReadAcrossDuplicateChapters().get()) {
-                val peerChapters = db.getChapters(manga).executeAsBlocking().toMutableList()
-                val mergedConfig = mergedSeriesManager.findConfigContaining(manga.url, manga.source)
-                if (mergedConfig != null && mergedConfig.settings.syncReadAcrossMerged) {
-                    val linkedTargets =
-                        buildList {
-                            add(mergedConfig.primaryUrl to mergedConfig.primarySourceId)
-                            mergedConfig.references.forEach { add(it.url to it.sourceId) }
-                        }
-                    linkedTargets.forEach { (url, sourceId) ->
-                        if (url == manga.url && sourceId == manga.source) return@forEach
-                        val linkedManga = db.getManga(url, sourceId).executeAsBlocking() ?: return@forEach
-                        peerChapters += db.getChapters(linkedManga).executeAsBlocking()
-                    }
-                }
-                val syncedDuplicates =
-                    ScanlatorPriorityEngine.syncReadFlagsAcrossDuplicates(
-                        updatedChapters = selectedChapters,
-                        allSeriesChapters = peerChapters,
-                    )
-                if (syncedDuplicates.isNotEmpty()) {
-                    db.updateChaptersProgress(syncedDuplicates).executeAsBlocking()
-                }
+                syncDuplicateChapterReadProgress(
+                    db = db,
+                    mergedSeriesManager = mergedSeriesManager,
+                    manga = manga,
+                    updatedChapters = selectedChapters,
+                )
             }
             if (read) {
                 categoryAutoMoveEngine.applyIfNeeded(db, manga)
@@ -996,30 +1016,11 @@ class MangaDetailsPresenter(
         bookmarked: TriStateCheckBox.State,
         access: TriStateCheckBox.State = TriStateCheckBox.State.UNCHECKED,
     ) {
-        manga.readFilter =
-            when (unread) {
-                TriStateCheckBox.State.CHECKED -> Manga.CHAPTER_SHOW_UNREAD
-                TriStateCheckBox.State.IGNORE -> Manga.CHAPTER_SHOW_READ
-                else -> Manga.SHOW_ALL
-            }
-        manga.downloadedFilter =
-            when (downloaded) {
-                TriStateCheckBox.State.CHECKED -> Manga.CHAPTER_SHOW_DOWNLOADED
-                TriStateCheckBox.State.IGNORE -> Manga.CHAPTER_SHOW_NOT_DOWNLOADED
-                else -> Manga.SHOW_ALL
-            }
-        manga.bookmarkedFilter =
-            when (bookmarked) {
-                TriStateCheckBox.State.CHECKED -> Manga.CHAPTER_SHOW_BOOKMARKED
-                TriStateCheckBox.State.IGNORE -> Manga.CHAPTER_SHOW_NOT_BOOKMARKED
-                else -> Manga.SHOW_ALL
-            }
-        manga.accessFilter =
-            when (access) {
-                TriStateCheckBox.State.CHECKED -> Manga.CHAPTER_SHOW_LOCKED
-                TriStateCheckBox.State.IGNORE -> Manga.CHAPTER_SHOW_ACCESSIBLE
-                else -> Manga.SHOW_ALL
-            }
+        val flags = mapChapterFilterFlags(unread, downloaded, bookmarked, access)
+        manga.readFilter = flags.read
+        manga.downloadedFilter = flags.downloaded
+        manga.bookmarkedFilter = flags.bookmarked
+        manga.accessFilter = flags.access
         manga.setFilterToLocal()
         if (mangaFilterMatchesDefault()) {
             manga.setFilterToGlobal()
@@ -1065,18 +1066,20 @@ class MangaDetailsPresenter(
 
     private fun applyChapterFiltersAndNotify() {
         val currentChapters = allChapters
-        if (!isLockedFromSearch) {
-            scrollType = computeScrollType(currentChapters)
-        }
-        val visible = applyChapterFilters(currentChapters, selectedChapterLanguages)
-        setVisibleChapters(visible)
-        missingChapters =
-            if (preferences.showChapterMissingWarnings().get()) {
-                chapterGaps(visible, currentChapters.size, sortDescending())
-            } else {
-                emptyList()
-            }
-        view?.updateChapters(visible)
+        val computedScrollType =
+            if (isLockedFromSearch) scrollType else computeScrollType(currentChapters)
+        val snapshot =
+            buildChapterFilterSnapshot(
+                sourceChapters = currentChapters,
+                selectedLanguages = selectedChapterLanguages,
+                showMissingWarnings = preferences.showChapterMissingWarnings().get(),
+                sortDesc = sortDescending(),
+            )
+        scrollType = computedScrollType
+        chaptersById = snapshot.chaptersById
+        chapters = snapshot.visible
+        missingChapters = snapshot.missing
+        view?.updateChapters(snapshot.visible)
     }
 
     fun resetFilterToDefault() {
@@ -1092,30 +1095,11 @@ class MangaDetailsPresenter(
         access: TriStateCheckBox.State = TriStateCheckBox.State.UNCHECKED,
         applyToAll: Boolean = false,
     ) {
-        val readFlag =
-            when (unread) {
-                TriStateCheckBox.State.CHECKED -> Manga.CHAPTER_SHOW_UNREAD
-                TriStateCheckBox.State.IGNORE -> Manga.CHAPTER_SHOW_READ
-                else -> Manga.SHOW_ALL
-            }
-        val downloadedFlag =
-            when (downloaded) {
-                TriStateCheckBox.State.CHECKED -> Manga.CHAPTER_SHOW_DOWNLOADED
-                TriStateCheckBox.State.IGNORE -> Manga.CHAPTER_SHOW_NOT_DOWNLOADED
-                else -> Manga.SHOW_ALL
-            }
-        val bookmarkedFlag =
-            when (bookmarked) {
-                TriStateCheckBox.State.CHECKED -> Manga.CHAPTER_SHOW_BOOKMARKED
-                TriStateCheckBox.State.IGNORE -> Manga.CHAPTER_SHOW_NOT_BOOKMARKED
-                else -> Manga.SHOW_ALL
-            }
-        val accessFlag =
-            when (access) {
-                TriStateCheckBox.State.CHECKED -> Manga.CHAPTER_SHOW_LOCKED
-                TriStateCheckBox.State.IGNORE -> Manga.CHAPTER_SHOW_ACCESSIBLE
-                else -> Manga.SHOW_ALL
-            }
+        val flags = mapChapterFilterFlags(unread, downloaded, bookmarked, access)
+        val readFlag = flags.read
+        val downloadedFlag = flags.downloaded
+        val bookmarkedFlag = flags.bookmarked
+        val accessFlag = flags.access
         val hideTitles = manga.hideChapterTitle(preferences)
         val showThumbnails = manga.showChapterThumbnails(preferences)
         preferences.filterChapterByRead().set(readFlag)

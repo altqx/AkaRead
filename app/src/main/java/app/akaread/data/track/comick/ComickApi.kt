@@ -64,15 +64,16 @@ class ComickApi(
             .addInterceptor(interceptor)
             .build()
 
+    private fun libraryEntryUrl(track: Track): String =
+        "$RESOURCE_URL/me/library"
+            .toUri()
+            .buildUpon()
+            .appendPath(track.media_id.toHid())
+            .build()
+            .toString()
+
     suspend fun addLibManga(track: Track): Track =
         withIOContext {
-            val url =
-                "$RESOURCE_URL/me/library"
-                    .toUri()
-                    .buildUpon()
-                    .appendPath(track.media_id.toHid())
-                    .build()
-
             val body =
                 buildJsonObject {
                     put("status", track.status.toApiListStatus())
@@ -87,7 +88,7 @@ class ComickApi(
                     .toRequestBody(jsonMime)
 
             authClient
-                .newCall(PUT(url.toString(), body = body))
+                .newCall(PUT(libraryEntryUrl(track), body = body))
                 .awaitSuccess()
                 .close()
 
@@ -96,15 +97,8 @@ class ComickApi(
 
     suspend fun deleteLibManga(track: Track) {
         withIOContext {
-            val url =
-                "$RESOURCE_URL/me/library"
-                    .toUri()
-                    .buildUpon()
-                    .appendPath(track.media_id.toHid())
-                    .build()
-
             authClient
-                .newCall(DELETE(url.toString(), body = ByteArray(0).toRequestBody(null)))
+                .newCall(DELETE(libraryEntryUrl(track), body = ByteArray(0).toRequestBody(null)))
                 .awaitSuccess()
                 .close()
         }
@@ -112,16 +106,10 @@ class ComickApi(
 
     suspend fun findLibManga(track: Track): Track? =
         withIOContext {
-            val url =
-                "$RESOURCE_URL/me/library"
-                    .toUri()
-                    .buildUpon()
-                    .appendPath(track.media_id.toHid())
-                    .build()
             with(json) {
                 try {
                     authClient
-                        .newCall(GET(url.toString()))
+                        .newCall(GET(libraryEntryUrl(track)))
                         .awaitSuccess()
                         .parseAs<ComickLibraryEntry>()
                         .toTrack(trackerId)
@@ -136,13 +124,6 @@ class ComickApi(
 
     suspend fun updateLibManga(track: Track): Track =
         withIOContext {
-            val url =
-                "$RESOURCE_URL/me/library"
-                    .toUri()
-                    .buildUpon()
-                    .appendPath(track.media_id.toHid())
-                    .build()
-
             val body =
                 buildJsonObject {
                     put("rating", track.score.toInt().takeIf { it > 0 })
@@ -156,7 +137,7 @@ class ComickApi(
             val request =
                 Request
                     .Builder()
-                    .url(url.toString())
+                    .url(libraryEntryUrl(track))
                     .patch(body)
                     .build()
 

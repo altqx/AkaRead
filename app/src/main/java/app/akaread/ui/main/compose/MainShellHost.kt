@@ -75,9 +75,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -294,11 +294,15 @@ fun MainShellHost(
                         Box(paneModifier.windowInsetsPadding(horizontalSystemInsets)) {
                             val peekBitmap = state.predictiveBackPeekBitmap
                             if (animatedBackProgress > 0.001f && peekBitmap != null && !peekBitmap.isRecycled) {
-                                Box(
+                                val scrimColor = MaterialTheme.colorScheme.scrim
+                                Image(
+                                    bitmap = peekBitmap.asImageBitmap(),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.FillBounds,
                                     modifier =
                                         Modifier
                                             .fillMaxSize()
-                                            .graphicsLayer {
+                                            .drawWithContent {
                                                 val transform =
                                                     PredictiveBackGeometry.compute(
                                                         progress = animatedBackProgress,
@@ -308,36 +312,20 @@ fun MainShellHost(
                                                         heightPx = size.height,
                                                         density = this.density,
                                                     )
-                                                scaleX = transform.peekScale
-                                                scaleY = transform.peekScale
-                                                translationX = transform.peekTranslationXPx
+                                                withTransform({
+                                                    translate(left = transform.peekTranslationXPx)
+                                                    scale(
+                                                        scaleX = transform.peekScale,
+                                                        scaleY = transform.peekScale,
+                                                    )
+                                                }) {
+                                                    this@drawWithContent.drawContent()
+                                                    if (transform.peekScrimAlpha > 0.001f) {
+                                                        drawRect(scrimColor.copy(alpha = transform.peekScrimAlpha))
+                                                    }
+                                                }
                                             },
-                                ) {
-                                    Image(
-                                        bitmap = peekBitmap.asImageBitmap(),
-                                        contentDescription = null,
-                                        contentScale = ContentScale.FillBounds,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                    val scrimAlpha =
-                                        PredictiveBackGeometry
-                                            .compute(
-                                                progress = animatedBackProgress,
-                                                swipeEdge = state.predictiveBackEdge,
-                                                touchY = state.predictiveBackTouchY,
-                                                widthPx = 1f,
-                                                heightPx = 1f,
-                                                density = 1f,
-                                            ).peekScrimAlpha
-                                    if (scrimAlpha > 0.001f) {
-                                        Box(
-                                            modifier =
-                                                Modifier
-                                                    .fillMaxSize()
-                                                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = scrimAlpha)),
-                                        )
-                                    }
-                                }
+                                )
                             }
                             Box(
                                 Modifier
@@ -503,53 +491,35 @@ fun MainShellHost(
                                                 )
                                             }
                                         }
-                                        blurStatusBar -> {
-                                            Box(
-                                                modifier =
-                                                    Modifier
-                                                        .fillMaxSize()
-                                                        .blurBarBackground(
-                                                            blurState,
-                                                            surfaceColor.copy(alpha = 0.72f),
-                                                            maxSourceZIndex = 0f,
-                                                        )
-                                                        .drawBehind {
-                                                            val m = morphProgressProvider()
-                                                            if (m > 0.01f) {
-                                                                drawRect(surfaceContainerColor.copy(alpha = 0.22f * m))
-                                                            }
-                                                            val h = hideProgressProvider()
-                                                            if (canCollapseAppBar && !state.isTablet && h > 0.85f) {
-                                                                val edgeAlpha = ((h - 0.85f) / 0.15f).coerceIn(0f, 1f)
-                                                                val strokePx = 0.5.dp.toPx()
-                                                                drawLine(
-                                                                    color = hairlineBaseColor.copy(alpha = 0.35f * edgeAlpha),
-                                                                    start = Offset(0f, size.height - strokePx / 2f),
-                                                                    end = Offset(size.width, size.height - strokePx / 2f),
-                                                                    strokeWidth = strokePx,
-                                                                )
-                                                            }
-                                                        },
-                                            )
-                                        }
                                         else -> {
                                             Box(
                                                 modifier =
                                                     Modifier
                                                         .fillMaxSize()
+                                                        .then(
+                                                            if (blurStatusBar) {
+                                                                Modifier.blurBarBackground(
+                                                                    blurState,
+                                                                    surfaceColor.copy(alpha = 0.72f),
+                                                                    maxSourceZIndex = 0f,
+                                                                )
+                                                            } else {
+                                                                Modifier
+                                                            },
+                                                        )
                                                         .drawBehind {
                                                             val m = morphProgressProvider()
-                                                            drawRect(lerp(surfaceColor, surfaceContainerColor, m))
+                                                            if (blurStatusBar) {
+                                                                if (m > 0.01f) {
+                                                                    drawRect(surfaceContainerColor.copy(alpha = 0.22f * m))
+                                                                }
+                                                            } else {
+                                                                drawRect(lerp(surfaceColor, surfaceContainerColor, m))
+                                                            }
                                                             val h = hideProgressProvider()
                                                             if (canCollapseAppBar && !state.isTablet && h > 0.85f) {
                                                                 val edgeAlpha = ((h - 0.85f) / 0.15f).coerceIn(0f, 1f)
-                                                                val strokePx = 0.5.dp.toPx()
-                                                                drawLine(
-                                                                    color = hairlineBaseColor.copy(alpha = 0.35f * edgeAlpha),
-                                                                    start = Offset(0f, size.height - strokePx / 2f),
-                                                                    end = Offset(size.width, size.height - strokePx / 2f),
-                                                                    strokeWidth = strokePx,
-                                                                )
+                                                                drawBottomHairline(hairlineBaseColor.copy(alpha = 0.35f * edgeAlpha))
                                                             }
                                                         },
                                             )

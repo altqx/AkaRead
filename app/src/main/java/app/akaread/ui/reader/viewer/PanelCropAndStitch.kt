@@ -606,7 +606,7 @@ fun PanelMarqueeCropOverlay(
         }
     }
 
-    val activeImageBounds =
+    fun currentImageBounds(): FittedImageBounds =
         if (scrollableWebtoon) {
             FittedImageBounds(
                 left = 0f,
@@ -622,6 +622,8 @@ fun PanelMarqueeCropOverlay(
                 imageHeight = effectiveH,
             )
         }
+
+    val activeImageBounds = currentImageBounds()
 
     val minVerticalSpan =
         if (scrollableWebtoon && webtoonMetrics.imageHeightPx > 0f) {
@@ -719,22 +721,7 @@ fun PanelMarqueeCropOverlay(
                     .pointerInput(scrollableWebtoon, webtoonMetrics, stageSize, effectiveW, effectiveH, touchSlopPx, minVerticalSpan) {
                         detectDragGestures(
                             onDragStart = { start ->
-                                val bounds =
-                                    if (scrollableWebtoon) {
-                                        FittedImageBounds(
-                                            left = 0f,
-                                            top = -scrollOffsetPx,
-                                            width = webtoonMetrics.imageWidthPx,
-                                            height = webtoonMetrics.imageHeightPx,
-                                        )
-                                    } else {
-                                        PanelCropAndStitch.computeFittedImageBounds(
-                                            containerWidth = stageSize.width.toFloat(),
-                                            containerHeight = stageSize.height.toFloat(),
-                                            imageWidth = effectiveW,
-                                            imageHeight = effectiveH,
-                                        )
-                                    }
+                                val bounds = currentImageBounds()
                                 val handle =
                                     PanelCropAndStitch.detectDragHandle(
                                         touchX = start.x,
@@ -761,22 +748,7 @@ fun PanelMarqueeCropOverlay(
                                             .coerceIn(0f, webtoonMetrics.maxScrollPx)
                                     return@detectDragGestures
                                 }
-                                val bounds =
-                                    if (scrollableWebtoon) {
-                                        FittedImageBounds(
-                                            left = 0f,
-                                            top = -scrollOffsetPx,
-                                            width = webtoonMetrics.imageWidthPx,
-                                            height = webtoonMetrics.imageHeightPx,
-                                        )
-                                    } else {
-                                        PanelCropAndStitch.computeFittedImageBounds(
-                                            containerWidth = stageSize.width.toFloat(),
-                                            containerHeight = stageSize.height.toFloat(),
-                                            imageWidth = effectiveW,
-                                            imageHeight = effectiveH,
-                                        )
-                                    }
+                                val bounds = currentImageBounds()
                                 if (bounds.width <= 0f || bounds.height <= 0f) return@detectDragGestures
                                 val handle = activeHandle ?: return@detectDragGestures
                                 if (handle == CropDragHandle.NEW_RECT) {
@@ -793,11 +765,10 @@ fun PanelMarqueeCropOverlay(
                                     if (scrollableWebtoon && stageSize.height > 0) {
                                         val touchY = change.position.y
                                         val stageH = stageSize.height.toFloat()
-                                        if (touchY > stageH - autoScrollEdgePx && dragAmount.y > 0f) {
-                                            val prev = scrollOffsetPx
-                                            scrollOffsetPx = (prev + dragAmount.y * 1.4f).coerceIn(0f, webtoonMetrics.maxScrollPx)
-                                            scrollDeltaPx = scrollOffsetPx - prev
-                                        } else if (touchY < autoScrollEdgePx && dragAmount.y < 0f) {
+                                        val isAutoScrollEdge =
+                                            (touchY > stageH - autoScrollEdgePx && dragAmount.y > 0f) ||
+                                                (touchY < autoScrollEdgePx && dragAmount.y < 0f)
+                                        if (isAutoScrollEdge) {
                                             val prev = scrollOffsetPx
                                             scrollOffsetPx = (prev + dragAmount.y * 1.4f).coerceIn(0f, webtoonMetrics.maxScrollPx)
                                             scrollDeltaPx = scrollOffsetPx - prev

@@ -21,10 +21,12 @@ import androidx.core.view.doOnNextLayout
 import androidx.core.view.isVisible
 import androidx.preference.PreferenceManager
 import androidx.preference.PreferenceScreen
+import com.fredporciuncula.flow.preferences.Preference
 import com.google.android.material.color.DynamicColors
 import app.akaread.R
 import app.akaread.data.preference.PreferenceValues.RelativeTime
 import app.akaread.data.preference.PreferenceValues.TimeFormat
+import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.preference.asImmediateFlowIn
 import app.akaread.presentation.theme.AkaCustomThemeDocument
 import app.akaread.presentation.theme.CustomThemeCodec
@@ -256,56 +258,11 @@ class SettingsAppearanceController : ComposeSettingsController() {
         isDarkList: Boolean,
         context: Context,
     ) {
-        val listNightMode =
-            if (isDarkList) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
-        val selected =
-            !isThemeSelected(
-                theme,
-                isDarkList,
-                currentLightTheme(),
-                currentDarkTheme(),
-                preferences.nightMode().get(),
-            )
-        if (isDarkList) {
-            preferences.activeDarkCustomThemeId().set("")
-            preferences.darkTheme().set(theme)
-        } else {
-            preferences.activeLightCustomThemeId().set("")
-            preferences.lightTheme().set(theme)
-        }
-        if (!selected) {
-            preferences.nightMode().set(listNightMode)
-        } else if (preferences.nightMode().get() != AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM) {
-            preferences.nightMode().set(listNightMode)
-        }
-        val notifyOnly =
-            (
-                preferences.nightMode().get() == AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM &&
-                    listNightMode != context.appDelegateNightMode()
-            ) ||
-                (!selected && listNightMode == context.appDelegateNightMode())
-        // MUST KILL: notify-only path is a no-op in Compose; flow collection recomputes chips
-        if (!notifyOnly && !isThemeRecreating) {
+        if (applyThemeSelection(preferences, theme, isDarkList, context, clearCustomTheme = true) && !isThemeRecreating) {
             isThemeRecreating = true
             recreateActivity()
         }
     }
-
-    private fun currentLightTheme(): Themes =
-        try {
-            preferences.lightTheme().get()
-        } catch (_: Exception) {
-            ThemeUtil.convertNewThemes(preferences.context)
-            preferences.lightTheme().get()
-        }
-
-    private fun currentDarkTheme(): Themes =
-        try {
-            preferences.darkTheme().get()
-        } catch (_: Exception) {
-            ThemeUtil.convertNewThemes(preferences.context)
-            preferences.darkTheme().get()
-        }
 
     private fun importCustomTheme(
         raw: String,
@@ -571,3 +528,55 @@ class SettingsAppearanceController : ComposeSettingsController() {
             }
         }
 }
+
+internal fun applyThemeSelection(
+    preferences: PreferencesHelper,
+    theme: Themes,
+    isDarkList: Boolean,
+    context: Context,
+    clearCustomTheme: Boolean = false,
+): Boolean {
+    val listNightMode =
+        if (isDarkList) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
+    val selected =
+        !isThemeSelected(
+            theme,
+            isDarkList,
+            readThemeWithMigration(preferences, preferences.lightTheme()),
+            readThemeWithMigration(preferences, preferences.darkTheme()),
+            preferences.nightMode().get(),
+        )
+    if (isDarkList) {
+        if (clearCustomTheme) {
+            preferences.activeDarkCustomThemeId().set("")
+        }
+        preferences.darkTheme().set(theme)
+    } else {
+        if (clearCustomTheme) {
+            preferences.activeLightCustomThemeId().set("")
+        }
+        preferences.lightTheme().set(theme)
+    }
+    if (!selected || preferences.nightMode().get() != AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM) {
+        preferences.nightMode().set(listNightMode)
+    }
+    // MUST KILL: notify-only path is a no-op in Compose; flow collection recomputes chips
+    val notifyOnly =
+        (
+            preferences.nightMode().get() == AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM &&
+                listNightMode != context.appDelegateNightMode()
+        ) ||
+            (!selected && listNightMode == context.appDelegateNightMode())
+    return !notifyOnly
+}
+
+private fun readThemeWithMigration(
+    preferences: PreferencesHelper,
+    themePref: Preference<Themes>,
+): Themes =
+    try {
+        themePref.get()
+    } catch (_: Exception) {
+        ThemeUtil.convertNewThemes(preferences.context)
+        themePref.get()
+    }

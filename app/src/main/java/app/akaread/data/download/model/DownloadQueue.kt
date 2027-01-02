@@ -54,16 +54,7 @@ class DownloadQueue(
 
     fun remove(download: Download) {
         synchronized(queueLock) {
-            val removed = queue.remove(download)
-            download.chapter.id?.let { downloadsByChapterId.remove(it, download) }
-            store.remove(download)
-            detach(download)
-            if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
-                download.status = Download.State.NOT_DOWNLOADED
-            }
-            if (removed) {
-                _state.value = queue.toList()
-            }
+            removeSingleLocked(download)
         }
         callListeners(download)
     }
@@ -99,17 +90,7 @@ class DownloadQueue(
     private fun removeBatchLocked(targets: List<Download>): List<Download> {
         if (targets.isEmpty()) return emptyList()
         if (targets.size == 1) {
-            val download = targets[0]
-            val removed = queue.remove(download)
-            download.chapter.id?.let { downloadsByChapterId.remove(it, download) }
-            store.remove(download)
-            detach(download)
-            if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
-                download.status = Download.State.NOT_DOWNLOADED
-            }
-            if (removed) {
-                _state.value = queue.toList()
-            }
+            removeSingleLocked(targets[0])
             return targets
         }
         val targetSet = targets.toHashSet()
@@ -128,6 +109,19 @@ class DownloadQueue(
         }
         _state.value = remaining
         return targets
+    }
+
+    private fun removeSingleLocked(download: Download) {
+        val removed = queue.remove(download)
+        download.chapter.id?.let { downloadsByChapterId.remove(it, download) }
+        store.remove(download)
+        detach(download)
+        if (download.status == Download.State.DOWNLOADING || download.status == Download.State.QUEUE) {
+            download.status = Download.State.NOT_DOWNLOADED
+        }
+        if (removed) {
+            _state.value = queue.toList()
+        }
     }
 
     fun clear() {

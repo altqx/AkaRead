@@ -32,8 +32,7 @@ class AkaReadDatabaseMigrationTest {
             }
 
             assertZeroForeignKeyViolations(conn)
-            assertExactRoomColumnSchemas(conn)
-            assertExactRoomIndexes(conn)
+            assertMatchesExportedRoomSchema(conn, version = 25)
 
             val db = conn.asSupportSQLiteDatabase()
             AkaReadMigrations.createPartialPerformanceIndexes(db)
@@ -263,8 +262,7 @@ class AkaReadDatabaseMigrationTest {
             }
 
             assertZeroForeignKeyViolations(conn)
-            assertExactRoomColumnSchemas(conn)
-            assertExactRoomIndexes(conn)
+            assertMatchesExportedRoomSchema(conn, version = 25)
 
             conn.createStatement().executeQuery("SELECT last_update, hideTitle, date_added FROM mangas WHERE _id = 1").use { rs ->
                 assertTrue(rs.next())
@@ -394,8 +392,7 @@ class AkaReadDatabaseMigrationTest {
             }
 
             assertZeroForeignKeyViolations(conn)
-            assertExactRoomColumnSchemas(conn)
-            assertExactRoomIndexes(conn)
+            assertMatchesExportedRoomSchema(conn, version = 25)
             assertRowCount(conn, "mangas", 1)
             assertRowCount(conn, "chapters", 1)
             assertRowCount(conn, "categories", 1)
@@ -424,7 +421,6 @@ class AkaReadDatabaseMigrationTest {
 
             assertZeroForeignKeyViolations(conn)
             assertMatchesExportedRoomSchema(conn, version = 26)
-            assertExactRoomIndexes(conn)
 
             AkaReadMigrations.createPartialPerformanceIndexes(db)
             assertPartialIndexesExist(conn)
@@ -488,7 +484,6 @@ class AkaReadDatabaseMigrationTest {
 
             assertZeroForeignKeyViolations(conn)
             assertMatchesExportedRoomSchema(conn, version = 26)
-            assertExactRoomIndexes(conn)
 
             conn.createStatement().executeQuery(
                 "SELECT rich_metadata, source_migrator_version FROM mangas WHERE _id = 1",
@@ -555,7 +550,6 @@ class AkaReadDatabaseMigrationTest {
 
             assertZeroForeignKeyViolations(conn)
             assertMatchesExportedRoomSchema(conn, version = 27)
-            assertExactRoomIndexes(conn)
 
             AkaReadMigrations.createPartialPerformanceIndexes(db)
             assertPartialIndexesExist(conn)
@@ -623,7 +617,6 @@ class AkaReadDatabaseMigrationTest {
 
             assertZeroForeignKeyViolations(conn)
             assertMatchesExportedRoomSchema(conn, version = 27)
-            assertExactRoomIndexes(conn)
 
             conn.createStatement().executeQuery(
                 "SELECT has_music, content_access, rich_metadata FROM chapters WHERE _id = 10",
@@ -675,7 +668,6 @@ class AkaReadDatabaseMigrationTest {
 
             assertZeroForeignKeyViolations(conn)
             assertMatchesExportedRoomSchema(conn, version = 28)
-            assertExactRoomIndexes(conn)
             assertEquals(
                 setOf(
                     "reading_sessions_series_id_index",
@@ -1097,135 +1089,6 @@ class AkaReadDatabaseMigrationTest {
         conn.createStatement().executeQuery("SELECT COUNT(*) FROM $table").use { rs ->
             assertTrue(rs.next())
             assertEquals("Row count mismatch for $table", expected, rs.getInt(1))
-        }
-    }
-
-    private fun assertExactRoomColumnSchemas(conn: Connection) {
-        val expected =
-            mapOf(
-                "mangas" to
-                    listOf(
-                        ColSpec("_id", "INTEGER", 1, null, 1),
-                        ColSpec("source", "INTEGER", 1, null, 0),
-                        ColSpec("url", "TEXT", 1, null, 0),
-                        ColSpec("artist", "TEXT", 0, null, 0),
-                        ColSpec("author", "TEXT", 0, null, 0),
-                        ColSpec("description", "TEXT", 0, null, 0),
-                        ColSpec("genre", "TEXT", 0, null, 0),
-                        ColSpec("title", "TEXT", 1, null, 0),
-                        ColSpec("status", "INTEGER", 1, null, 0),
-                        ColSpec("thumbnail_url", "TEXT", 0, null, 0),
-                        ColSpec("favorite", "INTEGER", 1, null, 0),
-                        ColSpec("last_update", "INTEGER", 1, "0", 0),
-                        ColSpec("initialized", "INTEGER", 1, null, 0),
-                        ColSpec("viewer", "INTEGER", 1, null, 0),
-                        ColSpec("hideTitle", "INTEGER", 1, "0", 0),
-                        ColSpec("chapter_flags", "INTEGER", 1, null, 0),
-                        ColSpec("date_added", "INTEGER", 1, "0", 0),
-                        ColSpec("filtered_scanlators", "TEXT", 0, null, 0),
-                        ColSpec("update_strategy", "INTEGER", 1, "0", 0),
-                        ColSpec("memo", "TEXT", 1, "'{}'", 0),
-                        ColSpec("notes", "TEXT", 1, "''", 0),
-                        ColSpec("fetch_interval", "INTEGER", 1, "0", 0),
-                        ColSpec("next_update", "INTEGER", 1, "0", 0),
-                    ),
-                "chapters" to
-                    listOf(
-                        ColSpec("_id", "INTEGER", 1, null, 1),
-                        ColSpec("manga_id", "INTEGER", 1, null, 0),
-                        ColSpec("url", "TEXT", 1, null, 0),
-                        ColSpec("name", "TEXT", 1, null, 0),
-                        ColSpec("scanlator", "TEXT", 0, null, 0),
-                        ColSpec("read", "INTEGER", 1, null, 0),
-                        ColSpec("bookmark", "INTEGER", 1, null, 0),
-                        ColSpec("last_page_read", "INTEGER", 1, null, 0),
-                        ColSpec("pages_left", "INTEGER", 1, null, 0),
-                        ColSpec("chapter_number", "REAL", 1, null, 0),
-                        ColSpec("source_order", "INTEGER", 1, null, 0),
-                        ColSpec("date_fetch", "INTEGER", 1, null, 0),
-                        ColSpec("date_upload", "INTEGER", 1, null, 0),
-                        ColSpec("memo", "TEXT", 1, "'{}'", 0),
-                        ColSpec("chapter_thumbnail_url", "TEXT", 0, null, 0),
-                    ),
-                "manga_sync" to
-                    listOf(
-                        ColSpec("_id", "INTEGER", 1, null, 1),
-                        ColSpec("manga_id", "INTEGER", 1, null, 0),
-                        ColSpec("sync_id", "INTEGER", 1, null, 0),
-                        ColSpec("remote_id", "INTEGER", 1, null, 0),
-                        ColSpec("library_id", "INTEGER", 0, null, 0),
-                        ColSpec("title", "TEXT", 1, null, 0),
-                        ColSpec("last_chapter_read", "REAL", 1, null, 0),
-                        ColSpec("total_chapters", "INTEGER", 1, null, 0),
-                        ColSpec("status", "INTEGER", 1, null, 0),
-                        ColSpec("score", "REAL", 1, null, 0),
-                        ColSpec("remote_url", "TEXT", 1, null, 0),
-                        ColSpec("start_date", "INTEGER", 1, "0", 0),
-                        ColSpec("finish_date", "INTEGER", 1, "0", 0),
-                        ColSpec("private", "INTEGER", 1, "0", 0),
-                    ),
-                "categories" to
-                    listOf(
-                        ColSpec("_id", "INTEGER", 1, null, 1),
-                        ColSpec("name", "TEXT", 1, null, 0),
-                        ColSpec("sort", "INTEGER", 1, null, 0),
-                        ColSpec("flags", "INTEGER", 1, null, 0),
-                        ColSpec("manga_order", "TEXT", 1, null, 0),
-                    ),
-                "mangas_categories" to
-                    listOf(
-                        ColSpec("_id", "INTEGER", 1, null, 1),
-                        ColSpec("manga_id", "INTEGER", 1, null, 0),
-                        ColSpec("category_id", "INTEGER", 1, null, 0),
-                    ),
-                "history" to
-                    listOf(
-                        ColSpec("history_id", "INTEGER", 1, null, 1),
-                        ColSpec("history_chapter_id", "INTEGER", 1, null, 0),
-                        ColSpec("history_last_read", "INTEGER", 1, "0", 0),
-                        ColSpec("history_time_read", "INTEGER", 1, "0", 0),
-                    ),
-                "stub_sources" to
-                    listOf(
-                        ColSpec("id", "INTEGER", 1, null, 1),
-                        ColSpec("lang", "TEXT", 1, null, 0),
-                        ColSpec("name", "TEXT", 1, null, 0),
-                    ),
-            )
-
-        for ((table, expectedCols) in expected) {
-            val actual = mutableListOf<ColSpec>()
-            conn.createStatement().executeQuery("PRAGMA table_info($table)").use { rs ->
-                while (rs.next()) {
-                    actual.add(
-                        ColSpec(
-                            name = rs.getString("name"),
-                            type = rs.getString("type"),
-                            notNull = rs.getInt("notnull"),
-                            defaultValue = rs.getString("dflt_value"),
-                            pk = rs.getInt("pk"),
-                        ),
-                    )
-                }
-            }
-            assertEquals("Column mismatch for $table", expectedCols, actual)
-        }
-    }
-
-    private fun assertExactRoomIndexes(conn: Connection) {
-        val expected =
-            mapOf(
-                "mangas" to setOf("mangas_url_index", "mangas_source_index"),
-                "chapters" to setOf("chapters_manga_id_index", "chapters_url_index", "chapters_date_fetch_index"),
-                "manga_sync" to setOf("index_manga_sync_manga_id_sync_id"),
-                "categories" to emptySet(),
-                "mangas_categories" to setOf("mangas_categories_manga_id_index", "mangas_categories_category_id_index"),
-                "history" to setOf("index_history_history_chapter_id", "history_history_last_read_index"),
-                "stub_sources" to emptySet(),
-            )
-        for ((table, expectedNames) in expected) {
-            val actual = readCreatedIndexNames(conn, table)
-            assertEquals("Room origin='c' index mismatch for $table", expectedNames, actual)
         }
     }
 

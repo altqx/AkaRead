@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -34,11 +33,9 @@ import androidx.core.content.edit
 import androidx.core.view.doOnLayout
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
-import androidx.recyclerview.widget.RecyclerView
 import app.akaread.di.AppGraph
 import com.bluelinelabs.conductor.ControllerChangeHandler
 import com.bluelinelabs.conductor.ControllerChangeType
-import com.google.android.material.snackbar.BaseTransientBottomBar
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.tabs.TabLayout
 import app.akaread.R
@@ -54,8 +51,6 @@ import app.akaread.data.library.LibraryUpdateJob
 import app.akaread.data.notification.NotificationReceiver
 import app.akaread.data.notification.Notifications
 import app.akaread.data.preference.PreferenceKeys
-import app.akaread.presentation.browse.rememberShellScrollConnection
-import app.akaread.presentation.browse.scrollOffsetFromTopPx
 import app.akaread.presentation.core.components.BulkActionItem
 import app.akaread.presentation.recents.DownloadUiState
 import app.akaread.presentation.recents.RecentChapterUiState
@@ -68,6 +63,7 @@ import app.akaread.ui.base.SelectionState
 import app.akaread.ui.base.SmallToolbarInterface
 import app.akaread.ui.base.controller.BaseCoroutineController
 import app.akaread.ui.base.controller.DialogController
+import app.akaread.ui.library.showControllerShellSnackbar
 import app.akaread.ui.main.BottomSheetController
 import app.akaread.ui.main.FloatingSearchInterface
 import app.akaread.ui.main.MainActivity
@@ -88,6 +84,7 @@ import app.akaread.ui.recents.compose.RECENTS_EXTRA_PLACEHOLDER_ID
 import app.akaread.ui.recents.compose.RecentsComposeHost
 import app.akaread.ui.recents.compose.RecentsUiStateMapper
 import app.akaread.ui.recents.options.TabbedRecentsOptionsSheet
+import app.akaread.ui.source.rememberControllerShellScrollConnection
 import app.akaread.util.addOrRemoveToFavorites
 import app.akaread.util.chapter.formatScheduledUnlock
 import app.akaread.util.chapter.isRestricted
@@ -115,7 +112,6 @@ import app.akaread.util.view.isControllerVisible
 import app.akaread.util.view.requestApplyInsetsWhenAttached
 import app.akaread.util.view.requestFilePermissionsSafe
 import app.akaread.util.view.setOnQueryTextChangeListener
-import app.akaread.util.view.snack
 import app.akaread.util.view.withFadeTransaction
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -178,9 +174,6 @@ class RecentsController(
 
     private val showingDownloads: Boolean
         get() = uiState.downloadsSheetVisible
-
-    override val mainRecycler: RecyclerView?
-        get() = null
 
     override fun getTitle(): String? = view?.context?.getString(R.string.recents)
 
@@ -270,16 +263,7 @@ class RecentsController(
                 val shellState = mainShellState
                 val contentPadding = rememberShellContentPadding(shellState)
                 val listState = rememberLazyListState()
-                val scrollConnection =
-                    rememberShellScrollConnection(
-                        getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
-                        setAppBarProgress = ::recordAppBarScrollProgress,
-                        getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
-                        setBottomBarProgress = ::recordBottomBarHiddenProgress,
-                        appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
-                        twoStageAppBarProvider = { shellState?.hasMorphingHeader == true },
-                        scrollOffsetFromTopPx = { listState.scrollOffsetFromTopPx() },
-                    )
+                val scrollConnection = rememberControllerShellScrollConnection(shellState, listState)
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
@@ -908,67 +892,17 @@ class RecentsController(
         onDismiss: (() -> Unit)? = null,
         isUndo: Boolean = false,
     ) {
-        snack?.dismiss()
-        val hostState = mainShellState?.snackbarHostState
-        if (hostState != null) {
-            hostState.currentSnackbarData?.dismiss()
-            viewScope.launchUI {
-                var actionPerformed = false
-                try {
-                    val result =
-                        hostState.showSnackbar(
-                            message = message,
-                            actionLabel = actionLabel,
-                            duration = duration,
-                        )
-                    if (result == SnackbarResult.ActionPerformed) {
-                        actionPerformed = true
-                        onAction?.invoke()
-                    }
-                } finally {
-                    if (!actionPerformed) {
-                        onDismiss?.invoke()
-                    }
-                }
-            }
-            return
-        }
-        val legacyLength =
-            when {
-                isUndo -> Snackbar.LENGTH_INDEFINITE
-                duration == SnackbarDuration.Long -> Snackbar.LENGTH_LONG
-                duration == SnackbarDuration.Indefinite -> Snackbar.LENGTH_INDEFINITE
-                else -> Snackbar.LENGTH_SHORT
-            }
         snack =
-            view?.snack(message, legacyLength) {
-                activityBinding?.bottomNav?.takeIf { it.isVisible }?.let { anchorView = it }
-                var handledAction = false
-                if (actionLabel != null && onAction != null) {
-                    setAction(actionLabel) {
-                        handledAction = true
-                        onAction()
-                    }
-                }
-                if (onDismiss != null) {
-                    addCallback(
-                        object : BaseTransientBottomBar.BaseCallback<Snackbar>() {
-                            override fun onDismissed(
-                                transientBottomBar: Snackbar?,
-                                event: Int,
-                            ) {
-                                super.onDismissed(transientBottomBar, event)
-                                if (!handledAction) {
-                                    onDismiss()
-                                }
-                            }
-                        },
-                    )
-                }
-            }
-        if (isUndo) {
-            (activity as? MainActivity)?.setUndoSnackBar(snack)
-        }
+            showControllerShellSnackbar(
+                previousSnack = snack,
+                message = message,
+                actionLabel = actionLabel,
+                duration = duration,
+                onAction = onAction,
+                onDismiss = onDismiss,
+                isUndo = isUndo,
+                anchorViewProvider = { activityBinding?.bottomNav?.takeIf { it.isVisible } },
+            )
     }
 
     private fun onAddToLibraryClick(ui: RecentChapterUiState) {

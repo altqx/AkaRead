@@ -12,13 +12,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.doOnLayout
 import androidx.recyclerview.widget.RecyclerView
 import coil3.request.ImageRequest
 import coil3.request.crossfade
@@ -32,8 +28,6 @@ import app.akaread.data.preference.PreferencesHelper
 import app.akaread.presentation.browse.GlobalSearchMangaUi
 import app.akaread.presentation.browse.GlobalSearchSourceUi
 import app.akaread.presentation.browse.GlobalSearchState
-import app.akaread.presentation.browse.rememberShellScrollConnection
-import app.akaread.presentation.browse.scrollOffsetFromTopPx
 import eu.kanade.tachiyomi.source.CatalogueSource
 import app.akaread.source.LocalSource
 import app.akaread.source.isIncognitoModeForSource
@@ -42,12 +36,12 @@ import app.akaread.ui.main.MainActivity
 import app.akaread.ui.main.SearchActivity
 import app.akaread.ui.main.SearchControllerInterface
 import app.akaread.ui.main.compose.mainShellState
-import app.akaread.ui.main.compose.recordAppBarScrollProgress
-import app.akaread.ui.main.compose.recordBottomBarHiddenProgress
 import app.akaread.ui.main.compose.rememberShellContentPadding
 import app.akaread.ui.manga.MangaDetailsController
 import app.akaread.ui.migration.SearchController
+import app.akaread.ui.source.SearchHistoryInsetsHelper
 import app.akaread.ui.source.browse.BrowseSourceController
+import app.akaread.ui.source.rememberControllerShellScrollConnection
 import app.akaread.ui.source.globalsearch.compose.ComposeViewBinding
 import app.akaread.ui.source.globalsearch.compose.GlobalSearchComposeScreen
 import app.akaread.ui.source.globalsearch.compose.createComposeViewBinding
@@ -63,10 +57,8 @@ import app.akaread.util.system.launchIO
 import app.akaread.util.system.launchUI
 import app.akaread.util.system.withUIContext
 import app.akaread.util.view.activityBinding
-import app.akaread.util.view.fullAppBarHeight
 import app.akaread.di.fromAppGraph
 import app.akaread.util.view.isControllerVisible
-import app.akaread.util.view.requestApplyInsetsWhenAttached
 import app.akaread.util.view.setOnQueryTextChangeListener
 import app.akaread.util.view.snack
 import app.akaread.util.view.withFadeTransaction
@@ -98,8 +90,6 @@ open class GlobalSearchController(
     private var uiState by mutableStateOf(GlobalSearchState(isLoading = true))
     private var hasReceivedResults = false
     private var hasRebuiltFirstResult = false
-    private var topPaddingPx by mutableIntStateOf(0)
-    private var bottomPaddingPx by mutableIntStateOf(0)
     private var coverContext: Context? = null
     private val coverRequestCache = mutableMapOf<Long, Pair<String?, ImageRequest>>()
     private val chapterInfoCache = mutableMapOf<Long, Pair<String?, Int>>()
@@ -127,6 +117,8 @@ open class GlobalSearchController(
             showFilterSnapshots = { true },
             collapseSearchOnSnapshot = false,
         )
+
+    private val historyInsets = SearchHistoryInsetsHelper(this, searchHistory)
 
     override val mainRecycler: RecyclerView?
         get() = null
@@ -304,7 +296,7 @@ open class GlobalSearchController(
         super.onViewCreated(view)
         coverContext = activity ?: binding.composeView.context
         binding.setOwnersFrom(activity ?: binding.composeView.context)
-        setupWindowInsets()
+        historyInsets.attach(binding.composeView)
         activityBinding?.appBar?.let {
             it.y = 0f
             it.lockYPos = false
@@ -312,7 +304,7 @@ open class GlobalSearchController(
 
         setupFilterHeader()
         searchHistory.setUp()
-        updateHistoryPadding()
+        historyInsets.updatePadding()
         if (extensionFilter != null) {
             customTitle = view.context?.getString(R.string.loading)
             setTitle()
@@ -327,16 +319,7 @@ open class GlobalSearchController(
                 val shellState = mainShellState
                 val contentPadding = rememberShellContentPadding(shellState)
                 val listState = rememberLazyListState()
-                val scrollConnection =
-                    rememberShellScrollConnection(
-                        getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
-                        setAppBarProgress = ::recordAppBarScrollProgress,
-                        getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
-                        setBottomBarProgress = ::recordBottomBarHiddenProgress,
-                        appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
-                        twoStageAppBarProvider = { shellState?.hasMorphingHeader == true },
-                        scrollOffsetFromTopPx = { listState.scrollOffsetFromTopPx() },
-                    )
+                val scrollConnection = rememberControllerShellScrollConnection(shellState, listState)
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
@@ -363,33 +346,6 @@ open class GlobalSearchController(
                 }
             }
         }
-    }
-
-    private fun setupWindowInsets() {
-        val composeView = binding.composeView
-        ViewCompat.setOnApplyWindowInsetsListener(composeView) { _, insets ->
-            val systemInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            topPaddingPx = systemInsets.top + (fullAppBarHeight ?: 0)
-            bottomPaddingPx =
-                insets
-                    .getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
-                    .bottom
-            updateHistoryPadding()
-            insets
-        }
-        composeView.requestApplyInsetsWhenAttached()
-        activityBinding?.appBar?.doOnLayout { composeView.requestApplyInsets() }
-    }
-
-    private fun updateHistoryPadding() {
-        if (!isBindingInitialized) return
-        val appBar = activityBinding?.appBar
-        val visibleAppBarHeight =
-            ((appBar?.height ?: 0) + (appBar?.translationY ?: 0f)).toInt().coerceAtLeast(0)
-        searchHistory.view?.setContentPadding(
-            top = visibleAppBarHeight.takeIf { it > 0 } ?: topPaddingPx,
-            bottom = bottomPaddingPx,
-        )
     }
 
     private fun handleComposeSourceClick(ui: GlobalSearchSourceUi) {

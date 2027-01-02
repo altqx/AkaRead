@@ -48,7 +48,7 @@ class LibraryGridHolder(
 
     private var authorArtist = ""
     private var filter = ""
-    private var transitionMangaId: Long? = null
+    private val playButtonTransition = PlayButtonTransitionHelper()
 
     /**
      * The title has to be laid out before its line count is known, so the subtitle can only be
@@ -104,7 +104,7 @@ class LibraryGridHolder(
         }
         binding.setBGAndFG(libraryLayout)
 
-        binding.playLayout.setOnClickListener { playButtonClicked() }
+        binding.playLayout.setOnClickListener { playButtonTransition.startReading(this, binding.playButton) }
         binding.playLayout.setOnLongClickListener { itemView.performLongClick() }
         if (compact) {
             binding.textLayout.isVisible = false
@@ -121,11 +121,7 @@ class LibraryGridHolder(
 
     override fun onSetValues(item: LibraryItem) {
         applyOutline()
-        // Only the view that started a transition keeps a name, dropped once it shows another manga
-        if (transitionMangaId != null && transitionMangaId != item.manga.id) {
-            binding.playButton.transitionName = null
-            transitionMangaId = null
-        }
+        playButtonTransition.resetIfMangaChanged(binding.playButton, item.manga.id)
         binding.constraintLayout.isVisible = !item.manga.isBlank()
         filter = item.filter
 
@@ -146,19 +142,7 @@ class LibraryGridHolder(
         }
 
         if (showsTextLayout) {
-            authorArtist =
-                if (item.manga.author == item.manga.artist || item.manga.artist.isNullOrBlank()) {
-                    item.manga.author?.trim() ?: ""
-                } else {
-                    listOfNotNull(
-                        item.manga.author
-                            ?.trim()
-                            ?.takeIf { it.isNotBlank() },
-                        item.manga.artist
-                            ?.trim()
-                            ?.takeIf { it.isNotBlank() },
-                    ).joinToString(", ")
-                }
+            authorArtist = item.manga.formatAuthorArtist()
             binding.subtitle.text = authorArtist.highlightText(filter, color)
 
             // Measure the title with the room it normally gets, a previous bind may have capped it
@@ -250,13 +234,6 @@ class LibraryGridHolder(
         binding.setFreeformCoverRatio(manga, parent)
     }
 
-    private fun playButtonClicked() {
-        val manga = (adapter.getItem(flexibleAdapterPosition) as? LibraryItem)?.manga
-        transitionMangaId = manga?.id
-        binding.playButton.transitionName = "library chapter ${manga?.id ?: bindingAdapterPosition} transition"
-        adapter.libraryListener?.startReading(flexibleAdapterPosition, binding.playButton)
-    }
-
     override fun onActionStateChanged(
         position: Int,
         actionState: Int,
@@ -332,5 +309,40 @@ fun MangaGridItemBinding.setBGAndFG(libraryLayout: Int) {
         for (i in 0 until numberOfLayers) {
             setLayerInset(i, others, others, others, bottom)
         }
+    }
+}
+
+internal fun Manga.formatAuthorArtist(): String =
+    if (author == artist || artist.isNullOrBlank()) {
+        author?.trim() ?: ""
+    } else {
+        listOfNotNull(
+            author?.trim()?.takeIf { it.isNotBlank() },
+            artist?.trim()?.takeIf { it.isNotBlank() },
+        ).joinToString(", ")
+    }
+
+internal class PlayButtonTransitionHelper {
+    private var transitionMangaId: Long? = null
+
+    fun resetIfMangaChanged(
+        playButton: View,
+        mangaId: Long?,
+    ) {
+        if (transitionMangaId != null && transitionMangaId != mangaId) {
+            playButton.transitionName = null
+            transitionMangaId = null
+        }
+    }
+
+    fun startReading(
+        holder: LibraryHolder,
+        playButton: View,
+    ) {
+        val position = holder.flexibleAdapterPosition
+        val manga = (holder.adapter.getItem(position) as? LibraryItem)?.manga
+        transitionMangaId = manga?.id
+        playButton.transitionName = "library chapter ${manga?.id ?: holder.bindingAdapterPosition} transition"
+        holder.adapter.libraryListener?.startReading(position, playButton)
     }
 }

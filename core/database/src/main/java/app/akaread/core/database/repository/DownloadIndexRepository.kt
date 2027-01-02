@@ -31,7 +31,7 @@ class DownloadIndexRepository
             chapterDirs: Collection<String>,
         ) {
             if (chapterDirs.isEmpty()) return
-            chapterDirs.chunked(SQLITE_BIND_CHUNK).forEach { chunk ->
+            chapterDirs.chunked(SQLITE_BATCH_SIZE).forEach { chunk ->
                 dao.deleteByMangaIdAndChapterDirs(mangaId, chunk)
             }
         }
@@ -52,8 +52,4 @@ class DownloadIndexRepository
         suspend fun replaceAll(entries: List<DownloadIndexEntity>) = dao.replaceAll(entries)
 
         suspend fun deleteAll() = dao.deleteAll()
-
-        private companion object {
-            const val SQLITE_BIND_CHUNK = 500
-        }
     }

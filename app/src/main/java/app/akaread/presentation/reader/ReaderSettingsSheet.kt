@@ -896,7 +896,6 @@ private fun FilterTab(
     onGrayscaleChange: (Boolean) -> Unit,
     onInvertedChange: (Boolean) -> Unit,
 ) {
-    val rgbEnabled = state.colorFilterEnabled && state.alpha > 0f
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -906,24 +905,9 @@ private fun FilterTab(
                 text = stringResource(R.string.filter),
                 modifier = Modifier.weight(1f),
             )
-            FilterChip(
+            FilterPreviewChip(
                 selected = isPreviewActive,
                 onClick = onPreviewToggle,
-                shape = RoundedCornerShape(12.dp),
-                colors =
-                    FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    ),
-                label = { Text(stringResource(R.string.preview), maxLines = 1) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.Visibility,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
             )
         }
         SheetCardGroup {
@@ -955,37 +939,12 @@ private fun FilterTab(
                 Switch(checked = state.colorFilterEnabled, onCheckedChange = null)
             }
             SheetCardDivider()
-            SliderRow(
-                label = stringResource(R.string.red_initial),
-                valueText = (state.red * 255f).roundToInt().toString(),
-                value = state.red,
-                valueRange = 0f..1f,
-                enabled = rgbEnabled,
-                onValueChange = onRedChange,
-            )
-            SliderRow(
-                label = stringResource(R.string.green_initial),
-                valueText = (state.green * 255f).roundToInt().toString(),
-                value = state.green,
-                valueRange = 0f..1f,
-                enabled = rgbEnabled,
-                onValueChange = onGreenChange,
-            )
-            SliderRow(
-                label = stringResource(R.string.blue_initial),
-                valueText = (state.blue * 255f).roundToInt().toString(),
-                value = state.blue,
-                valueRange = 0f..1f,
-                enabled = rgbEnabled,
-                onValueChange = onBlueChange,
-            )
-            SliderRow(
-                label = stringResource(R.string.alpha_initial),
-                valueText = (state.alpha * 255f).roundToInt().toString(),
-                value = state.alpha,
-                valueRange = 0f..1f,
-                enabled = state.colorFilterEnabled,
-                onValueChange = onAlphaChange,
+            ColorFilterChannelSliders(
+                state = state,
+                onRedChange = onRedChange,
+                onGreenChange = onGreenChange,
+                onBlueChange = onBlueChange,
+                onAlphaChange = onAlphaChange,
             )
             SheetCardDivider()
             ChipGroupRow(
@@ -1001,20 +960,10 @@ private fun FilterTab(
         }
         SheetSectionLabel(text = stringResource(R.string.display))
         SheetCardGroup {
-            SheetSwitchRow(
-                stringResource(R.string.use_custom_brightness),
-                state.customBrightnessEnabled,
-                onCustomBrightnessEnabledChange,
-            )
-            SheetCardDivider()
-            SliderRow(
-                label = stringResource(R.string.brightness),
-                valueText = state.brightness.roundToInt().toString(),
-                value = state.brightness.coerceIn(ReaderSettingsState.BRIGHTNESS_MIN, ReaderSettingsState.BRIGHTNESS_MAX),
-                valueRange = ReaderSettingsState.BRIGHTNESS_MIN..ReaderSettingsState.BRIGHTNESS_MAX,
-                steps = 174,
-                enabled = state.customBrightnessEnabled,
-                onValueChange = onBrightnessChange,
+            CustomBrightnessControls(
+                state = state,
+                onCustomBrightnessEnabledChange = onCustomBrightnessEnabledChange,
+                onBrightnessChange = onBrightnessChange,
             )
         }
         SheetCardGroup {
@@ -1022,6 +971,100 @@ private fun FilterTab(
             SheetCardDivider()
             SheetSwitchRow(stringResource(R.string.pref_inverted_colors), state.inverted, onInvertedChange)
         }
+    }
+}
+
+@Composable
+private fun FilterPreviewChip(
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        colors =
+            FilterChipDefaults.filterChipColors(
+                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            ),
+        label = { Text(stringResource(R.string.preview), maxLines = 1) },
+        leadingIcon = {
+            Icon(
+                imageVector = Icons.Outlined.Visibility,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+        },
+    )
+}
+
+@Composable
+private fun ColorChannelSliderRow(
+    @StringRes labelRes: Int,
+    value: Float,
+    enabled: Boolean,
+    onValueChange: (Float) -> Unit,
+) {
+    SliderRow(
+        label = stringResource(labelRes),
+        valueText = (value * 255f).roundToInt().toString(),
+        value = value,
+        valueRange = 0f..1f,
+        enabled = enabled,
+        onValueChange = onValueChange,
+    )
+}
+
+@Composable
+private fun ColorFilterChannelSliders(
+    state: ReaderSettingsState,
+    onRedChange: (Float) -> Unit,
+    onGreenChange: (Float) -> Unit,
+    onBlueChange: (Float) -> Unit,
+    onAlphaChange: (Float) -> Unit,
+    alphaFirst: Boolean = false,
+) {
+    val rgbEnabled = state.colorFilterEnabled && state.alpha > 0f
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (alphaFirst) {
+            ColorChannelSliderRow(R.string.alpha_initial, state.alpha, state.colorFilterEnabled, onAlphaChange)
+        }
+        ColorChannelSliderRow(R.string.red_initial, state.red, rgbEnabled, onRedChange)
+        ColorChannelSliderRow(R.string.green_initial, state.green, rgbEnabled, onGreenChange)
+        ColorChannelSliderRow(R.string.blue_initial, state.blue, rgbEnabled, onBlueChange)
+        if (!alphaFirst) {
+            ColorChannelSliderRow(R.string.alpha_initial, state.alpha, state.colorFilterEnabled, onAlphaChange)
+        }
+    }
+}
+
+@Composable
+private fun CustomBrightnessControls(
+    state: ReaderSettingsState,
+    onCustomBrightnessEnabledChange: (Boolean) -> Unit,
+    onBrightnessChange: (Float) -> Unit,
+    showDivider: Boolean = true,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        SheetSwitchRow(
+            stringResource(R.string.use_custom_brightness),
+            state.customBrightnessEnabled,
+            onCustomBrightnessEnabledChange,
+        )
+        if (showDivider) {
+            SheetCardDivider()
+        }
+        SliderRow(
+            label = stringResource(R.string.brightness),
+            valueText = state.brightness.roundToInt().toString(),
+            value = state.brightness.coerceIn(ReaderSettingsState.BRIGHTNESS_MIN, ReaderSettingsState.BRIGHTNESS_MAX),
+            valueRange = ReaderSettingsState.BRIGHTNESS_MIN..ReaderSettingsState.BRIGHTNESS_MAX,
+            steps = 174,
+            enabled = state.customBrightnessEnabled,
+            onValueChange = onBrightnessChange,
+        )
     }
 }
 
@@ -1197,7 +1240,6 @@ fun ReaderFilterCompactPreviewBar(
     onAlphaChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val rgbEnabled = state.colorFilterEnabled && state.alpha > 0f
     Column(
         modifier =
             modifier
@@ -1210,24 +1252,9 @@ fun ReaderFilterCompactPreviewBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            FilterChip(
+            FilterPreviewChip(
                 selected = true,
                 onClick = onExitCompactPreview,
-                shape = RoundedCornerShape(12.dp),
-                colors =
-                    FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        selectedLeadingIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    ),
-                label = { Text(stringResource(R.string.preview), maxLines = 1) },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Outlined.Visibility,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
             )
             Text(
                 text = stringResource(R.string.filter),
@@ -1253,62 +1280,22 @@ fun ReaderFilterCompactPreviewBar(
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
             ) {
                 item {
-                    SliderRow(
-                        label = stringResource(R.string.alpha_initial),
-                        valueText = (state.alpha * 255f).roundToInt().toString(),
-                        value = state.alpha,
-                        valueRange = 0f..1f,
-                        enabled = state.colorFilterEnabled,
-                        onValueChange = onAlphaChange,
-                    )
-                }
-                item {
-                    SliderRow(
-                        label = stringResource(R.string.red_initial),
-                        valueText = (state.red * 255f).roundToInt().toString(),
-                        value = state.red,
-                        valueRange = 0f..1f,
-                        enabled = rgbEnabled,
-                        onValueChange = onRedChange,
-                    )
-                }
-                item {
-                    SliderRow(
-                        label = stringResource(R.string.green_initial),
-                        valueText = (state.green * 255f).roundToInt().toString(),
-                        value = state.green,
-                        valueRange = 0f..1f,
-                        enabled = rgbEnabled,
-                        onValueChange = onGreenChange,
-                    )
-                }
-                item {
-                    SliderRow(
-                        label = stringResource(R.string.blue_initial),
-                        valueText = (state.blue * 255f).roundToInt().toString(),
-                        value = state.blue,
-                        valueRange = 0f..1f,
-                        enabled = rgbEnabled,
-                        onValueChange = onBlueChange,
+                    ColorFilterChannelSliders(
+                        state = state,
+                        onRedChange = onRedChange,
+                        onGreenChange = onGreenChange,
+                        onBlueChange = onBlueChange,
+                        onAlphaChange = onAlphaChange,
+                        alphaFirst = true,
                     )
                 }
                 item { SheetCardDivider() }
                 item {
-                    SheetSwitchRow(
-                        stringResource(R.string.use_custom_brightness),
-                        state.customBrightnessEnabled,
-                        onCustomBrightnessEnabledChange,
-                    )
-                }
-                item {
-                    SliderRow(
-                        label = stringResource(R.string.brightness),
-                        valueText = state.brightness.roundToInt().toString(),
-                        value = state.brightness.coerceIn(ReaderSettingsState.BRIGHTNESS_MIN, ReaderSettingsState.BRIGHTNESS_MAX),
-                        valueRange = ReaderSettingsState.BRIGHTNESS_MIN..ReaderSettingsState.BRIGHTNESS_MAX,
-                        steps = 174,
-                        enabled = state.customBrightnessEnabled,
-                        onValueChange = onBrightnessChange,
+                    CustomBrightnessControls(
+                        state = state,
+                        onCustomBrightnessEnabledChange = onCustomBrightnessEnabledChange,
+                        onBrightnessChange = onBrightnessChange,
+                        showDivider = false,
                     )
                 }
             }

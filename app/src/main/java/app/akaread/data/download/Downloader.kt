@@ -15,8 +15,6 @@ import app.akaread.data.database.models.Manga
 import app.akaread.data.download.model.Download
 import app.akaread.data.download.model.DownloadQueue
 import app.akaread.data.library.LibraryUpdateJob
-import app.akaread.data.merged.MergeSettings
-import app.akaread.data.merged.MergedChapterEntry
 import app.akaread.data.merged.MergedSeriesManager
 import app.akaread.data.metadata.COMIC_INFO_FILE
 import app.akaread.data.metadata.getComicInfo
@@ -407,65 +405,22 @@ class Downloader(
             attemptedFallbackKeys.computeIfAbsent(trackingKey) { ConcurrentHashMap.newKeySet() }
         attempted.add(FallbackAttemptKey(failedDownload.source.id, failedDownload.chapter.url))
 
-        val mergedConfig =
-            mergedSeriesManager.findConfigContaining(failedDownload.manga.url, failedDownload.manga.source)
-        val mergeSettings = mergedConfig?.settings ?: MergeSettings()
-        val seriesKey = ScanlatorPriorityStore.seriesKey(failedDownload.manga.source, failedDownload.manga.url)
-        val scanlatorConfig =
-            scanlatorPriorityStore.getConfig(
-                seriesKey = seriesKey,
-                fallbackGlobalExcludeBlank = preferences.excludeBlankScanlators().get(),
-            )
-
-        val entries = mutableListOf<MergedChapterEntry<Chapter>>()
-        val mangaBySourceAndUrl = HashMap<Pair<Long, String>, Manga>()
-
-        mangaBySourceAndUrl[failedDownload.manga.source to failedDownload.manga.url] = failedDownload.manga
-        db.getChapters(failedDownload.manga).executeAsBlocking().forEach { chapter ->
-            entries +=
-                MergedChapterEntry(
-                    chapter = chapter,
-                    sourceId = failedDownload.manga.source,
-                    seriesUrl = failedDownload.manga.url,
-                    sourcePriorityIndex = mergeSettings.priorityIndexOf(failedDownload.manga.source, 0),
-                )
-        }
-
-        if (mergedConfig != null && mergeSettings.downloadFallbackEnabled) {
-            val linkedTargets =
-                buildList {
-                    add(mergedConfig.primaryUrl to mergedConfig.primarySourceId)
-                    mergedConfig.orderedEnabledReferences().forEach { add(it.url to it.sourceId) }
-                }
-            linkedTargets.forEachIndexed { index, (url, sourceId) ->
-                if (url == failedDownload.manga.url && sourceId == failedDownload.manga.source) return@forEachIndexed
-                val linkedManga = db.getManga(url, sourceId).executeAsBlocking() ?: return@forEachIndexed
-                mangaBySourceAndUrl[sourceId to url] = linkedManga
-                db.getChapters(linkedManga).executeAsBlocking().forEach { chapter ->
-                    entries +=
-                        MergedChapterEntry(
-                            chapter = chapter,
-                            sourceId = sourceId,
-                            seriesUrl = url,
-                            sourcePriorityIndex = mergeSettings.priorityIndexOf(sourceId, index + 1),
-                        )
-                }
-            }
-        }
-
-        val candidates =
-            downloadFallbackResolver.resolveCandidates(
+        val resolved =
+            DownloadManager.resolveMergedFallbackCandidates(
+                manga = failedDownload.manga,
                 failedChapter = failedDownload.chapter,
                 primarySourceId = failedDownload.source.id,
-                availableEntries = entries,
                 attemptedKeys = attempted,
-                mergeSettings = mergeSettings,
-                scanlatorConfig = scanlatorConfig,
+                db = db,
+                mergedSeriesManager = mergedSeriesManager,
+                scanlatorPriorityStore = scanlatorPriorityStore,
+                preferences = preferences,
+                downloadFallbackResolver = downloadFallbackResolver,
             )
 
-        for (candidate in candidates) {
+        for (candidate in resolved.candidates) {
             val candidateSource = sourceManager.get(candidate.sourceId) as? HttpSource ?: continue
-            val candidateManga = mangaBySourceAndUrl[candidate.sourceId to candidate.seriesUrl] ?: continue
+            val candidateManga = resolved.mangaBySourceAndUrl[candidate.sourceId to candidate.seriesUrl] ?: continue
             if (provider.findChapterDir(candidate.chapter, candidateManga, candidateSource) != null) continue
             attempted.add(candidate.attemptKey)
             return Download(candidateSource, candidateManga, candidate.chapter)

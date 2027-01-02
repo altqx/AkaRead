@@ -1,6 +1,5 @@
 package app.akaread.ui.setting.compose.librarysettings
 
-import android.content.Context
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
@@ -38,7 +37,9 @@ import app.akaread.ui.setting.compose.SingleChoiceDialog
 import app.akaread.ui.setting.compose.SwitchPreferenceRow
 import app.akaread.ui.setting.compose.TriStateChoiceDialog
 import app.akaread.ui.setting.compose.collectAsState
+import app.akaread.ui.setting.compose.multiSelectionSummary
 import app.akaread.ui.setting.compose.rememberScrollToKeyEffect
+import app.akaread.ui.setting.compose.triStateSelectionSummary
 import app.akaread.data.preference.PreferenceKeys as Keys
 
 @Composable
@@ -287,10 +288,10 @@ fun SettingsLibraryScreen(
                         title = stringResource(R.string.pref_mark_duplicate_read_chapter_read),
                         summary =
                             multiSelectionSummary(
-                                entries = markDuplicateEntries,
                                 entryValues = markDuplicateEntryValues,
+                                entries = markDuplicateEntries,
                                 selected = markDuplicateReadChapterAsRead,
-                                noSelectionText = context.getString(R.string.never),
+                                emptyLabel = stringResource(R.string.never),
                             ),
                         onClick = { showMarkDuplicateDialog = true },
                         shapes = shapes,
@@ -449,10 +450,10 @@ fun SettingsLibraryScreen(
                                 context.getString(
                                     R.string.restrictions_,
                                     multiSelectionSummary(
-                                        entries = deviceRestrictionEntries,
                                         entryValues = deviceRestrictionEntryValues,
+                                        entries = deviceRestrictionEntries,
                                         selected = libraryUpdateDeviceRestriction,
-                                        noSelectionText = context.getString(R.string.none),
+                                        emptyLabel = stringResource(R.string.none),
                                     ),
                                 ),
                             onClick = { showDeviceRestrictionDialog = true },
@@ -466,10 +467,10 @@ fun SettingsLibraryScreen(
                         title = stringResource(R.string.pref_library_update_manga_restriction),
                         summary =
                             multiSelectionSummary(
-                                entries = mangaRestrictionEntries,
                                 entryValues = mangaRestrictionEntryValues,
+                                entries = mangaRestrictionEntries,
                                 selected = libraryUpdateMangaRestriction,
-                                noSelectionText = context.getString(R.string.none),
+                                emptyLabel = stringResource(R.string.none),
                             ),
                         onClick = { showMangaRestrictionDialog = true },
                         shapes = shapes,
@@ -480,10 +481,9 @@ fun SettingsLibraryScreen(
                     ListPreferenceRow(
                         title = stringResource(R.string.categories),
                         summary =
-                            triStateSummary(
-                                context = context,
-                                entries = triStateEntries,
+                            triStateSelectionSummary(
                                 entryValues = triStateEntryValues,
+                                entries = triStateEntries,
                                 included = libraryUpdateCategories,
                                 excluded = libraryUpdateCategoriesExclude,
                             ),
@@ -660,39 +660,4 @@ fun SettingsLibraryScreen(
             onDismiss = { showUpdateCategoriesDialog = false },
         )
     }
-}
-
-private fun multiSelectionSummary(
-    entries: List<String>,
-    entryValues: List<String>,
-    selected: Set<String>,
-    noSelectionText: String,
-): String {
-    val values =
-        entryValues
-            .mapIndexedNotNull { index, value -> if (value in selected) entries.getOrNull(index) else null }
-    val displayValues = if (values.isEmpty()) listOf(noSelectionText) else values
-    return displayValues.joinToString()
-}
-
-private fun triStateSummary(
-    context: Context,
-    entries: List<String>,
-    entryValues: List<String>,
-    included: Set<String>,
-    excluded: Set<String>,
-): String {
-    var includedStrings =
-        entryValues
-            .mapIndexedNotNull { index, value -> if (value in included) entries.getOrNull(index) else null }
-    if (includedStrings.isEmpty()) {
-        includedStrings = listOf(context.getString(R.string.all))
-    }
-    val excludedStrings =
-        entryValues
-            .mapIndexedNotNull { index, value -> if (value in excluded) entries.getOrNull(index) else null }
-            .takeIf { it.isNotEmpty() }
-            ?: listOf(context.getString(R.string.none))
-    return context.getString(R.string.include_, includedStrings.joinToString()) + "\n" +
-        context.getString(R.string.exclude_, excludedStrings.joinToString())
 }

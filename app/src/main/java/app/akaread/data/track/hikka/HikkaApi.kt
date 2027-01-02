@@ -129,11 +129,10 @@ class HikkaApi(
     suspend fun getRead(track: Track): HKRead? =
         withIOContext {
             val slug = extractSlug(track.tracking_url)
-            val url = "$BASE_API_URL/read/manga/$slug".toUri().buildUpon().build()
             with(json) {
                 try {
                     authClient
-                        .newCall(GET(url.toString()))
+                        .newCall(GET("$BASE_API_URL/read/manga/$slug"))
                         .awaitSuccess()
                         .parseAs<HKRead>()
                 } catch (e: HttpException) {
@@ -149,15 +148,9 @@ class HikkaApi(
     suspend fun getManga(track: Track): TrackSearch =
         withIOContext {
             val slug = extractSlug(track.tracking_url)
-            val url =
-                "$BASE_API_URL/manga/$slug"
-                    .toUri()
-                    .buildUpon()
-                    .build()
-
             with(json) {
                 authClient
-                    .newCall(GET(url.toString()))
+                    .newCall(GET("$BASE_API_URL/manga/$slug"))
                     .awaitSuccess()
                     .parseAs<HKManga>()
                     .toTrack(trackId)
@@ -167,15 +160,8 @@ class HikkaApi(
     suspend fun deleteUserManga(track: Track) =
         withIOContext {
             val slug = extractSlug(track.tracking_url)
-
-            val url =
-                "$BASE_API_URL/read/manga/$slug"
-                    .toUri()
-                    .buildUpon()
-                    .build()
-
             authClient
-                .newCall(DELETE(url.toString()))
+                .newCall(DELETE("$BASE_API_URL/read/manga/$slug"))
                 .awaitSuccess()
                 .close()
         }
@@ -183,12 +169,6 @@ class HikkaApi(
     suspend fun addUserManga(track: Track): Track =
         withIOContext {
             val slug = extractSlug(track.tracking_url)
-
-            val url =
-                "$BASE_API_URL/read/manga/$slug"
-                    .toUri()
-                    .buildUpon()
-                    .build()
 
             var rereads = getRead(track)?.rereads ?: 0
             if (track.status == Hikka.REREADING && rereads == 0) {
@@ -210,7 +190,7 @@ class HikkaApi(
             val response =
                 with(json) {
                     authClient
-                        .newCall(PUT(url.toString(), body = payload.toString().toRequestBody(jsonMime)))
+                        .newCall(PUT("$BASE_API_URL/read/manga/$slug", body = payload.toString().toRequestBody(jsonMime)))
                         .awaitSuccess()
                         .parseAs<HKRead>()
                 }

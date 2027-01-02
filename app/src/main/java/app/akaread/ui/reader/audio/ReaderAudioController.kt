@@ -157,23 +157,9 @@ class ReaderAudioController(
         if (isReleased || isMuted == muted) return
         isMuted = muted
         if (muted) {
-            pendingTrackId = null
-            bgmTransitionJob?.cancel()
-            bgmTransitionJob = null
-            bgmPlayer?.let(::safePause)
-            releaseAllSfx()
-            abandonAudioFocus()
+            pausePlayback()
         } else if (!isActivityPaused && isEnabled) {
-            val page = lastPage
-            if (page != null) {
-                onPageSelected(page)
-            } else {
-                val player = bgmPlayer
-                if (player != null && currentTrackId != null && requestAudioFocus()) {
-                    applyBgmVolume()
-                    safeStart(player)
-                }
-            }
+            resumePlayback()
         }
     }
 
@@ -187,12 +173,7 @@ class ReaderAudioController(
         if (isReleased) return
         isActivityPaused = true
         pausedForTransientFocusLoss = false
-        pendingTrackId = null
-        bgmTransitionJob?.cancel()
-        bgmTransitionJob = null
-        bgmPlayer?.let(::safePause)
-        releaseAllSfx()
-        abandonAudioFocus()
+        pausePlayback()
     }
 
     fun onResume() {
@@ -200,6 +181,21 @@ class ReaderAudioController(
         isActivityPaused = false
         pausedForTransientFocusLoss = false
         if (!isEnabled || isMuted) return
+        resumePlayback()
+    }
+
+    private fun pausePlayback(abandonFocus: Boolean = true) {
+        pendingTrackId = null
+        bgmTransitionJob?.cancel()
+        bgmTransitionJob = null
+        bgmPlayer?.let(::safePause)
+        releaseAllSfx()
+        if (abandonFocus) {
+            abandonAudioFocus()
+        }
+    }
+
+    private fun resumePlayback() {
         val page = lastPage
         if (page != null) {
             onPageSelected(page)
@@ -444,11 +440,7 @@ class ReaderAudioController(
                 hasAudioFocus = false
                 isDucked = false
                 pausedForTransientFocusLoss = false
-                pendingTrackId = null
-                bgmTransitionJob?.cancel()
-                bgmTransitionJob = null
-                bgmPlayer?.let(::safePause)
-                releaseAllSfx()
+                pausePlayback(abandonFocus = false)
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
                 isDucked = false

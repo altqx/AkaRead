@@ -52,42 +52,16 @@ class AndroidKeyStoreProxyCipher(
     override fun encrypt(
         aad: String,
         plaintext: ByteArray,
-    ): ByteArray {
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
-        cipher.updateAAD(aad.toByteArray(Charsets.UTF_8))
-        val iv = cipher.iv
-        require(iv.size == IV_BYTES) { "Unexpected GCM IV length: ${iv.size}" }
-        val encrypted = cipher.doFinal(plaintext)
-        return ByteArray(1 + iv.size + encrypted.size).apply {
-            this[0] = FORMAT_VERSION
-            iv.copyInto(this, destinationOffset = 1)
-            encrypted.copyInto(this, destinationOffset = 1 + iv.size)
-        }
-    }
+    ): ByteArray = encryptAesGcmEnvelope(getOrCreateKey(), aad, plaintext)
 
     override fun decrypt(
         aad: String,
         ciphertext: ByteArray,
-    ): ByteArray {
-        require(ciphertext.size > 1 + IV_BYTES + TAG_BYTES) { "Ciphertext truncated" }
-        require(ciphertext[0] == FORMAT_VERSION) { "Unsupported ciphertext version: ${ciphertext[0]}" }
-        val iv = ciphertext.copyOfRange(1, 1 + IV_BYTES)
-        val payload = ciphertext.copyOfRange(1 + IV_BYTES, ciphertext.size)
-        val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(TAG_BITS, iv))
-        cipher.updateAAD(aad.toByteArray(Charsets.UTF_8))
-        return cipher.doFinal(payload)
-    }
+    ): ByteArray = decryptAesGcmEnvelope(getOrCreateKey(), aad, ciphertext)
 
     companion object {
         private const val ANDROID_KEYSTORE = "AndroidKeyStore"
         private const val DEFAULT_KEY_ALIAS = "akaread_network_proxy_v1"
-        private const val TRANSFORMATION = "AES/GCM/NoPadding"
-        private const val FORMAT_VERSION: Byte = 1
-        private const val IV_BYTES = 12
-        private const val TAG_BYTES = 16
-        private const val TAG_BITS = 128
     }
 }
 
@@ -98,31 +72,62 @@ class AesGcmInMemoryCipher(
     override fun encrypt(
         aad: String,
         plaintext: ByteArray,
-    ): ByteArray {
-        val iv = ByteArray(12).also(random::nextBytes)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, iv))
-        cipher.updateAAD(aad.toByteArray(Charsets.UTF_8))
-        val encrypted = cipher.doFinal(plaintext)
-        return ByteArray(1 + iv.size + encrypted.size).apply {
-            this[0] = 1
-            iv.copyInto(this, 1)
-            encrypted.copyInto(this, 1 + iv.size)
-        }
-    }
+    ): ByteArray =
+        encryptAesGcmEnvelope(
+            key = key,
+            aad = aad,
+            plaintext = plaintext,
+            explicitIv = ByteArray(AES_GCM_IV_BYTES).also(random::nextBytes),
+        )
 
     override fun decrypt(
         aad: String,
         ciphertext: ByteArray,
-    ): ByteArray {
-        require(ciphertext.size > 29 && ciphertext[0] == 1.toByte()) { "Invalid ciphertext" }
-        val iv = ciphertext.copyOfRange(1, 13)
-        val payload = ciphertext.copyOfRange(13, ciphertext.size)
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, iv))
-        cipher.updateAAD(aad.toByteArray(Charsets.UTF_8))
-        return cipher.doFinal(payload)
+    ): ByteArray = decryptAesGcmEnvelope(key, aad, ciphertext)
+}
+
+private const val AES_GCM_TRANSFORMATION = "AES/GCM/NoPadding"
+private const val AES_GCM_FORMAT_VERSION: Byte = 1
+private const val AES_GCM_IV_BYTES = 12
+private const val AES_GCM_TAG_BYTES = 16
+private const val AES_GCM_TAG_BITS = 128
+
+private fun encryptAesGcmEnvelope(
+    key: SecretKey,
+    aad: String,
+    plaintext: ByteArray,
+    explicitIv: ByteArray? = null,
+): ByteArray {
+    val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
+    if (explicitIv != null) {
+        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(AES_GCM_TAG_BITS, explicitIv))
+    } else {
+        cipher.init(Cipher.ENCRYPT_MODE, key)
     }
+    cipher.updateAAD(aad.toByteArray(Charsets.UTF_8))
+    val iv = explicitIv ?: cipher.iv
+    require(iv.size == AES_GCM_IV_BYTES) { "Unexpected GCM IV length: ${iv.size}" }
+    val encrypted = cipher.doFinal(plaintext)
+    return ByteArray(1 + iv.size + encrypted.size).apply {
+        this[0] = AES_GCM_FORMAT_VERSION
+        iv.copyInto(this, destinationOffset = 1)
+        encrypted.copyInto(this, destinationOffset = 1 + iv.size)
+    }
+}
+
+private fun decryptAesGcmEnvelope(
+    key: SecretKey,
+    aad: String,
+    ciphertext: ByteArray,
+): ByteArray {
+    require(ciphertext.size > 1 + AES_GCM_IV_BYTES + AES_GCM_TAG_BYTES) { "Ciphertext truncated" }
+    require(ciphertext[0] == AES_GCM_FORMAT_VERSION) { "Unsupported ciphertext version: ${ciphertext[0]}" }
+    val iv = ciphertext.copyOfRange(1, 1 + AES_GCM_IV_BYTES)
+    val payload = ciphertext.copyOfRange(1 + AES_GCM_IV_BYTES, ciphertext.size)
+    val cipher = Cipher.getInstance(AES_GCM_TRANSFORMATION)
+    cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(AES_GCM_TAG_BITS, iv))
+    cipher.updateAAD(aad.toByteArray(Charsets.UTF_8))
+    return cipher.doFinal(payload)
 }
 
 class ProxyCredentialStore(

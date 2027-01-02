@@ -22,20 +22,6 @@ class TriStateListPreference
         var allSelectionRes: Int? = null
         var excludeKey: String? = null
 
-        /** All item is always selected and uncheckabele */
-        var allIsAlwaysSelected = false
-            set(value) {
-                field = value
-                notifyChanged()
-            }
-
-        /** All Item is moved to bottom of list if true */
-        var showAllLast = false
-            set(value) {
-                field = value
-                notifyChanged()
-            }
-
         private var defValue: Set<String> = emptySet()
         private var exlDefValue: Set<String> = emptySet()
 
@@ -63,12 +49,9 @@ class TriStateListPreference
                         }?.toIntArray()
                         ?.sorted()
                         ?.map { entries[it] } ?: return@SummaryProvider ""
-                allSelectionRes?.let { allRes ->
-                    when {
-                        includedStrings.isEmpty() -> includedStrings = listOf(context.getString(allRes))
-                        allIsAlwaysSelected && !showAllLast ->
-                            includedStrings = listOf(context.getString(allRes)) + includedStrings
-                        allIsAlwaysSelected -> includedStrings = includedStrings + context.getString(allRes)
+                if (includedStrings.isEmpty()) {
+                    allSelectionRes?.let { allRes ->
+                        includedStrings = listOf(context.getString(allRes))
                     }
                 }
                 val excludedStrings =
@@ -92,17 +75,9 @@ class TriStateListPreference
         @SuppressLint("CheckResult")
         override fun MaterialAlertDialogBuilder.setListItems() {
             val set = sharedPreferences?.getStringSet(key, defValue) ?: defValue
-            val items =
-                if (allSelectionRes != null) {
-                    if (showAllLast) {
-                        entries + listOf(context.getString(allSelectionRes!!))
-                    } else {
-                        listOf(context.getString(allSelectionRes!!)) + entries
-                    }
-                } else {
-                    entries
-                }
-            val allPos = if (showAllLast) items.size - 1 else 0
+            val allRes = allSelectionRes
+            val items = if (allRes != null) listOf(context.getString(allRes)) + entries else entries
+            val allPos = 0
             val excludedSet =
                 excludeKey
                     ?.let {
@@ -117,11 +92,7 @@ class TriStateListPreference
                     },
                 )
             val preselected =
-                if (allSelectionRes != null && !showAllLast) {
-                    allValue
-                } else {
-                    intArrayOf()
-                } +
+                (if (allRes != null) allValue else intArrayOf()) +
                     entryValues
                         .map {
                             when (it) {
@@ -129,12 +100,7 @@ class TriStateListPreference
                                 in excludedSet -> TriStateCheckBox.State.IGNORE.ordinal
                                 else -> TriStateCheckBox.State.UNCHECKED.ordinal
                             }
-                        }.toIntArray() +
-                    if (allSelectionRes != null && showAllLast) {
-                        allValue
-                    } else {
-                        intArrayOf()
-                    }
+                        }.toIntArray()
             var includedItems = set
             var excludedItems = excludedSet
             setPositiveButton(android.R.string.ok) { _, _ ->
@@ -147,10 +113,10 @@ class TriStateListPreference
             }
             setTriStateItems(
                 items = items,
-                disabledIndices = if (allSelectionRes != null) intArrayOf(allPos) else null,
+                disabledIndices = if (allRes != null) intArrayOf(allPos) else null,
                 initialSelection = preselected,
             ) { adapter, sels, _, _, _ ->
-                val selections = sels.filterIndexed { index, _ -> allSelectionRes == null || index != allPos }
+                val selections = sels.filterIndexed { index, _ -> allRes == null || index != allPos }
                 includedItems =
                     selections
                         .mapIndexed { index, value -> if (value == TriStateCheckBox.State.CHECKED.ordinal) index else null }
@@ -164,7 +130,7 @@ class TriStateListPreference
                         .map { entryValues[it] }
                         .toSet()
 
-                if (allSelectionRes != null && !allIsAlwaysSelected) {
+                if (allRes != null) {
                     if (includedItems.isEmpty()) {
                         adapter.checkItems(intArrayOf(allPos))
                     } else {

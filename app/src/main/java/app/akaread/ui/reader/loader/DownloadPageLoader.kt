@@ -88,7 +88,7 @@ class DownloadPageLoader(
     }
 
     private fun getPagesFromDirectory(chapterPath: UniFile?): List<ReaderPage> {
-        val snapshot = scanDownloadChapterDirectory(chapterPath)
+        val snapshot = scanDownloadChapterDirectoryEntries(chapterPath)
         directoryAudioManifest = loadDirectoryAudioManifest(snapshot.bgmFile, snapshot.sfxFile)
 
         if (snapshot.pageFiles.isEmpty()) {
@@ -216,9 +216,6 @@ class DownloadPageLoader(
         val bgmFile: T?,
         val sfxFile: T?,
     )
-
-    internal fun scanDownloadChapterDirectory(chapterPath: UniFile?): DirectorySnapshot<UniFile> =
-        scanDownloadChapterDirectoryEntries(chapterPath)
 }
 
 private val NON_IMAGE_DOWNLOAD_EXTENSIONS =

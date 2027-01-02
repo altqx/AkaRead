@@ -10,10 +10,7 @@ import app.akaread.BuildConfig
 import app.akaread.extension.model.Extension
 import app.akaread.extension.model.LoadResult
 import app.akaread.util.system.launchNow
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.GlobalScope
-import kotlinx.coroutines.async
+import app.akaread.util.system.withIOContext
 
 /**
  * Broadcast receiver that listens for the system's packages installed, updated or removed, and only
@@ -104,12 +101,9 @@ internal class ExtensionInstallReceiver(
         val pkgName =
             getPackageNameFromIntent(intent)
                 ?: return LoadResult.Error
-        return GlobalScope
-            .async(
-                Dispatchers.Default,
-                CoroutineStart.DEFAULT,
-            ) { ExtensionLoader.loadExtensionFromPkgName(context, pkgName) }
-            .await()
+        return withIOContext {
+            ExtensionLoader.loadExtensionFromPkgName(context, pkgName)
+        }
     }
 
     private fun getPackageNameFromIntent(intent: Intent?): String? {

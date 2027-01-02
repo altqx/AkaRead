@@ -1,7 +1,6 @@
 package app.akaread.ui.setting.compose.backupsettings
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,21 +12,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Restore
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItemDefaults
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,18 +29,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.akaread.R
 import app.akaread.data.export.LibraryExporter
 import app.akaread.data.preference.PreferenceKeys
-import app.akaread.presentation.core.components.HostWindowBlurEffect
-import app.akaread.ui.main.compose.rememberBlurBarsEnabled
 import app.akaread.ui.setting.compose.ClickPreferenceRow
 import app.akaread.ui.setting.compose.InfoBannerCard
 import app.akaread.ui.setting.compose.ListPreferenceRow
+import app.akaread.ui.setting.compose.MultiChoiceDialog
 import app.akaread.ui.setting.compose.SegmentedPreferenceGroup
 import app.akaread.ui.setting.compose.SingleChoiceDialog
 import app.akaread.ui.setting.compose.rememberScrollToKeyEffect
@@ -362,93 +351,43 @@ private fun LibraryExportDialog(
     onConfirm: (LibraryExporter.ExportOptions) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var options by remember { mutableStateOf(LibraryExporter.ExportOptions()) }
-    val rows =
+    val defaultOptions = remember { LibraryExporter.ExportOptions() }
+    val initialSelection =
+        remember(defaultOptions) {
+            buildSet {
+                if (defaultOptions.includeTitle) add("title")
+                if (defaultOptions.includeAuthor) add("author")
+                if (defaultOptions.includeArtist) add("artist")
+                if (defaultOptions.includeSource) add("source")
+                if (defaultOptions.includeUrl) add("url")
+            }
+        }
+    val columnOptions =
         listOf(
-            Triple(stringResource(R.string.title), options.includeTitle) {
-                options = options.copy(includeTitle = !options.includeTitle)
-            },
-            Triple(stringResource(R.string.author), options.includeAuthor) {
-                options = options.copy(includeAuthor = !options.includeAuthor)
-            },
-            Triple(stringResource(R.string.artist), options.includeArtist) {
-                options = options.copy(includeArtist = !options.includeArtist)
-            },
-            Triple(stringResource(R.string.source), options.includeSource) {
-                options = options.copy(includeSource = !options.includeSource)
-            },
-            Triple(stringResource(R.string.webview_url_label), options.includeUrl) {
-                options = options.copy(includeUrl = !options.includeUrl)
-            },
+            "title" to stringResource(R.string.title),
+            "author" to stringResource(R.string.author),
+            "artist" to stringResource(R.string.artist),
+            "source" to stringResource(R.string.source),
+            "url" to stringResource(R.string.webview_url_label),
         )
 
-    HostWindowBlurEffect()
-    val blurEnabled = rememberBlurBarsEnabled()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
-        containerColor =
-            if (blurEnabled) {
-                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            },
-        title = {
-            Text(
-                text = stringResource(R.string.export_library_csv),
-                style = MaterialTheme.typography.headlineSmallEmphasized,
+    MultiChoiceDialog(
+        title = stringResource(R.string.export_library_csv),
+        options = columnOptions,
+        selectedValues = initialSelection,
+        confirmLabel = stringResource(R.string.export_library_confirm),
+        confirmEnabled = { it.isNotEmpty() },
+        onConfirm = { selected ->
+            onConfirm(
+                LibraryExporter.ExportOptions(
+                    includeTitle = "title" in selected,
+                    includeAuthor = "author" in selected,
+                    includeArtist = "artist" in selected,
+                    includeSource = "source" in selected,
+                    includeUrl = "url" in selected,
+                ),
             )
         },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
-            ) {
-                rows.forEachIndexed { index, (label, checked, onToggle) ->
-                    SegmentedListItem(
-                        checked = checked,
-                        onCheckedChange = { onToggle() },
-                        shapes = ListItemDefaults.segmentedShapes(index, rows.size),
-                        colors =
-                            ListItemDefaults.segmentedColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                                selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                selectedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                            ),
-                        leadingContent = {
-                            Checkbox(
-                                checked = checked,
-                                onCheckedChange = null,
-                                modifier = Modifier.clearAndSetSemantics {},
-                            )
-                        },
-                        content = {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.bodyLarge,
-                                fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal,
-                            )
-                        },
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onConfirm(options) },
-                enabled = options.hasSelectedColumn,
-                shapes = ButtonDefaults.shapes(),
-            ) {
-                Text(stringResource(R.string.export_library_confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                shapes = ButtonDefaults.shapes(),
-            ) {
-                Text(stringResource(android.R.string.cancel))
-            }
-        },
+        onDismiss = onDismiss,
     )
 }

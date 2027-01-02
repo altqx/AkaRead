@@ -3,14 +3,12 @@ package app.akaread.ui.reader.viewer.webtoon
 import android.content.res.Resources
 import android.graphics.BitmapFactory
 import android.graphics.Color
-import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.FrameLayout
-import android.widget.FrameLayout.LayoutParams
 import androidx.core.view.isVisible
 import androidx.core.view.updatePaddingRelative
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
@@ -20,6 +18,7 @@ import eu.kanade.tachiyomi.source.model.Page
 import app.akaread.ui.reader.model.ReaderPage
 import app.akaread.ui.reader.viewer.ReaderErrorView
 import app.akaread.ui.reader.viewer.ReaderPageImageView
+import app.akaread.ui.reader.viewer.pager.createReaderProgressBar
 import app.akaread.util.system.ImageUtil
 import app.akaread.util.system.dpToPx
 import app.akaread.util.system.launchIO
@@ -583,21 +582,7 @@ class WebtoonPageHolder(
         progressContainer = FrameLayout(context)
         frame.addView(progressContainer, MATCH_PARENT, parentHeight)
 
-        val progress =
-            CircularProgressIndicator(context).apply {
-                isIndeterminate = false
-                setWavelength(10.dpToPx)
-                progress = 10
-                waveAmplitude = 1.dpToPx
-                waveSpeed = 20
-                val size = 48.dpToPx
-                layoutParams =
-                    LayoutParams(size, size).apply {
-                        gravity = Gravity.CENTER
-                    }
-            }
-        progressContainer.addView(progress)
-        return progress
+        return createReaderProgressBar(context).also(progressContainer::addView)
     }
 
     private fun showErrorLayout(withOpenInWebView: Boolean): ReaderErrorBinding {

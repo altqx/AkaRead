@@ -4,7 +4,6 @@ import android.content.Context
 import com.hippo.unifile.UniFile
 import app.akaread.R
 import app.akaread.core.database.dao.SeriesStorageBreakdownRow
-import app.akaread.core.database.dao.SourceStorageBreakdownRow
 import app.akaread.core.database.repository.DownloadIndexRepository
 import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Chapter
@@ -129,15 +128,7 @@ class DownloadManager(
         DownloadJob.callListeners(false, this)
         if (pending.isNotEmpty()) {
             val downloadsByManga = pending.groupBy { it.manga.id }
-            scope.launch {
-                for ((_, group) in downloadsByManga) {
-                    val manga = group.first().manga
-                    val source = group.first().source
-                    val chapters = group.map { it.chapter }
-                    deleteChapterFilesAndUpdateCache(chapters, manga, source)
-                }
-                queue.updateListeners()
-            }
+            scope.launch { deleteGroupedChapterFilesAndNotify(downloadsByManga) }
         }
     }
 
@@ -290,53 +281,17 @@ class DownloadManager(
         manga: Manga,
         failedChapter: Chapter,
         attemptedKeys: Set<FallbackAttemptKey> = emptySet(),
-    ): List<DownloadFallbackCandidate<Chapter>> {
-        val mergedConfig = mergedSeriesManager.findConfigContaining(manga.url, manga.source)
-        val mergeSettings = mergedConfig?.settings ?: MergeSettings()
-        val scanlatorConfig =
-            scanlatorPriorityStore.getConfig(
-                seriesKey = ScanlatorPriorityStore.seriesKey(manga.source, manga.url),
-                fallbackGlobalExcludeBlank = preferences.excludeBlankScanlators().get(),
-            )
-        val entries = mutableListOf<MergedChapterEntry<Chapter>>()
-        db.getChapters(manga).executeAsBlocking().forEach { chapter ->
-            entries +=
-                MergedChapterEntry(
-                    chapter = chapter,
-                    sourceId = manga.source,
-                    seriesUrl = manga.url,
-                    sourcePriorityIndex = mergeSettings.priorityIndexOf(manga.source, 0),
-                )
-        }
-        if (mergedConfig != null && mergeSettings.downloadFallbackEnabled) {
-            val linkedTargets =
-                buildList {
-                    add(mergedConfig.primaryUrl to mergedConfig.primarySourceId)
-                    mergedConfig.orderedEnabledReferences().forEach { add(it.url to it.sourceId) }
-                }
-            linkedTargets.forEachIndexed { index, (url, sourceId) ->
-                if (url == manga.url && sourceId == manga.source) return@forEachIndexed
-                val linkedManga = db.getManga(url, sourceId).executeAsBlocking() ?: return@forEachIndexed
-                db.getChapters(linkedManga).executeAsBlocking().forEach { chapter ->
-                    entries +=
-                        MergedChapterEntry(
-                            chapter = chapter,
-                            sourceId = sourceId,
-                            seriesUrl = url,
-                            sourcePriorityIndex = mergeSettings.priorityIndexOf(sourceId, index + 1),
-                        )
-                }
-            }
-        }
-        return downloadFallbackResolver.resolveCandidates(
+    ): List<DownloadFallbackCandidate<Chapter>> =
+        resolveMergedFallbackCandidates(
+            manga = manga,
             failedChapter = failedChapter,
-            primarySourceId = manga.source,
-            availableEntries = entries,
             attemptedKeys = attemptedKeys,
-            mergeSettings = mergeSettings,
-            scanlatorConfig = scanlatorConfig,
-        )
-    }
+            db = db,
+            mergedSeriesManager = mergedSeriesManager,
+            scanlatorPriorityStore = scanlatorPriorityStore,
+            preferences = preferences,
+            downloadFallbackResolver = downloadFallbackResolver,
+        ).candidates
 
     /**
      * Tells the downloader to enqueue the given list of downloads at the start of the queue.
@@ -453,14 +408,18 @@ class DownloadManager(
             if (downloader.queue.isEmpty()) {
                 downloader.stop()
             }
-            for ((_, group) in downloadsByManga) {
-                val manga = group.first().manga
-                val source = group.first().source
-                val chapters = group.map { it.chapter }
-                deleteChapterFilesAndUpdateCache(chapters, manga, source)
-            }
-            queue.updateListeners()
+            deleteGroupedChapterFilesAndNotify(downloadsByManga)
         }
+    }
+
+    private fun deleteGroupedChapterFilesAndNotify(downloadsByManga: Map<Long?, List<Download>>) {
+        for ((_, group) in downloadsByManga) {
+            val manga = group.first().manga
+            val source = group.first().source
+            val chapters = group.map { it.chapter }
+            deleteChapterFilesAndUpdateCache(chapters, manga, source)
+        }
+        queue.updateListeners()
     }
 
     /**
@@ -749,4 +708,80 @@ class DownloadManager(
         } else {
             chapters
         }
+
+    internal data class ResolvedFallbackCandidates(
+        val candidates: List<DownloadFallbackCandidate<Chapter>>,
+        val mangaBySourceAndUrl: Map<Pair<Long, String>, Manga>,
+    )
+
+    internal companion object {
+        fun resolveMergedFallbackCandidates(
+            manga: Manga,
+            failedChapter: Chapter,
+            primarySourceId: Long = manga.source,
+            attemptedKeys: Set<FallbackAttemptKey> = emptySet(),
+            db: DatabaseHelper,
+            mergedSeriesManager: MergedSeriesManager,
+            scanlatorPriorityStore: ScanlatorPriorityStore,
+            preferences: PreferencesHelper,
+            downloadFallbackResolver: DownloadFallbackResolver,
+        ): ResolvedFallbackCandidates {
+            val mergedConfig = mergedSeriesManager.findConfigContaining(manga.url, manga.source)
+            val mergeSettings = mergedConfig?.settings ?: MergeSettings()
+            val scanlatorConfig =
+                scanlatorPriorityStore.getConfig(
+                    seriesKey = ScanlatorPriorityStore.seriesKey(manga.source, manga.url),
+                    fallbackGlobalExcludeBlank = preferences.excludeBlankScanlators().get(),
+                )
+            val entries = mutableListOf<MergedChapterEntry<Chapter>>()
+            val mangaBySourceAndUrl = HashMap<Pair<Long, String>, Manga>()
+
+            mangaBySourceAndUrl[manga.source to manga.url] = manga
+            db.getChapters(manga).executeAsBlocking().forEach { chapter ->
+                entries +=
+                    MergedChapterEntry(
+                        chapter = chapter,
+                        sourceId = manga.source,
+                        seriesUrl = manga.url,
+                        sourcePriorityIndex = mergeSettings.priorityIndexOf(manga.source, 0),
+                    )
+            }
+
+            if (mergedConfig != null && mergeSettings.downloadFallbackEnabled) {
+                val linkedTargets =
+                    buildList {
+                        add(mergedConfig.primaryUrl to mergedConfig.primarySourceId)
+                        mergedConfig.orderedEnabledReferences().forEach { add(it.url to it.sourceId) }
+                    }
+                linkedTargets.forEachIndexed { index, (url, sourceId) ->
+                    if (url == manga.url && sourceId == manga.source) return@forEachIndexed
+                    val linkedManga = db.getManga(url, sourceId).executeAsBlocking() ?: return@forEachIndexed
+                    mangaBySourceAndUrl[sourceId to url] = linkedManga
+                    db.getChapters(linkedManga).executeAsBlocking().forEach { chapter ->
+                        entries +=
+                            MergedChapterEntry(
+                                chapter = chapter,
+                                sourceId = sourceId,
+                                seriesUrl = url,
+                                sourcePriorityIndex = mergeSettings.priorityIndexOf(sourceId, index + 1),
+                            )
+                    }
+                }
+            }
+
+            val candidates =
+                downloadFallbackResolver.resolveCandidates(
+                    failedChapter = failedChapter,
+                    primarySourceId = primarySourceId,
+                    availableEntries = entries,
+                    attemptedKeys = attemptedKeys,
+                    mergeSettings = mergeSettings,
+                    scanlatorConfig = scanlatorConfig,
+                )
+            return ResolvedFallbackCandidates(
+                candidates = candidates,
+                mangaBySourceAndUrl = mangaBySourceAndUrl,
+            )
+        }
+    }
 }

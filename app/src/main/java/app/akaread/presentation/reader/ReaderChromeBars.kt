@@ -55,6 +55,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import app.akaread.R
 import app.akaread.ui.main.compose.rememberBlurBarsEnabled
+import app.akaread.ui.reader.settings.ReaderBottomButton
 import app.akaread.util.compose.AppComposeTheme
 
 @Composable
@@ -89,10 +90,6 @@ enum class ReaderBottomButtonId(
     ;
 
     fun toUi() = ReaderBottomButtonUi(this)
-
-    companion object {
-        val DEFAULT_PREF_VALUES: Set<String> = setOf("vc", "wb", "pl", "cbw")
-    }
 }
 
 data class ReaderBottomButtonUi(
@@ -279,7 +276,7 @@ private fun ReaderChromeBarsPreview() {
                 ReaderBottomBar(
                     buttons =
                         ReaderBottomButtonUi.fromPrefValues(
-                            ReaderBottomButtonId.DEFAULT_PREF_VALUES + ReaderBottomButtonId.DisplayOptions.prefValue,
+                            ReaderBottomButton.BUTTONS_DEFAULTS + ReaderBottomButtonId.DisplayOptions.prefValue,
                         ),
                     onButtonClick = {},
                     seekBar = {
@@ -305,7 +302,7 @@ private fun ReaderChromeBarsNightPreview() {
                 ReaderBottomBar(
                     buttons =
                         ReaderBottomButtonUi.fromPrefValues(
-                            ReaderBottomButtonId.DEFAULT_PREF_VALUES,
+                            ReaderBottomButton.BUTTONS_DEFAULTS,
                         ),
                     onButtonClick = {},
                     seekBar = {

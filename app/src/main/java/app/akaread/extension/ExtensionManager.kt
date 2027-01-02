@@ -72,8 +72,6 @@ class ExtensionManager(
 
     val downloadSharedFlow = installer.downloadSharedFlow
 
-    private fun getExtension(downloadId: Long): String? = installer.packageNameFor(downloadId)
-
     private val _installedExtensionsFlow = MutableStateFlow(emptyList<Extension.Installed>())
     val installedExtensionsFlow = _installedExtensionsFlow.asStateFlow()
 
@@ -487,7 +485,7 @@ class ExtensionManager(
         downloadId: Long,
         result: Boolean,
     ) {
-        val pkgName = getExtension(downloadId) ?: return
+        val pkgName = installer.packageNameFor(downloadId) ?: return
         setInstallationResult(pkgName, result)
     }
 
@@ -514,7 +512,7 @@ class ExtensionManager(
         downloadId: Long,
         sessionId: Int,
     ) {
-        val pkgName = getExtension(downloadId) ?: return
+        val pkgName = installer.packageNameFor(downloadId) ?: return
         installer.setInstalling(pkgName, sessionId)
     }
 
@@ -626,16 +624,6 @@ class ExtensionManager(
         )
     }
 
-    /**
-     * Registers the given updated extension in this and the source managers previously removing
-     * the outdated ones.
-     *
-     * @param extension The extension to be registered.
-     */
-    private fun registerUpdatedExtension(extension: Extension.Installed) {
-        registerNewExtension(extension)
-    }
-
     fun emitToInstaller(
         name: String,
         extensionInfo: ExtensionIntallInfo,
@@ -670,7 +658,7 @@ class ExtensionManager(
 
         override fun onExtensionUpdated(extension: Extension.Installed) {
             val registered = extension.withUpdateCheck()
-            registerUpdatedExtension(registered)
+            registerNewExtension(registered)
             preferences.extensionUpdatesCount().set(installedExtensionsFlow.value.count { it.hasUpdate })
             launchSourceMigrators(listOf(registered))
         }

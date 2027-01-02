@@ -586,38 +586,10 @@ class PreferencesHelper(
     fun showBrowseSearchHistory() = flowPrefs.getBoolean(Keys.showBrowseSearchHistory, true)
 
     /** Recent browse queries, newest first. Global search and per source search share the one list. */
-    fun browseSearchHistory() =
-        flowPrefs.getObject(
-            Keys.browseSearchHistory,
-            object : Serializer<List<SearchHistoryEntry>> {
-                override fun serialize(value: List<SearchHistoryEntry>): String = Json.encodeToString(value)
-
-                override fun deserialize(serialized: String): List<SearchHistoryEntry> =
-                    try {
-                        Json.decodeFromString(serialized)
-                    } catch (e: Exception) {
-                        emptyList()
-                    }
-            },
-            emptyList(),
-        )
+    fun browseSearchHistory() = flowPrefs.getObject(Keys.browseSearchHistory, SearchHistoryListSerializer, emptyList())
 
     /** User-named, permanently saved query/filter presets - unlike [browseSearchHistory], never auto-trimmed. */
-    fun savedSearches() =
-        flowPrefs.getObject(
-            Keys.savedSearches,
-            object : Serializer<List<SearchHistoryEntry>> {
-                override fun serialize(value: List<SearchHistoryEntry>): String = Json.encodeToString(value)
-
-                override fun deserialize(serialized: String): List<SearchHistoryEntry> =
-                    try {
-                        Json.decodeFromString(serialized)
-                    } catch (e: Exception) {
-                        emptyList()
-                    }
-            },
-            emptyList(),
-        )
+    fun savedSearches() = flowPrefs.getObject(Keys.savedSearches, SearchHistoryListSerializer, emptyList())
 
     fun migrationSourceOrder() = flowPrefs.getInt("migration_source_order", Values.MigrationSourceOrder.Alphabetically.value)
 
@@ -1036,4 +1008,15 @@ class PreferencesHelper(
     fun castFitMode() = flowPrefs.getString(Keys.castFitMode, "fit_screen")
 
     fun castOrientation() = flowPrefs.getString(Keys.castOrientation, "normal")
+}
+
+private object SearchHistoryListSerializer : Serializer<List<SearchHistoryEntry>> {
+    override fun serialize(value: List<SearchHistoryEntry>): String = Json.encodeToString(value)
+
+    override fun deserialize(serialized: String): List<SearchHistoryEntry> =
+        try {
+            Json.decodeFromString(serialized)
+        } catch (e: Exception) {
+            emptyList()
+        }
 }

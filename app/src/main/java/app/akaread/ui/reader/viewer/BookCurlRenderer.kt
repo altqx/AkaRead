@@ -13,6 +13,7 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.Shader
 import android.view.View
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -520,7 +521,5 @@ class BookCurlRenderer {
             val longest = maxOf(width, height).toFloat()
             return if (longest > MAX_CAPTURE_EDGE) MAX_CAPTURE_EDGE / longest else 1f
         }
-
-        private fun abs(value: Float): Float = if (value < 0f) -value else value
     }
 }

@@ -1,18 +1,18 @@
 package app.akaread.source.selfhosted
 
+import app.akaread.data.readinglist.childElements
+import app.akaread.data.readinglist.firstChildElement
+import app.akaread.data.readinglist.firstChildText
+import app.akaread.data.readinglist.parseSecureXmlDocument
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
-import org.w3c.dom.Element
-import org.w3c.dom.Node
-import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
 import java.net.URLDecoder
 import java.security.MessageDigest
 import java.util.Locale
-import javax.xml.parsers.DocumentBuilderFactory
 
 data class WebDavResource(
     val href: String,
@@ -274,14 +274,7 @@ class WebDavRemoteLibraryProvider(
 </d:propfind>"""
 
         fun parsePropfindResponse(xml: String): List<WebDavResource> {
-            val factory =
-                DocumentBuilderFactory.newInstance().apply {
-                    isNamespaceAware = true
-                    isExpandEntityReferences = false
-                    runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-                }
-            val root =
-                factory.newDocumentBuilder().parse(ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8))).documentElement
+            val root = parseSecureXmlDocument(xml).documentElement
 
             return root.childElements("response").mapNotNull { responseElem ->
                 val href = responseElem.firstChildText("href") ?: return@mapNotNull null
@@ -308,24 +301,5 @@ class WebDavRemoteLibraryProvider(
                 )
             }
         }
-
-        private fun Element.firstChildElement(localTag: String): Element? =
-            childElements(localTag).firstOrNull()
-
-        private fun Element.childElements(localTag: String): List<Element> {
-            val result = mutableListOf<Element>()
-            val children = childNodes
-            for (i in 0 until children.length) {
-                val node = children.item(i)
-                if (node.nodeType != Node.ELEMENT_NODE) continue
-                val elem = node as Element
-                val name = elem.localName ?: elem.tagName.substringAfter(':')
-                if (name.equals(localTag, ignoreCase = true)) result += elem
-            }
-            return result
-        }
-
-        private fun Element.firstChildText(localTag: String): String? =
-            firstChildElement(localTag)?.textContent?.trim()?.takeIf { it.isNotEmpty() }
     }
 }

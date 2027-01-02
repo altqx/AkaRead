@@ -13,13 +13,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.core.view.forEach
 import app.akaread.R
-import app.akaread.presentation.browse.rememberShellScrollConnection
-import app.akaread.presentation.browse.scrollOffsetFromTopPx
 import app.akaread.ui.base.controller.BaseCoroutineController
 import app.akaread.ui.main.compose.mainShellState
-import app.akaread.ui.main.compose.recordAppBarScrollProgress
-import app.akaread.ui.main.compose.recordBottomBarHiddenProgress
 import app.akaread.ui.main.compose.rememberShellContentPadding
+import app.akaread.ui.source.rememberControllerShellScrollConnection
 import app.akaread.ui.base.controller.compose.ComposeViewBinding
 import app.akaread.ui.base.controller.compose.createComposeViewBinding
 import app.akaread.ui.base.controller.compose.setOwnersFrom
@@ -52,16 +49,7 @@ class ClearDatabaseController : BaseCoroutineController<ComposeViewBinding, Clea
                 )
             AppComposeTheme {
                 val listState = rememberLazyListState()
-                val scrollConnection =
-                    rememberShellScrollConnection(
-                        getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
-                        setAppBarProgress = ::recordAppBarScrollProgress,
-                        getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
-                        setBottomBarProgress = ::recordBottomBarHiddenProgress,
-                        appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
-                        twoStageAppBarProvider = { shellState?.hasMorphingHeader == true },
-                        scrollOffsetFromTopPx = { listState.scrollOffsetFromTopPx() },
-                    )
+                val scrollConnection = rememberControllerShellScrollConnection(shellState, listState)
                 ClearDatabaseScreen(
                     items = sourceItems,
                     selectedSourceIds = selectedSourceIds,

@@ -1,6 +1,5 @@
 package app.akaread.data.backup
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
@@ -125,26 +124,6 @@ class BackupRestorer(
 
         notifier.showRestoreComplete(time, errors.size, logFile.parent, logFile.name)
         return true
-    }
-
-    @SuppressLint("Recycle")
-    private fun <T> withBackupReader(
-        uri: Uri,
-        passphrase: CharArray? = null,
-        block: (BackupReader) -> T,
-    ): T {
-        val rawSource =
-            (
-                context.contentResolver.openInputStream(uri)
-                    ?: throw IOException("Unable to open backup file")
-            ).source()
-                .buffer()
-        return BackupUtil
-            .openBackupSource(rawSource, passphrase) {
-                context.getString(R.string.invalid_backup_file_json)
-            }.use { source ->
-                block(BackupReader(source, parser))
-            }
     }
 
     private suspend fun performRestore(
@@ -280,7 +259,9 @@ class BackupRestorer(
                                     runLibraryPass(BackupReader(source, parser))
                                 }
                             } else {
-                                withBackupReader(uri, passphrase, runLibraryPass)
+                                withBackupSource(uri, passphrase) { source ->
+                                    runLibraryPass(BackupReader(source, parser))
+                                }
                             }
                         } finally {
                             if (pendingCustomMangas.isNotEmpty()) {

@@ -44,39 +44,9 @@ class StorageManager(
         scope = scope,
         baseStorageDirectoryChanges = baseStorageDirChanges,
         getBaseStorageDirectoryUri = baseStorageDirProvider,
-        resolveDir = { uri ->
-            uri.takeIf { it.isNotBlank() }?.let {
-                try {
-                    UniFile.fromUri(context, it.toUri())?.takeIf { dir -> dir.exists() }
-                } catch (_: SecurityException) {
-                    null
-                } catch (_: IllegalArgumentException) {
-                    null
-                }
-            }
-        },
-        resolveLegacyDownloadsDir = {
-            try {
-                legacyDownloadsDirProvider()
-                    .takeIf { it.isNotBlank() }
-                    ?.let { UniFile.fromUri(context, it.toUri()) }
-            } catch (_: SecurityException) {
-                null
-            } catch (_: IllegalArgumentException) {
-                null
-            }
-        },
-        resolveLegacyBackupsDir = {
-            try {
-                legacyBackupsDirProvider()
-                    .takeIf { it.isNotBlank() }
-                    ?.let { UniFile.fromUri(context, it.toUri()) }
-            } catch (_: SecurityException) {
-                null
-            } catch (_: IllegalArgumentException) {
-                null
-            }
-        },
+        resolveDir = { uri -> UniFile.fromUri(context, uri.toUri())?.takeIf { dir -> dir.exists() } },
+        resolveLegacyDownloadsDir = { resolveSafely(context, legacyDownloadsDirProvider) },
+        resolveLegacyBackupsDir = { resolveSafely(context, legacyBackupsDirProvider) },
         onCreateNoMediaFile = { dir -> DiskUtil.createNoMediaFile(dir, context) },
         backupsDirectoryChanges = backupsDirChanges,
         getBackupsDirectoryUri = backupsDirProvider,
@@ -222,5 +192,19 @@ class StorageManager(
         const val DOWNLOADS_PATH = "downloads"
         const val LOCAL_SOURCE_PATH = "local"
         const val EXPORTS_PATH = "exports"
+
+        private fun resolveSafely(
+            context: Context,
+            uriProvider: () -> String,
+        ): UniFile? =
+            try {
+                uriProvider()
+                    .takeIf { it.isNotBlank() }
+                    ?.let { UniFile.fromUri(context, it.toUri()) }
+            } catch (_: SecurityException) {
+                null
+            } catch (_: IllegalArgumentException) {
+                null
+            }
     }
 }

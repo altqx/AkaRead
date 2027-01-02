@@ -129,9 +129,6 @@ class Comick(
             val currentUser = api.getCurrentUser()
             saveCredentials("user", oauth.accessToken)
             saveDisplayUsername(currentUser.username ?: currentUser.id)
-        } catch (e: CancellationException) {
-            logout()
-            throw e
         } catch (e: Exception) {
             logout()
             throw e

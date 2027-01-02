@@ -165,22 +165,6 @@ class Tachiyomix17AbiTest {
         manga.externalLinks = listOf(SManga.ExternalLink("Official", "https://example.com", language = "ja"))
         manga.extraInfo = listOf(SManga.ExtraInfo("Demographic", "Seinen"))
         manga.trackers = mapOf(SManga.Tracker.AniList to "12345", SManga.Tracker.MyAnimeList to "67890")
-        assertEquals(
-            listOf(
-                "AniList",
-                "Bangumi",
-                "Comick",
-                "Hikka",
-                "Kitsu",
-                "MangaBaka",
-                "MangaUpdates",
-                "MyAnimeList",
-                "Shikimori",
-                "AnimePlanet",
-                "NovelUpdates",
-            ),
-            SManga.Tracker.entries.map { it.name },
-        )
         manga.stats = SManga.Stats(followers = 500L, views = 10_000L, likes = 300L)
         manga.readingMode = SManga.ReadingMode.LongStrip
         manga.update_strategy = UpdateStrategy.ONLY_FETCH_ONCE

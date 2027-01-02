@@ -20,11 +20,6 @@ class ExtensionAdapter(
         setDisplayHeadersAtStartUp(true)
     }
 
-    /**
-     * Listener for browse item clicks.
-     */
-    val buttonClickListener: OnButtonClickListener = listener
-
     interface OnButtonClickListener {
         fun onButtonClick(position: Int)
 

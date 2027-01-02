@@ -37,7 +37,7 @@ import androidx.core.graphics.drawable.toBitmap
 import app.akaread.R
 import app.akaread.source.icon
 import app.akaread.ui.setting.SettingsSourcesController
-import app.akaread.ui.setting.compose.ExpressiveSwitch
+import app.akaread.ui.setting.compose.SwitchPreferenceRow
 import app.akaread.ui.setting.compose.collectAsState
 import app.akaread.ui.setting.compose.expressiveSegmentedColors
 import app.akaread.ui.setting.compose.rememberScrollToKeyEffect
@@ -212,35 +212,16 @@ private fun LanguageHeaderRow(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val palette = rememberSettingsSurfacePalette()
     val title = remember(lang, context) { LocaleHelper.getSourceDisplayName(lang, context) }
-    SegmentedListItem(
+    SwitchPreferenceRow(
+        title = title,
         checked = checked,
         onCheckedChange = onCheckedChange,
+        modifier = modifier,
         shapes = shapes,
-        colors = expressiveSegmentedColors(highlighted = highlighted),
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .then(
-                    palette.cardBorder?.let { borderColor ->
-                        Modifier.border(1.dp, borderColor, shapes.shape)
-                    } ?: Modifier,
-                ),
-        trailingContent = {
-            ExpressiveSwitch(
-                checked = checked,
-                onCheckedChange = null,
-                modifier = Modifier.clearAndSetSemantics {},
-            )
-        },
-        content = {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMediumEmphasized,
-                color = MaterialTheme.colorScheme.primary,
-            )
-        },
+        highlighted = highlighted,
+        titleStyle = MaterialTheme.typography.titleMediumEmphasized,
+        titleColor = MaterialTheme.colorScheme.primary,
     )
 }
 

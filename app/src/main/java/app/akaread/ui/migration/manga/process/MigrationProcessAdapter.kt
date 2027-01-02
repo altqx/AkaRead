@@ -100,21 +100,7 @@ class MigrationProcessAdapter(
                     Timber.e(error, "Failed to migrate manga %d", item.manga.mangaId)
                 },
                 migrateItem = { migratingManga ->
-                    val manga = migratingManga.manga
-                    val targetId = manga.searchResult.get() ?: return@executeBatchMigration
-                    val toMangaObj = db.getManga(targetId).executeAsBlocking() ?: return@executeBatchMigration
-                    val prevManga = manga.manga() ?: return@executeBatchMigration
-                    val source = sourceManager.get(toMangaObj.source) ?: return@executeBatchMigration
-                    val prevSource = sourceManager.get(prevManga.source)
-                    db.inTransaction {
-                        migrateMangaInternal(
-                            prevSource,
-                            source,
-                            prevManga,
-                            toMangaObj,
-                            !copy,
-                        )
-                    }
+                    migrateSingleManga(migratingManga.manga, copy)
                 },
             )
         }
@@ -129,21 +115,7 @@ class MigrationProcessAdapter(
             val migrated =
                 withContext(Dispatchers.IO) {
                     try {
-                        val targetId = manga.searchResult.get() ?: return@withContext false
-                        val toMangaObj = db.getManga(targetId).executeAsBlocking() ?: return@withContext false
-                        val prevManga = manga.manga() ?: return@withContext false
-                        val source = sourceManager.get(toMangaObj.source) ?: return@withContext false
-                        val prevSource = sourceManager.get(prevManga.source)
-                        db.inTransaction {
-                            migrateMangaInternal(
-                                prevSource,
-                                source,
-                                prevManga,
-                                toMangaObj,
-                                !copy,
-                            )
-                        }
-                        true
+                        migrateSingleManga(manga, copy)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -155,6 +127,27 @@ class MigrationProcessAdapter(
                 removeManga(position)
             }
         }
+    }
+
+    private suspend fun migrateSingleManga(
+        manga: MigratingManga,
+        copy: Boolean,
+    ): Boolean {
+        val targetId = manga.searchResult.get() ?: return false
+        val toMangaObj = db.getManga(targetId).executeAsBlocking() ?: return false
+        val prevManga = manga.manga() ?: return false
+        val source = sourceManager.get(toMangaObj.source) ?: return false
+        val prevSource = sourceManager.get(prevManga.source)
+        db.inTransaction {
+            migrateMangaInternal(
+                prevSource,
+                source,
+                prevManga,
+                toMangaObj,
+                !copy,
+            )
+        }
+        return true
     }
 
     fun removeManga(position: Int) {

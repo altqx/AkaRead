@@ -97,6 +97,26 @@ abstract class BaseOAuthLoginActivity : BaseThemedActivity() {
         }
     }
 
+    internal fun handleOAuthCodeResult(
+        data: Uri?,
+        serviceName: String,
+        verifyState: (String?) -> Boolean,
+        onCode: suspend (String) -> Unit,
+    ) {
+        val state = data?.getQueryParameter("state")
+        if (!verifyState(state)) {
+            Timber.w("Invalid or missing OAuth state from $serviceName")
+            returnToSettings()
+            return
+        }
+        val code = data?.getQueryParameter("code")
+        if (!code.isNullOrEmpty()) {
+            login { onCode(code) }
+        } else {
+            returnToSettings()
+        }
+    }
+
     internal fun login(block: suspend () -> Unit) {
         lifecycleScope.launchIO {
             try {

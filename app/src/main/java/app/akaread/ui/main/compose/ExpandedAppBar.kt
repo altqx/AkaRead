@@ -61,6 +61,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -92,6 +93,41 @@ enum class AppBarMode { EXPANDED, COMPACT, SEARCH_ONLY }
 internal val EXPANDED_TOP_ROW_DP = 56.dp
 internal val EXPANDED_BIG_TITLE_DP = 64.dp
 internal val EXPANDED_SEARCH_ROW_DP = 56.dp
+
+internal fun DrawScope.drawBottomHairline(color: Color) {
+    val strokePx = 0.5.dp.toPx()
+    drawLine(
+        color = color,
+        start = Offset(0f, size.height - strokePx / 2f),
+        end = Offset(size.width, size.height - strokePx / 2f),
+        strokeWidth = strokePx,
+    )
+}
+
+private data class SearchPillStyle(
+    val color: Color,
+    val border: BorderStroke?,
+)
+
+@Composable
+private fun searchPillStyle(
+    blurActive: Boolean,
+    blurAlpha: Float = 0.65f,
+): SearchPillStyle {
+    val color =
+        if (blurActive) {
+            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = blurAlpha)
+        } else {
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        }
+    val border =
+        if (blurActive) {
+            BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+        } else {
+            null
+        }
+    return SearchPillStyle(color = color, border = border)
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -149,13 +185,7 @@ fun ExpandedAppBar(
                     val progress = scrollProgressProvider().coerceIn(0f, 1f)
                     if (progress > 0.01f) {
                         drawRect(color = surfaceContainerColor.copy(alpha = 0.22f * progress))
-                        val strokePx = 0.5.dp.toPx()
-                        drawLine(
-                            color = hairlineBaseColor.copy(alpha = 0.35f * progress),
-                            start = Offset(0f, size.height - strokePx / 2f),
-                            end = Offset(size.width, size.height - strokePx / 2f),
-                            strokeWidth = strokePx,
-                        )
+                        drawBottomHairline(hairlineBaseColor.copy(alpha = 0.35f * progress))
                     }
                 }
         } else if (containerColorOverride != null) {
@@ -165,13 +195,7 @@ fun ExpandedAppBar(
                 val progress = scrollProgressProvider().coerceIn(0f, 1f)
                 drawRect(lerp(surfaceColor, surfaceContainerColor, progress))
                 if (progress > 0.01f) {
-                    val strokePx = 0.5.dp.toPx()
-                    drawLine(
-                        color = hairlineBaseColor.copy(alpha = 0.35f * progress),
-                        start = Offset(0f, size.height - strokePx / 2f),
-                        end = Offset(size.width, size.height - strokePx / 2f),
-                        strokeWidth = strokePx,
-                    )
+                    drawBottomHairline(hairlineBaseColor.copy(alpha = 0.35f * progress))
                 }
             }
         }
@@ -187,13 +211,7 @@ fun ExpandedAppBar(
                             maxSourceZIndex = 0f,
                         )
                         .drawBehind {
-                            val strokePx = 0.5.dp.toPx()
-                            drawLine(
-                                color = hairlineBaseColor.copy(alpha = 0.35f),
-                                start = Offset(0f, size.height - strokePx / 2f),
-                                end = Offset(size.width, size.height - strokePx / 2f),
-                                strokeWidth = strokePx,
-                            )
+                            drawBottomHairline(hairlineBaseColor.copy(alpha = 0.35f))
                         }
                 } else {
                     Modifier.background(containerColorOverride.copy(alpha = 1f))
@@ -431,18 +449,7 @@ private fun CompactSearchHeaderRow(
     onClick: () -> Unit,
     onLongPress: () -> Unit,
 ) {
-    val pillColor =
-        if (blurActive) {
-            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        }
-    val pillBorder =
-        if (blurActive) {
-            BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-        } else {
-            null
-        }
+    val (pillColor, pillBorder) = searchPillStyle(blurActive)
     val showLeadingBack = onNavigationClick != null && navigationIcon != Icons.Filled.Search
     val pillShape = RoundedCornerShape(21.dp)
 
@@ -533,6 +540,63 @@ private fun CompactSearchHeaderRow(
 }
 
 @Composable
+private fun ExpandedBigTitle(
+    title: String,
+    subtitle: String?,
+    incognitoVisible: Boolean,
+    scrollProgressProvider: () -> Float,
+    titleAlphaProvider: () -> Float,
+    fadeMultiplier: Float,
+) {
+    Box(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = if (subtitle.isNullOrBlank()) 10.dp else 4.dp)
+                .graphicsLayer {
+                    val p = scrollProgressProvider().coerceIn(0f, 1f)
+                    alpha = (1f - p * fadeMultiplier).coerceIn(0f, 1f) * titleAlphaProvider().coerceIn(0f, 1f)
+                    val scale = 1f - 0.06f * p
+                    scaleX = scale
+                    scaleY = scale
+                    transformOrigin = TransformOrigin(0f, 0.5f)
+                },
+    ) {
+        Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (incognitoVisible) {
+                    Icon(
+                        Icons.Filled.VisibilityOff,
+                        contentDescription = stringResource(R.string.incognito_mode),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 10.dp).size(22.dp),
+                    )
+                }
+            }
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun MorphingSearchHeader(
     title: String,
     subtitle: String?,
@@ -551,18 +615,7 @@ private fun MorphingSearchHeader(
     onSearchClick: () -> Unit,
     onSearchLongPress: () -> Unit,
 ) {
-    val pillColor =
-        if (blurActive) {
-            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        }
-    val pillBorder =
-        if (blurActive) {
-            BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-        } else {
-            null
-        }
+    val (pillColor, pillBorder) = searchPillStyle(blurActive)
     val showLeadingBack = onNavigationClick != null && navigationIcon != Icons.Filled.Search
     val pillShape = CircleShape
 
@@ -581,52 +634,14 @@ private fun MorphingSearchHeader(
                     }
                 }
             }
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                        .padding(bottom = if (subtitle.isNullOrBlank()) 10.dp else 4.dp)
-                        .graphicsLayer {
-                            val p = scrollProgressProvider().coerceIn(0f, 1f)
-                            alpha = (1f - p * 1.9f).coerceIn(0f, 1f) * titleAlphaProvider().coerceIn(0f, 1f)
-                            val scale = 1f - 0.06f * p
-                            scaleX = scale
-                            scaleY = scale
-                            transformOrigin = TransformOrigin(0f, 0.5f)
-                        },
-            ) {
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.headlineLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (incognitoVisible) {
-                            Icon(
-                                Icons.Filled.VisibilityOff,
-                                contentDescription = stringResource(R.string.incognito_mode),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 10.dp).size(22.dp),
-                            )
-                        }
-                    }
-                    if (!subtitle.isNullOrBlank()) {
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
+            ExpandedBigTitle(
+                title = title,
+                subtitle = subtitle,
+                incognitoVisible = incognitoVisible,
+                scrollProgressProvider = scrollProgressProvider,
+                titleAlphaProvider = titleAlphaProvider,
+                fadeMultiplier = 1.9f,
+            )
             Surface(
                 shape = pillShape,
                 color = pillColor,
@@ -807,52 +822,14 @@ private fun MorphingTitleHeader(
                     titleAlphaProvider = { 1f },
                 )
             }
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp)
-                        .padding(bottom = if (subtitle.isNullOrBlank()) 10.dp else 4.dp)
-                        .graphicsLayer {
-                            val p = scrollProgressProvider().coerceIn(0f, 1f)
-                            alpha = (1f - p * 1.85f).coerceIn(0f, 1f) * titleAlphaProvider().coerceIn(0f, 1f)
-                            val scale = 1f - 0.06f * p
-                            scaleX = scale
-                            scaleY = scale
-                            transformOrigin = TransformOrigin(0f, 0.5f)
-                        },
-            ) {
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.headlineLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        if (incognitoVisible) {
-                            Icon(
-                                Icons.Filled.VisibilityOff,
-                                contentDescription = stringResource(R.string.incognito_mode),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = 10.dp).size(22.dp),
-                            )
-                        }
-                    }
-                    if (!subtitle.isNullOrBlank()) {
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
+            ExpandedBigTitle(
+                title = title,
+                subtitle = subtitle,
+                incognitoVisible = incognitoVisible,
+                scrollProgressProvider = scrollProgressProvider,
+                titleAlphaProvider = titleAlphaProvider,
+                fadeMultiplier = 1.85f,
+            )
         },
     ) { measurables, constraints ->
         val p = scrollProgressProvider().coerceIn(0f, 1f)
@@ -930,18 +907,7 @@ private fun SearchFieldRow(
     LaunchedEffect(Unit) {
         if (!isRestoredSearch) runCatching { focusRequester.requestFocus() }
     }
-    val pillColor =
-        if (blurActive) {
-            MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.78f)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerHigh
-        }
-    val pillBorder =
-        if (blurActive) {
-            BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
-        } else {
-            null
-        }
+    val (pillColor, pillBorder) = searchPillStyle(blurActive, blurAlpha = 0.78f)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),

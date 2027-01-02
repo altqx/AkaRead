@@ -144,8 +144,6 @@ fun WebView.setDefaultWebViewSettings() {
     }
 }
 
-internal fun WebView.setDefaultChallengeSettings() = setDefaultWebViewSettings()
-
 fun WebView.setWebViewUserAgent(userAgent: String) {
     settings.userAgentString = userAgent
     if (!WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) return
@@ -187,8 +185,6 @@ fun WebView.setWebViewUserAgent(userAgent: String) {
         Timber.e(e, "Failed to set user agent metadata")
     }
 }
-
-internal fun WebView.setChallengeUserAgent(userAgent: String) = setWebViewUserAgent(userAgent)
 
 fun resolveClientHintsMetadata(
     userAgent: String,

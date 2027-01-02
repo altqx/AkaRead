@@ -406,29 +406,44 @@ fun Context.openInBrowser(
     this.openInBrowser(url.toUri(), toolbarColor, forceBrowser)
 }
 
+private fun Context.launchCustomTab(
+    uri: Uri,
+    @ColorInt toolbarColor: Int? = null,
+    forceBrowser: Boolean = false,
+    requireCustomTabsPackage: Boolean = false,
+): Boolean {
+    val intent =
+        CustomTabsIntent
+            .Builder()
+            .setDefaultColorSchemeParams(
+                CustomTabColorSchemeParams
+                    .Builder()
+                    .setToolbarColor(toolbarColor ?: getResourceColor(R.attr.colorSurfaceContainer))
+                    .build(),
+            ).build()
+    if (forceBrowser) {
+        val customTabsPackage = getCustomTabsPackages().maxByOrNull { it.preferredOrder }?.activityInfo?.packageName
+        val packageName =
+            if (requireCustomTabsPackage) {
+                customTabsPackage ?: return false
+            } else {
+                customTabsPackage ?: defaultBrowserPackageName()
+            }
+        if (packageName != null) {
+            intent.intent.`package` = packageName
+        }
+    }
+    intent.launchUrl(this, uri)
+    return true
+}
+
 fun Context.openInBrowser(
     uri: Uri,
     @ColorInt toolbarColor: Int? = null,
     forceBrowser: Boolean = false,
 ) {
     try {
-        val intent =
-            CustomTabsIntent
-                .Builder()
-                .setDefaultColorSchemeParams(
-                    CustomTabColorSchemeParams
-                        .Builder()
-                        .setToolbarColor(toolbarColor ?: getResourceColor(R.attr.colorSurfaceContainer))
-                        .build(),
-                ).build()
-        if (forceBrowser) {
-            val packages = getCustomTabsPackages().maxByOrNull { it.preferredOrder }
-            val packageName = packages?.activityInfo?.packageName ?: defaultBrowserPackageName()
-            if (packageName != null) {
-                intent.intent.`package` = packageName
-            }
-        }
-        intent.launchUrl(this, uri)
+        launchCustomTab(uri, toolbarColor = toolbarColor, forceBrowser = forceBrowser)
     } catch (e: Exception) {
         toast(e.message)
     }
@@ -450,24 +465,13 @@ fun Context.openInBrowser(
                     defaultBrowserPackageName()?.let { setPackage(it) }
                 }
             startActivity(intent)
-        } else {
-            val intent =
-                CustomTabsIntent
-                    .Builder()
-                    .setDefaultColorSchemeParams(
-                        CustomTabColorSchemeParams
-                            .Builder()
-                            .setToolbarColor(getResourceColor(R.attr.colorSurfaceContainer))
-                            .build(),
-                    ).build()
-            if (forceBrowser) {
-                val packages = getCustomTabsPackages().maxByOrNull { it.preferredOrder }
-                val packageName = packages?.activityInfo?.packageName ?: return false
-                intent.intent.`package` = packageName
-            }
-            intent.launchUrl(this, parsedUrl)
+            return true
         }
-        return true
+        return launchCustomTab(
+            parsedUrl,
+            forceBrowser = forceBrowser,
+            requireCustomTabsPackage = true,
+        )
     } catch (e: Exception) {
         toast(e.message)
         return false

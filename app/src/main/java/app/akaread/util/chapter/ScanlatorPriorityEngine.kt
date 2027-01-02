@@ -66,12 +66,7 @@ object ScanlatorPriorityEngine {
             if (config.excludeBlankScanlators) {
                 EXCLUDED_PRIORITY
             } else {
-                val p = normalizedPriorities[""]
-                when {
-                    p == null -> UNRANKED_PRIORITY
-                    p < 0 -> EXCLUDED_PRIORITY
-                    else -> p
-                }
+                resolvePriority("")
             }
 
         private val blankIncluded: Boolean =
@@ -101,27 +96,25 @@ object ScanlatorPriorityEngine {
             return computed
         }
 
+        private fun resolvePriority(normalizedScanlator: String): Int {
+            val priority = normalizedPriorities[normalizedScanlator]
+            return when {
+                priority == null -> UNRANKED_PRIORITY
+                priority < 0 -> EXCLUDED_PRIORITY
+                else -> priority
+            }
+        }
+
         private fun computePriority(chapterScanlator: String): Int {
             if (!hasScanlatorSeparator(chapterScanlator)) {
-                val p = normalizedPriorities[normalizeScanlator(chapterScanlator)]
-                return when {
-                    p == null -> UNRANKED_PRIORITY
-                    p < 0 -> EXCLUDED_PRIORITY
-                    else -> p
-                }
+                return resolvePriority(normalizeScanlator(chapterScanlator))
             }
             val scanlators = ChapterUtil.getScanlators(chapterScanlator)
             if (scanlators.isEmpty()) return blankPriority
             var best = UNRANKED_PRIORITY
             var hasNonExcluded = false
             for (i in scanlators.indices) {
-                val p = normalizedPriorities[normalizeScanlator(scanlators[i])]
-                val resolved =
-                    when {
-                        p == null -> UNRANKED_PRIORITY
-                        p < 0 -> EXCLUDED_PRIORITY
-                        else -> p
-                    }
+                val resolved = resolvePriority(normalizeScanlator(scanlators[i]))
                 if (resolved != EXCLUDED_PRIORITY) {
                     hasNonExcluded = true
                     if (resolved < best) best = resolved

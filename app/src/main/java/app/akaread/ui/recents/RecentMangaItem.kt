@@ -6,30 +6,40 @@ import app.akaread.data.database.models.MangaChapterHistory
 import app.akaread.data.download.model.Download
 import eu.kanade.tachiyomi.source.model.Page
 
-class RecentMangaItem(
-    val mch: MangaChapterHistory = MangaChapterHistory.createBlank(),
-    val chapter: Chapter = ChapterImpl(),
-    val header: Any? = null,
-) : Chapter by chapter {
+interface ChapterDownloadState {
+    val progress: Int
+    var status: Download.State
+    var download: Download?
+    val isDownloaded: Boolean
+}
+
+class ChapterDownloadStateHolder : ChapterDownloadState {
     private var _status: Download.State = Download.State.default
 
-    val progress: Int
+    override val progress: Int
         get() {
             val pages = download?.pages ?: return 0
             return pages.map(Page::progress).average().toInt()
         }
 
-    var status: Download.State
+    override var status: Download.State
         get() = download?.status ?: _status
         set(value) {
             _status = value
         }
 
-    @Transient var download: Download? = null
+    @Transient override var download: Download? = null
 
-    val isDownloaded: Boolean
+    override val isDownloaded: Boolean
         get() = status == Download.State.DOWNLOADED
+}
 
+class RecentMangaItem(
+    val mch: MangaChapterHistory = MangaChapterHistory.createBlank(),
+    val chapter: Chapter = ChapterImpl(),
+    val header: Any? = null,
+) : Chapter by chapter,
+    ChapterDownloadState by ChapterDownloadStateHolder() {
     var downloadInfo = listOf<DownloadInfo>()
 
     override fun equals(other: Any?): Boolean {
@@ -52,26 +62,7 @@ class RecentMangaItem(
             (chapter.id ?: 0L).hashCode()
         }
 
-    class DownloadInfo {
-        private var _status: Download.State = Download.State.default
-
+    class DownloadInfo : ChapterDownloadState by ChapterDownloadStateHolder() {
         var chapterId: Long? = 0L
-
-        val progress: Int
-            get() {
-                val pages = download?.pages ?: return 0
-                return pages.map(Page::progress).average().toInt()
-            }
-
-        var status: Download.State
-            get() = download?.status ?: _status
-            set(value) {
-                _status = value
-            }
-
-        @Transient var download: Download? = null
-
-        val isDownloaded: Boolean
-            get() = status == Download.State.DOWNLOADED
     }
 }

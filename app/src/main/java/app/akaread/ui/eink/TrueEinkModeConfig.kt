@@ -35,13 +35,6 @@ data class TrueEinkUiPolicy(
             } else {
                 TrueEinkUiPolicy(
                     enabled = true,
-                    blurEnabled = false,
-                    tonalElevationDp = 0f,
-                    ripplesEnabled = false,
-                    animationsEnabled = false,
-                    windowTransitionsEnabled = false,
-                    dialogDimAmount = 0f,
-                    minFontSizeSp = MIN_TYPOGRAPHY_SP,
                     boldTypography = boldTypography,
                 )
             }

@@ -747,19 +747,8 @@ class ReaderActivity :
         }
 
     fun setBottomNavButtons(pageLayout: Int) {
-        val activeViewer = viewer
-        val isDoublePage =
-            pageLayout == PageLayout.DOUBLE_PAGES.value ||
-                (pageLayout == PageLayout.AUTOMATIC.value && isDoublePageActive(activeViewer))
         binding.chaptersSheet.doublePage.icon =
-            ContextCompat.getDrawable(
-                this,
-                when {
-                    activeViewer?.supportsDoublePages == true && isDoublePage -> R.drawable.ic_book_open_variant_24dp
-                    (activeViewer as? PagerViewer)?.config?.splitPages == true -> R.drawable.ic_book_open_split_24dp
-                    else -> R.drawable.ic_single_page_24dp
-                },
-            )
+            ContextCompat.getDrawable(this, composePageLayoutIconRes(pageLayout))
     }
 
     private fun updateOrientationShortcut(preference: Int) {
@@ -929,10 +918,9 @@ class ReaderActivity :
             }
     }
 
-    private fun composePageLayoutIconRes(): Int {
+    private fun composePageLayoutIconRes(pageLayout: Int = preferences.pageLayout().get()): Int {
         val activeViewer = viewer ?: return R.drawable.ic_single_page_24dp
         if (!activeViewer.supportsDoublePages) return R.drawable.ic_single_page_24dp
-        val pageLayout = preferences.pageLayout().get()
         val pagerViewer = activeViewer as? PagerViewer
         if (pagerViewer != null) {
             val isDoublePage =
@@ -1707,29 +1695,7 @@ class ReaderActivity :
                 syncComposeSettingsState()
             },
             onSelectPageLayoutValue = { layoutValue ->
-                userOverrodePostureLayout = true
-                postureAppliedDualPage = false
-                val newLayout = PageLayout.fromPreference(layoutValue)
-                if (preferences.pageLayout().get() == PageLayout.AUTOMATIC.value) {
-                    when (val activeViewer = viewer) {
-                        is PagerViewer -> {
-                            activeViewer.config.doublePages = newLayout == PageLayout.DOUBLE_PAGES
-                            if (newLayout == PageLayout.SINGLE_PAGE) {
-                                preferences.automaticSplitsPage().set(false)
-                            } else if (newLayout == PageLayout.SPLIT_PAGES) {
-                                preferences.automaticSplitsPage().set(true)
-                            }
-                            reloadChapters(activeViewer.config.doublePages, true)
-                        }
-                        is WebGpuViewer -> {
-                            activeViewer.setDualPageOverride(newLayout == PageLayout.DOUBLE_PAGES)
-                            invalidateOptionsMenu()
-                        }
-                        else -> Unit
-                    }
-                } else {
-                    preferences.pageLayout().set(newLayout.value)
-                }
+                selectPageLayout(layoutValue)
                 syncComposeBottomButtons()
                 syncComposeSettingsState()
             },
@@ -2232,16 +2198,11 @@ class ReaderActivity :
     }
 
     private fun applyCustomBrightnessFromPrefs() {
-        val enabled = preferences.customBrightness().get()
-        val value = preferences.customBrightnessValue().get()
-        if (!enabled) {
-            window.attributes =
-                window.attributes.apply {
-                    screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-                }
-            binding.brightnessOverlay.isVisible = false
-            return
-        }
+        val value = if (preferences.customBrightness().get()) preferences.customBrightnessValue().get() else 0
+        applyCustomBrightnessValue(value)
+    }
+
+    private fun applyCustomBrightnessValue(value: Int) {
         val readerBrightness =
             when {
                 value > 0 -> value / 100f
@@ -2381,28 +2342,12 @@ class ReaderActivity :
                 pref.toggle()
             }
             ReaderBottomButtonId.PageLayout -> {
-                if (preferences.pageLayout().get() == PageLayout.AUTOMATIC.value) {
-                    userOverrodePostureLayout = true
-                    postureAppliedDualPage = false
-                    when (val activeViewer = viewer) {
-                        is PagerViewer -> {
-                            activeViewer.config.doublePages = !activeViewer.config.doublePages
-                            reloadChapters(activeViewer.config.doublePages, true)
-                        }
-                        is WebGpuViewer -> {
-                            activeViewer.setDualPageOverride(!activeViewer.isDualPageMode())
-                            invalidateOptionsMenu()
-                            syncComposeBottomButtons()
-                            syncComposeSettingsState()
-                        }
-                        else -> {
-                            syncComposeBottomButtons()
-                            composeChromeState.activeMenuButton = ReaderBottomButtonId.PageLayout
-                        }
-                    }
-                } else {
+                if (!toggleAutomaticPageLayout()) {
                     syncComposeBottomButtons()
                     composeChromeState.activeMenuButton = ReaderBottomButtonId.PageLayout
+                } else if (viewer is WebGpuViewer) {
+                    syncComposeBottomButtons()
+                    syncComposeSettingsState()
                 }
             }
             ReaderBottomButtonId.ShiftDoublePage -> {
@@ -2449,22 +2394,53 @@ class ReaderActivity :
     }
 
     private fun onPageLayoutButtonClick() {
+        if (!toggleAutomaticPageLayout()) {
+            showPageLayoutMenu()
+        }
+    }
+
+    private fun toggleAutomaticPageLayout(): Boolean {
+        if (preferences.pageLayout().get() != PageLayout.AUTOMATIC.value) return false
+        userOverrodePostureLayout = true
+        postureAppliedDualPage = false
+        return when (val activeViewer = viewer) {
+            is PagerViewer -> {
+                activeViewer.config.doublePages = !activeViewer.config.doublePages
+                reloadChapters(activeViewer.config.doublePages, true)
+                true
+            }
+            is WebGpuViewer -> {
+                activeViewer.setDualPageOverride(!activeViewer.isDualPageMode())
+                invalidateOptionsMenu()
+                true
+            }
+            else -> false
+        }
+    }
+
+    private fun selectPageLayout(layoutValue: Int) {
+        userOverrodePostureLayout = true
+        postureAppliedDualPage = false
+        val newLayout = PageLayout.fromPreference(layoutValue)
         if (preferences.pageLayout().get() == PageLayout.AUTOMATIC.value) {
-            userOverrodePostureLayout = true
-            postureAppliedDualPage = false
             when (val activeViewer = viewer) {
                 is PagerViewer -> {
-                    activeViewer.config.doublePages = !activeViewer.config.doublePages
+                    activeViewer.config.doublePages = newLayout == PageLayout.DOUBLE_PAGES
+                    if (newLayout == PageLayout.SINGLE_PAGE) {
+                        preferences.automaticSplitsPage().set(false)
+                    } else if (newLayout == PageLayout.SPLIT_PAGES) {
+                        preferences.automaticSplitsPage().set(true)
+                    }
                     reloadChapters(activeViewer.config.doublePages, true)
                 }
                 is WebGpuViewer -> {
-                    activeViewer.setDualPageOverride(!activeViewer.isDualPageMode())
+                    activeViewer.setDualPageOverride(newLayout == PageLayout.DOUBLE_PAGES)
                     invalidateOptionsMenu()
                 }
-                else -> showPageLayoutMenu()
+                else -> Unit
             }
         } else {
-            showPageLayoutMenu()
+            preferences.pageLayout().set(newLayout.value)
         }
     }
 
@@ -2635,30 +2611,7 @@ class ReaderActivity :
                     ).map { it.value to it.stringRes },
                 selectedItemId = selectedId.value,
             ) {
-                userOverrodePostureLayout = true
-                postureAppliedDualPage = false
-                val newLayout = PageLayout.fromPreference(itemId)
-
-                if (preferences.pageLayout().get() == PageLayout.AUTOMATIC.value) {
-                    when (val activeViewer = viewer) {
-                        is PagerViewer -> {
-                            activeViewer.config.doublePages = newLayout == PageLayout.DOUBLE_PAGES
-                            if (newLayout == PageLayout.SINGLE_PAGE) {
-                                preferences.automaticSplitsPage().set(false)
-                            } else if (newLayout == PageLayout.SPLIT_PAGES) {
-                                preferences.automaticSplitsPage().set(true)
-                            }
-                            reloadChapters(activeViewer.config.doublePages, true)
-                        }
-                        is WebGpuViewer -> {
-                            activeViewer.setDualPageOverride(newLayout == PageLayout.DOUBLE_PAGES)
-                            invalidateOptionsMenu()
-                        }
-                        else -> Unit
-                    }
-                } else {
-                    preferences.pageLayout().set(newLayout.value)
-                }
+                selectPageLayout(itemId)
             }
         }
     }
@@ -3550,14 +3503,14 @@ class ReaderActivity :
         val chapterPages = page.chapter.pages.orEmpty()
         dismissPageActionSheet()
         when (item) {
-            0 -> shareImage(page)
-            1 -> saveImage(page)
+            0 -> viewModel.shareImage(page)
+            1 -> viewModel.saveImage(page)
             2 -> showSetCoverPrompt(page)
-            3 -> extraPage?.let { shareImage(it) }
-            4 -> extraPage?.let { saveImage(it) }
+            3 -> extraPage?.let { viewModel.shareImage(it) }
+            4 -> extraPage?.let { viewModel.saveImage(it) }
             5 -> extraPage?.let { showSetCoverPrompt(it) }
-            8 -> copyImage(page)
-            9 -> extraPage?.let { copyImage(it) }
+            8 -> viewModel.copyImage(page)
+            9 -> extraPage?.let { viewModel.copyImage(it) }
             10 -> openMarqueeCrop(page)
             11 -> {
                 val strips = chapterPages.drop(page.index).take(PanelCropAndStitch.DEFAULT_MAX_STRIPS)
@@ -3605,18 +3558,6 @@ class ReaderActivity :
         }
     }
 
-    /**
-     * Called from the page sheet. It delegates the call to the view model to do some IO, which
-     * will call [onShareImageResult] with the path the image was saved on when it's ready.
-     */
-    private fun shareImage(page: ReaderPage) {
-        viewModel.shareImage(page)
-    }
-
-    private fun copyImage(page: ReaderPage) {
-        viewModel.copyImage(page)
-    }
-
     private fun onCopyImageResult(file: File) {
         val clipboardManager = getSystemService<ClipboardManager>() ?: return
         val uri = file.getUriCompat(this)
@@ -3630,7 +3571,7 @@ class ReaderActivity :
         materialAlertDialog()
             .setMessage(R.string.use_image_as_cover)
             .setPositiveButton(android.R.string.ok) { _, _ ->
-                setAsCover(page)
+                viewModel.setAsCover(page)
             }.setNegativeButton(android.R.string.cancel, null)
             .show()
     }
@@ -3680,14 +3621,6 @@ class ReaderActivity :
         outContent.webUri = chapterUrl.toUri()
     }
 
-    /**
-     * Called from the page sheet. It delegates saving the image of the given [page] on external
-     * storage to the viewModel.
-     */
-    private fun saveImage(page: ReaderPage) {
-        viewModel.saveImage(page)
-    }
-
     private fun onSaveImageResult(result: ReaderViewModel.SaveImageResult) {
         when (result) {
             is ReaderViewModel.SaveImageResult.Success -> {
@@ -3697,14 +3630,6 @@ class ReaderActivity :
                 Timber.e(result.error)
             }
         }
-    }
-
-    /**
-     * Called from the page sheet. It delegates setting the image of the given [page] as the
-     * cover to the viewModel.
-     */
-    private fun setAsCover(page: ReaderPage) {
-        viewModel.setAsCover(page)
     }
 
     private fun onSetAsCoverResult(result: ReaderViewModel.SetAsCoverResult) {
@@ -4121,11 +4046,11 @@ class ReaderActivity :
                         .customBrightnessValue()
                         .asFlow()
                         .sample(100.milliseconds)
-                        .onEach { setCustomBrightnessValue(it) }
+                        .onEach { applyCustomBrightnessValue(it) }
                         .launchIn(scope)
             } else {
                 brightnessJob = null
-                setCustomBrightnessValue(0)
+                applyCustomBrightnessValue(0)
             }
         }
 
@@ -4191,29 +4116,6 @@ class ReaderActivity :
             } else {
                 colorFilterJob = null
                 binding.colorOverlay.isVisible = false
-            }
-        }
-
-        private fun setCustomBrightnessValue(value: Int) {
-            val readerBrightness =
-                when {
-                    value > 0 -> {
-                        value / 100f
-                    }
-                    value < 0 -> {
-                        0.01f
-                    }
-                    else -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-                }
-
-            window.attributes = window.attributes.apply { screenBrightness = readerBrightness }
-
-            if (value < 0) {
-                binding.brightnessOverlay.isVisible = true
-                val alpha = (abs(value) * 2.56).toInt()
-                binding.brightnessOverlay.setBackgroundColor(Color.argb(alpha, 0, 0, 0))
-            } else {
-                binding.brightnessOverlay.isVisible = false
             }
         }
 
