@@ -95,6 +95,7 @@ class RecentsPresenter(
         if (lastRecents != null) {
             if (recentItems.isEmpty() && lastRecentsType == viewType) {
                 recentItems = lastRecents ?: emptyList()
+                pageOffset = lastPageOffset
             }
             lastRecents = null
             lastRecentsType = null
@@ -595,6 +596,7 @@ class RecentsPresenter(
         super.onDestroy()
         downloadManager.removeListener(this)
         lastRecents = recentItems
+        lastPageOffset = if (query.isEmpty()) pageOffset else 0
         lastRecentsType = viewType
     }
 
@@ -951,6 +953,7 @@ class RecentsPresenter(
     companion object {
         private var lastRecents: List<RecentMangaItem>? = null
         private var lastRecentsType: RecentsViewType? = null
+        private var lastPageOffset = 0
 
         fun onLowMemory() {
             lastRecents = null

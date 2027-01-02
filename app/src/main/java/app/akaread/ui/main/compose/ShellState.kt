@@ -12,6 +12,8 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import kotlin.math.roundToInt
 
@@ -117,10 +119,45 @@ class MainShellState {
     var statusBarHeightPx by mutableIntStateOf(0)
     var actualAppBarHeightPx by mutableIntStateOf(0)
     var measuredTopBarHeightPx by mutableIntStateOf(0)
-    var restingAppBarHeightPx by mutableIntStateOf(0)
+    var density by mutableFloatStateOf(0f)
+    var libraryCategoryTabsHeightPx by mutableIntStateOf(0)
     var bottomBarHeightPx by mutableIntStateOf(0)
     var navBarHeightPx by mutableIntStateOf(0)
     var filterButtonAnchorBottomPx by mutableIntStateOf(0)
+
+    val appBarMode: AppBarMode
+        get() =
+            when {
+                actionModeActive -> AppBarMode.COMPACT
+                searchActive && !(useLargeToolbar && !smallToolbar) -> AppBarMode.SEARCH_ONLY
+                floatingSearch && smallToolbar -> AppBarMode.SEARCH_ONLY
+                floatingSearch && !useLargeToolbar -> AppBarMode.SEARCH_ONLY
+                !useLargeToolbar || smallToolbar -> AppBarMode.COMPACT
+                else -> AppBarMode.EXPANDED
+            }
+
+    private val tabsHeight: Dp
+        get() =
+            when {
+                !showTabs || tabs.isEmpty() -> 0.dp
+                tabs.size <= 4 -> 56.dp
+                else -> 48.dp
+            }
+
+    val restingAppBarHeight: Dp
+        get() =
+            when {
+                actionModeActive -> 64.dp
+                !appBarVisible -> 0.dp
+                searchActive -> 68.dp
+                appBarMode != AppBarMode.EXPANDED -> EXPANDED_TOP_ROW_DP + tabsHeight
+                else ->
+                    EXPANDED_TOP_ROW_DP + EXPANDED_BIG_TITLE_DP +
+                        (if (floatingSearch) EXPANDED_SEARCH_ROW_DP else 0.dp) + tabsHeight
+            }
+
+    val restingAppBarHeightPx: Int
+        get() = (restingAppBarHeight.value * density).roundToInt()
 
     val visibleTopBarBottomPx: Int
         get() {

@@ -132,15 +132,7 @@ fun MainShellHost(
         state.clearSheetBackdrop()
     }
 
-    val effectiveMode =
-        when {
-            state.actionModeActive -> AppBarMode.COMPACT
-            state.searchActive && !(state.useLargeToolbar && !state.smallToolbar) -> AppBarMode.SEARCH_ONLY
-            state.floatingSearch && state.smallToolbar -> AppBarMode.SEARCH_ONLY
-            state.floatingSearch && !state.useLargeToolbar -> AppBarMode.SEARCH_ONLY
-            !state.useLargeToolbar || state.smallToolbar -> AppBarMode.COMPACT
-            else -> AppBarMode.EXPANDED
-        }
+    val effectiveMode = state.appBarMode
 
     val onRoot = state.stackSize <= 1 && !state.isSearchActivity
     val navClick: (() -> Unit)? =
@@ -172,24 +164,6 @@ fun MainShellHost(
     val statusTopDp = with(density) { statusBarTopPx.toDp() }
     val showSearchBar = state.floatingSearch
 
-    val topRowDp = EXPANDED_TOP_ROW_DP
-    val bigTitleDp = EXPANDED_BIG_TITLE_DP
-    val searchRowDp = EXPANDED_SEARCH_ROW_DP
-    val tabsDp =
-        if (state.showTabs && state.tabs.isNotEmpty()) {
-            if (state.tabs.size <= 4) 56.dp else 48.dp
-        } else {
-            0.dp
-        }
-    val restingBarDp =
-        when {
-            state.actionModeActive -> 64.dp
-            !state.appBarVisible -> 0.dp
-            state.searchActive -> 68.dp
-            effectiveMode == AppBarMode.SEARCH_ONLY -> topRowDp + tabsDp
-            effectiveMode == AppBarMode.COMPACT -> topRowDp + tabsDp
-            else -> topRowDp + bigTitleDp + (if (showSearchBar) searchRowDp else 0.dp) + tabsDp
-        }
     val isImmersiveBar = state.appBarContainerColor != null
     val canCollapseAppBar = !isImmersiveBar && !state.searchActive
     val hasMorphingHeader = effectiveMode == AppBarMode.EXPANDED && canCollapseAppBar
@@ -197,14 +171,13 @@ fun MainShellHost(
         when {
             hasMorphingHeader && showSearchBar -> 220.dp
             hasMorphingHeader -> 160.dp
-            else -> restingBarDp
+            else -> state.restingAppBarHeight
         }
-    val restingBarPx = with(density) { restingBarDp.roundToPx() }
     val collapseScrollRangePx = with(density) { collapseScrollRangeDp.roundToPx() }
     SideEffect {
         if (state.statusBarHeightPx != statusBarTopPx) state.statusBarHeightPx = statusBarTopPx
         if (state.navBarHeightPx != navBarBottomPx) state.navBarHeightPx = navBarBottomPx
-        if (state.restingAppBarHeightPx != restingBarPx) state.restingAppBarHeightPx = restingBarPx
+        if (state.density != density.density) state.density = density.density
         if (state.actualAppBarHeightPx != collapseScrollRangePx) state.actualAppBarHeightPx = collapseScrollRangePx
         if (state.hasMorphingHeader != hasMorphingHeader) state.hasMorphingHeader = hasMorphingHeader
     }

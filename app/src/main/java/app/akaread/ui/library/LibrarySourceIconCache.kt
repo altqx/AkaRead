@@ -18,8 +18,8 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Finding an extension's icon means scanning every installed extension for the source (and
  * loading it from the package manager the first time). Doing that synchronously while binding
  * library items stalls scrolling — a screenful of items from different sources would each pay
- * an APK/package load on the main thread. So [get] only ever reads the cache (returning null,
- * i.e. no badge yet, while an icon is still loading); the load itself happens on IO, after
+ * an APK/package load on the main thread. So [get] only ever reads the cache (returning the last
+ * known icon, if any, while an icon is still loading); the load itself happens on IO, after
  * which [onIconsLoaded] is invoked on the main thread so the visible badges can be rebound.
  *
  * Each holder gets its own [Drawable] made from the cached constant state, since one
@@ -35,7 +35,7 @@ class LibrarySourceIconCache(
     private val pending = ConcurrentHashMap.newKeySet<Long>()
     private val notifyScheduled = AtomicBoolean(false)
 
-    /** Returns a new drawable of [sourceId]'s icon, or null if it has none or has not loaded yet. */
+    /** Returns a new drawable of [sourceId]'s icon, or null if it has none or has never loaded. */
     fun get(
         context: Context,
         sourceId: Long,
@@ -50,7 +50,7 @@ class LibrarySourceIconCache(
             }
         if (state != null || isLoaded(sourceId)) return state?.newDrawable(context.resources)
         loadAsync(context.applicationContext, sourceId)
-        return null
+        return lastKnownIcons[sourceId]?.newDrawable(context.resources)
     }
 
     /** Whether [sourceId]'s icon lookup has finished (with or without finding an icon). */
@@ -73,7 +73,9 @@ class LibrarySourceIconCache(
                     } catch (e: Exception) {
                         null
                     }
-                synchronized(states) { states[sourceId] = icon?.constantState }
+                val loaded = icon?.constantState
+                synchronized(states) { states[sourceId] = loaded }
+                if (loaded == null) lastKnownIcons.remove(sourceId) else lastKnownIcons[sourceId] = loaded
             } finally {
                 pending.remove(sourceId)
             }
@@ -88,5 +90,9 @@ class LibrarySourceIconCache(
             notifyScheduled.set(false)
             onIconsLoaded()
         }
+    }
+
+    private companion object {
+        val lastKnownIcons = ConcurrentHashMap<Long, Drawable.ConstantState>()
     }
 }

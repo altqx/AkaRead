@@ -97,7 +97,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -151,6 +150,7 @@ import app.akaread.ui.base.BulkDownloadOption
 import app.akaread.ui.library.LibraryGridColumns
 import app.akaread.ui.main.compose.LocalBlurBarsEnabled
 import app.akaread.ui.main.compose.MainShellState
+import app.akaread.ui.main.compose.ScrollToTopEffect
 import app.akaread.ui.main.compose.blurBarBackground
 import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.view.numberOfRowsForValue
@@ -196,6 +196,8 @@ fun LibraryScreen(
     state: LibraryUiState,
     modifier: Modifier = Modifier,
     scrollPositions: LibraryScrollPositions = remember { LibraryScrollPositions() },
+    initialAppBarProgress: Float = 0f,
+    initialBottomBarProgress: Float = 0f,
     groupType: Int = 0,
     mainShellState: MainShellState? = null,
     hopperVisible: Boolean = state.hopperVisible,
@@ -267,8 +269,8 @@ fun LibraryScreen(
     val coroutineScope = rememberCoroutineScope()
     val defaultAppBarScrollDistancePx = with(density) { 220.dp.toPx() }
     val bottomBarScrollDistancePx = with(density) { 80.dp.toPx() }
-    var appBarScrollProgress by remember { mutableFloatStateOf(0f) }
-    var bottomBarScrollOffsetPx by remember { mutableFloatStateOf(0f) }
+    var appBarScrollProgress by remember { mutableFloatStateOf(initialAppBarProgress) }
+    var bottomBarScrollOffsetPx by remember { mutableFloatStateOf(initialBottomBarProgress * bottomBarScrollDistancePx) }
 
     val resolveAppBarRangePx = {
         val measured = currentAppBarRangeProvider?.invoke() ?: 0f
@@ -437,18 +439,27 @@ fun LibraryScreen(
             }
         }
 
-    LaunchedEffect(
-        groupType,
-        state.useCategoryTabs,
-        state.displayMode,
-        state.useStaggeredGrid,
-        categories.size,
-        state.isLoading,
-    ) {
-        barScrollAnimator.cancel()
-        appBarScrollProgress = 0f
-        bottomBarScrollOffsetPx = 0f
-        currentOnScrollProgressChanged(0f, 0f)
+    val barLayoutKey =
+        listOf(
+            groupType,
+            state.useCategoryTabs,
+            state.displayMode,
+            state.useStaggeredGrid,
+            categories.size,
+            state.isLoading,
+        )
+    var appliedBarLayoutKey by remember { mutableStateOf(barLayoutKey) }
+    LaunchedEffect(barLayoutKey) {
+        if (appliedBarLayoutKey != barLayoutKey) {
+            appliedBarLayoutKey = barLayoutKey
+            barScrollAnimator.cancel()
+            appBarScrollProgress = 0f
+            bottomBarScrollOffsetPx = 0f
+        }
+        currentOnScrollProgressChanged(
+            appBarScrollProgress,
+            (bottomBarScrollOffsetPx / bottomBarScrollDistancePx).coerceIn(0f, 1f),
+        )
         mainShellState?.requestBlurRefresh()
         withFrameNanos { }
         mainShellState?.requestBlurRefresh()
@@ -505,7 +516,7 @@ fun LibraryScreen(
     val startPadding = contentPadding.calculateStartPadding(layoutDirection)
     val endPadding = contentPadding.calculateEndPadding(layoutDirection)
     val showTabs = state.useCategoryTabs && categories.size > 1
-    var tabRowHeightPx by remember { mutableIntStateOf(0) }
+    var tabRowHeightPx by remember { mutableIntStateOf(mainShellState?.libraryCategoryTabsHeightPx ?: 0) }
     val tabRowHeight =
         if (!showTabs) {
             0.dp
@@ -782,7 +793,10 @@ fun LibraryScreen(
                                         strokeWidth = strokePx,
                                     )
                                 }
-                            }.onSizeChanged { tabRowHeightPx = it.height },
+                            }.onSizeChanged {
+                                tabRowHeightPx = it.height
+                                mainShellState?.libraryCategoryTabsHeightPx = it.height
+                            },
                 ) {
                     ExpressivePillTabRow(
                         tabs = tabItems,
@@ -1588,19 +1602,6 @@ private fun RememberScrollPosition(
             positions[currentKey] =
                 LibraryScrollPosition(adapter.firstVisibleItemIndex(), adapter.firstVisibleItemScrollOffset())
         }
-    }
-}
-
-@Composable
-private fun ScrollToTopEffect(
-    token: Int,
-    scrollToTop: suspend () -> Unit,
-) {
-    var handledToken by rememberSaveable { mutableIntStateOf(token) }
-    LaunchedEffect(token) {
-        if (token == handledToken) return@LaunchedEffect
-        handledToken = token
-        if (token > 0) scrollToTop()
     }
 }
 

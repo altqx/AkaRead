@@ -93,6 +93,7 @@ import app.akaread.presentation.recents.RecentsSectionUiState
 import app.akaread.presentation.recents.RecentsUiState
 import app.akaread.presentation.recents.RecentsViewTab
 import app.akaread.ui.main.compose.MainShellState
+import app.akaread.ui.main.compose.ScrollToTopEffect
 import app.akaread.ui.main.compose.blurBarBackground
 import app.akaread.ui.main.compose.slideBlurBarVertically
 import app.akaread.ui.recents.UpNextEntry
@@ -195,8 +196,8 @@ fun RecentsComposeHost(
         }
     }
 
-    LaunchedEffect(scrollToTopToken) {
-        if (scrollToTopToken > 0 && listState.layoutInfo.totalItemsCount > 0) {
+    ScrollToTopEffect(scrollToTopToken) {
+        if (listState.layoutInfo.totalItemsCount > 0) {
             listState.animateScrollToItem(0)
         }
     }

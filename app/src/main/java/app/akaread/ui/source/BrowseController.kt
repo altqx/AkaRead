@@ -13,7 +13,6 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.activity.BackEventCompat
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarResult
@@ -57,10 +56,14 @@ import app.akaread.ui.main.BottomSheetController
 import app.akaread.ui.main.FloatingSearchInterface
 import app.akaread.ui.main.MainActivity
 import app.akaread.ui.main.RootSearchInterface
+import app.akaread.ui.main.compose.HeaderProgress
+import app.akaread.ui.main.compose.ListPosition
+import app.akaread.ui.main.compose.RetainsHeaderProgress
 import app.akaread.ui.main.compose.mainShellState
 import app.akaread.ui.main.compose.recordAppBarScrollProgress
 import app.akaread.ui.main.compose.recordBottomBarHiddenProgress
 import app.akaread.ui.main.compose.rememberShellContentPadding
+import app.akaread.ui.main.compose.toListPosition
 import app.akaread.ui.reader.chapter.resetPredictiveBackSheetScale
 import app.akaread.ui.reader.chapter.updatePredictiveBackSheetScale
 import app.akaread.ui.source.browse.compose.ComposeViewBinding
@@ -112,13 +115,16 @@ class BrowseController :
     BaseController<ComposeViewBinding>(),
     RootSearchInterface,
     FloatingSearchInterface,
-    BottomSheetController {
+    BottomSheetController,
+    RetainsHeaderProgress {
     private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper
     private val extensionManager: ExtensionManager by fromAppGraph { it.extensionManager }
 
     val presenter = SourcePresenter(this)
 
     private var sourceListState by mutableStateOf(cachedUiState ?: SourceListState(isLoading = true))
+    private val listState = lastListPosition.toListState()
+    override var retainedHeaderProgress = HeaderProgress()
     private var cachedSources: List<SourceItem> = emptyList()
     private var cachedLastUsed: SourceItem? = null
     private var sourcesLoaded = false
@@ -216,7 +222,6 @@ class BrowseController :
                         shellState = shellState,
                         extraBottom = peekExtraBottom,
                     )
-                val listState = rememberLazyListState()
                 val scrollConnection = rememberControllerShellScrollConnection(shellState, listState)
                 val sheet = extSheet
                 Surface(
@@ -603,6 +608,7 @@ class BrowseController :
     }
 
     override fun onDestroyView(view: View) {
+        lastListPosition = listState.toListPosition()
         detachExtensionsSheetOverlay()
         lastHistoryTopPadding = -1
         lastHistoryBottomPadding = -1
@@ -928,6 +934,8 @@ class BrowseController :
 
         @Volatile
         private var cachedUiState: SourceListState? = null
+
+        private var lastListPosition = ListPosition()
 
         fun clearCachedUiState() {
             cachedUiState = null

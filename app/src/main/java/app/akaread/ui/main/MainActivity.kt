@@ -134,7 +134,9 @@ import app.akaread.ui.library.LibraryController
 import app.akaread.ui.main.compose.MainRecentsItem
 import app.akaread.ui.main.compose.MainShellHost
 import app.akaread.ui.webview.compose.CloudflareChallengeDialog
+import app.akaread.ui.main.compose.HeaderProgress
 import app.akaread.ui.main.compose.MainShellState
+import app.akaread.ui.main.compose.RetainsHeaderProgress
 import app.akaread.ui.main.compose.MainTab
 import app.akaread.ui.main.compose.ShellMenuItem
 import app.akaread.ui.main.compose.resolveRecentsBadge
@@ -2421,8 +2423,15 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             shellState.toolbarTitleAlpha = null
             shellState.statusBarTransparent = false
             shellState.clearSheetBackdrop()
-            shellState.appBarScrollProgress = 0f
-            shellState.bottomBarHiddenProgress = 0f
+            if (isPush && from is RetainsHeaderProgress) {
+                from.retainedHeaderProgress =
+                    HeaderProgress(shellState.appBarScrollProgress, shellState.bottomBarHiddenProgress)
+            }
+            val headerProgress =
+                (to as? RetainsHeaderProgress)?.retainedHeaderProgress?.takeIf { isControllerSwitch && !isPush }
+                    ?: HeaderProgress()
+            shellState.appBarScrollProgress = headerProgress.appBar
+            shellState.bottomBarHiddenProgress = headerProgress.bottomBar
             refreshMenuSnapshot()
         }
         reEnableBackPressedCallBack()

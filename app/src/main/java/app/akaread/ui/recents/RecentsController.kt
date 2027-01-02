@@ -17,7 +17,6 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.view.ActionMode
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.Surface
@@ -69,10 +68,14 @@ import app.akaread.ui.main.FloatingSearchInterface
 import app.akaread.ui.main.MainActivity
 import app.akaread.ui.main.RootSearchInterface
 import app.akaread.ui.main.TabbedInterface
+import app.akaread.ui.main.compose.HeaderProgress
+import app.akaread.ui.main.compose.ListPosition
+import app.akaread.ui.main.compose.RetainsHeaderProgress
 import app.akaread.ui.main.compose.mainShellState
 import app.akaread.ui.main.compose.recordAppBarScrollProgress
 import app.akaread.ui.main.compose.recordBottomBarHiddenProgress
 import app.akaread.ui.main.compose.rememberShellContentPadding
+import app.akaread.ui.main.compose.toListPosition
 import app.akaread.ui.manga.MangaDetailsController
 import app.akaread.ui.base.controller.compose.ComposeViewBinding
 import app.akaread.ui.base.controller.compose.createComposeViewBinding
@@ -136,6 +139,7 @@ class RecentsController(
     RootSearchInterface,
     FloatingSearchInterface,
     BottomSheetController,
+    RetainsHeaderProgress,
     ActionMode.Callback {
     init {
         setHasOptionsMenu(true)
@@ -164,6 +168,8 @@ class RecentsController(
     )
     private var activeDownloadMenuKey by mutableStateOf<String?>(null)
     private var scrollToTopToken by mutableIntStateOf(0)
+    private val listState = (lastListPositions[uiState.viewType] ?: ListPosition()).toListState()
+    override var retainedHeaderProgress = HeaderProgress()
     private var hasLoadedOnce = false
     private var isRefreshingFromLibrary = false
     private var actionMode: ActionMode? = null
@@ -262,7 +268,6 @@ class RecentsController(
             AppComposeTheme {
                 val shellState = mainShellState
                 val contentPadding = rememberShellContentPadding(shellState)
-                val listState = rememberLazyListState()
                 val scrollConnection = rememberControllerShellScrollConnection(shellState, listState)
                 Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -479,7 +484,7 @@ class RecentsController(
                 uiState = applySelectionToState(mapped)
                 if (hasLoadedOnce && !searchingSnapshot) {
                     updateCachedUiState(
-                        state = mappedBase,
+                        state = mappedBase.copy(upNextEntries = upNextEntries),
                         hasActiveFilter = viewTypeSnapshot.isUpdates && updatesFilterSnapshot.isActive,
                     )
                 }
@@ -580,6 +585,7 @@ class RecentsController(
     }
 
     override fun onDestroyView(view: View) {
+        if (!isSearching()) lastListPositions[uiState.viewType] = listState.toListPosition()
         upNextCache.invalidate()
         detachDownloadsSheetOverlay()
         destroyActionModeIfNeeded()
@@ -1837,6 +1843,7 @@ class RecentsController(
         private const val ACTION_DELETE = "delete"
 
         private val cachedUiStates = mutableMapOf<RecentsViewTab, RecentsUiState>()
+        private val lastListPositions = mutableMapOf<RecentsViewTab, ListPosition>()
 
         fun cachedUiStateFor(tab: RecentsViewTab): RecentsUiState? = cachedUiStates[tab]
 

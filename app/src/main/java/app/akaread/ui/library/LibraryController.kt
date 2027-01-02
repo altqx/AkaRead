@@ -233,6 +233,8 @@ open class LibraryController(
     private var isRefreshingCompose = false
     private val scrollPositions =
         if (this is FilteredLibraryController) LibraryScrollPositions() else mainLibraryScrollPositions
+    private var retainedAppBarProgress = 0f
+    private var retainedBottomBarProgress = 0f
     private var scrollToTopToken = 0
     private var currentPageAtTop = true
     private var currentPageScrolling = false
@@ -740,6 +742,8 @@ open class LibraryController(
                 LibraryScreen(
                     state = state,
                     scrollPositions = scrollPositions,
+                    initialAppBarProgress = retainedAppBarProgress,
+                    initialBottomBarProgress = retainedBottomBarProgress,
                     groupType = groupTypeState,
                     mainShellState = shellState,
                     hopperVisible = hopperVisibleState,
@@ -766,8 +770,7 @@ open class LibraryController(
                     onPageScrollStateChanged = ::onComposePageScrollStateChanged,
                     onScrollProgressChanged = { appBarProgress, bottomBarProgress ->
                         if (isControllerVisible && actionMode == null) {
-                            recordAppBarScrollProgress(appBarProgress)
-                            recordBottomBarHiddenProgress(bottomBarProgress)
+                            recordRetainedBarProgress(appBarProgress, bottomBarProgress)
                         }
                     },
                     appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
@@ -864,6 +867,16 @@ open class LibraryController(
         }
     }
 
+    private fun recordRetainedBarProgress(
+        appBarProgress: Float,
+        bottomBarProgress: Float,
+    ) {
+        retainedAppBarProgress = appBarProgress
+        retainedBottomBarProgress = bottomBarProgress
+        recordAppBarScrollProgress(appBarProgress)
+        recordBottomBarHiddenProgress(bottomBarProgress)
+    }
+
     private fun setPreferenceFlows() {
         LibraryItem.updateDisplayPrefs()
         libraryLayout = preferences.libraryLayout().get()
@@ -909,6 +922,7 @@ open class LibraryController(
                 binding.filterBottomSheet.filterBottomSheet.isVisible = true
             }
             if (type == ControllerChangeType.POP_ENTER) {
+                recordRetainedBarProgress(retainedAppBarProgress, retainedBottomBarProgress)
                 presenter.getLibrary()
                 isPoppingIn = true
             }
@@ -1164,8 +1178,7 @@ open class LibraryController(
         if (composeHolder.uiState.useCategoryTabs || index == 0) {
             activityBinding?.appBar?.y = 0f
             activityBinding?.appBar?.updateAppBarAfterY(null)
-            recordAppBarScrollProgress(0f)
-            recordBottomBarHiddenProgress(0f)
+            recordRetainedBarProgress(0f, 0f)
         }
         setSubtitle()
     }
