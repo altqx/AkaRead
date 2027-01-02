@@ -10,9 +10,12 @@ import app.akaread.util.system.withUIContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.TreeMap
 
@@ -29,15 +32,19 @@ class SourcePresenter(
     val extensionManager: ExtensionManager = AppGraph.get().extensionManager,
     private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
 ) {
-    private var scope = CoroutineScope(Job() + Dispatchers.Default)
+    private var scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     var sources = getEnabledSources()
 
     var sourceItems = emptyList<SourceItem>()
     var lastUsedItem: SourceItem? = null
 
     var lastUsedJob: Job? = null
+    private var loadSourcesJob: Job? = null
 
     fun onCreate() {
+        if (!scope.isActive) {
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        }
         if (lastSources != null) {
             if (sourceItems.isEmpty()) {
                 sourceItems = lastSources ?: emptyList()
@@ -47,7 +54,6 @@ class SourcePresenter(
             lastUsedItemRem = null
         }
 
-        // Load enabled and last used sources
         loadSources()
     }
 
@@ -55,43 +61,50 @@ class SourcePresenter(
      * Unsubscribe and create a new subscription to fetch enabled sources.
      */
     private fun loadSources() {
-        scope.launch {
-            val pinnedSources = mutableListOf<SourceItem>()
-            val pinnedCatalogues = preferences.pinnedCatalogues().get()
+        val currentSources = sources
+        loadSourcesJob?.cancel()
+        loadSourcesJob =
+            scope.launch {
+                val pinnedSources = mutableListOf<SourceItem>()
+                val pinnedCatalogues = preferences.pinnedCatalogues().get()
 
-            val map =
-                TreeMap<String, MutableList<CatalogueSource>> { d1, d2 ->
-                    // Catalogues without a lang defined will be placed at the end
-                    when {
-                        d1 == "" && d2 != "" -> 1
-                        d2 == "" && d1 != "" -> -1
-                        else -> d1.compareTo(d2)
-                    }
-                }
-            val byLang = sources.groupByTo(map) { it.lang }
-            sourceItems =
-                byLang.flatMap {
-                    val langItem = LangItem(it.key)
-                    it.value.map { source ->
-                        val isPinned = source.id.toString() in pinnedCatalogues
-                        if (source.id.toString() in pinnedCatalogues) {
-                            pinnedSources.add(SourceItem(source, LangItem(PINNED_KEY)))
+                val map =
+                    TreeMap<String, MutableList<CatalogueSource>> { d1, d2 ->
+                        when {
+                            d1 == "" && d2 != "" -> 1
+                            d2 == "" && d1 != "" -> -1
+                            else -> d1.compareTo(d2)
                         }
-
-                        SourceItem(source, langItem, isPinned)
                     }
+                val byLang = currentSources.groupByTo(map) { it.lang }
+                val newSourceItems =
+                    byLang.flatMap {
+                        val langItem = LangItem(it.key)
+                        it.value.map { source ->
+                            val isPinned = source.id.toString() in pinnedCatalogues
+                            if (isPinned) {
+                                pinnedSources.add(SourceItem(source, LangItem(PINNED_KEY)))
+                            }
+
+                            SourceItem(source, langItem, isPinned)
+                        }
+                    }
+
+                val finalSourceItems =
+                    if (pinnedSources.isNotEmpty()) {
+                        pinnedSources + newSourceItems
+                    } else {
+                        newSourceItems
+                    }
+
+                val newLastUsedItem = getLastUsedSource(preferences.lastUsedCatalogueSource().get())
+                withUIContext {
+                    sourceItems = finalSourceItems
+                    lastUsedItem = newLastUsedItem
+                    controller.setSources(sourceItems, lastUsedItem)
+                    loadLastUsedSource()
                 }
-
-            if (pinnedSources.isNotEmpty()) {
-                sourceItems = pinnedSources + sourceItems
             }
-
-            lastUsedItem = getLastUsedSource(preferences.lastUsedCatalogueSource().get())
-            withUIContext {
-                controller.setSources(sourceItems, lastUsedItem)
-                loadLastUsedSource()
-            }
-        }
     }
 
     private fun loadLastUsedSource() {
@@ -102,8 +115,9 @@ class SourcePresenter(
                 .asFlow()
                 .drop(1)
                 .onEach {
-                    lastUsedItem = getLastUsedSource(it)
+                    val updatedLastUsed = getLastUsedSource(it)
                     withUIContext {
+                        lastUsedItem = updatedLastUsed
                         controller.setLastUsedSource(lastUsedItem)
                     }
                 }.launchIn(scope)
@@ -128,6 +142,11 @@ class SourcePresenter(
     fun onDestroy() {
         lastSources = sourceItems
         lastUsedItemRem = lastUsedItem
+        loadSourcesJob?.cancel()
+        loadSourcesJob = null
+        lastUsedJob?.cancel()
+        lastUsedJob = null
+        scope.cancel()
     }
 
     /**

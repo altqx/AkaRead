@@ -12,6 +12,7 @@ import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.material3.adaptive.collectFoldingFeaturesAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -141,6 +142,7 @@ class SettingsMainController :
 
     private var selectedCategoryTitleRes by mutableIntStateOf(categories.first().titleRes)
     private var pendingPreferenceKey by mutableStateOf<String?>(null)
+    private var hasVerticalHinge = false
 
     init {
         setHasOptionsMenu(true)
@@ -155,6 +157,9 @@ class SettingsMainController :
                 it.orientation == FoldingFeature.Orientation.VERTICAL &&
                     (it.isSeparating || it.state == FoldingFeature.State.HALF_OPENED)
             }
+        SideEffect {
+            this.hasVerticalHinge = hasVerticalHinge
+        }
         val useTwoPane = AdaptivePanePolicy.shouldUseSettingsTwoPane(screenWidthDp, hasVerticalHinge)
         val selectedCategory =
             categories.firstOrNull { it.titleRes == selectedCategoryTitleRes } ?: categories.first()
@@ -318,7 +323,7 @@ class SettingsMainController :
 
     fun openFromSearch(controller: SettingsController): Boolean {
         val screenWidthDp = resources?.configuration?.screenWidthDp ?: return false
-        if (!SettingsLayoutPolicy.useTwoPane(screenWidthDp)) return false
+        if (!AdaptivePanePolicy.shouldUseSettingsTwoPane(screenWidthDp, hasVerticalHinge)) return false
         val category = categories.firstOrNull { it.controllerClass == controller::class } ?: return false
         pendingPreferenceKey = controller.preferenceKey
         selectedCategoryTitleRes = category.titleRes

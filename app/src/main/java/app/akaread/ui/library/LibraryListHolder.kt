@@ -30,7 +30,23 @@ class LibraryListHolder(
 ) : LibraryHolder(view, adapter) {
     private val binding = MangaListItemBinding.bind(view)
 
+    private var authorArtist = ""
+    private var filter = ""
     private var transitionMangaId: Long? = null
+
+    private val updateSubtitle =
+        Runnable {
+            val hasAuthorInFilter = filter.isNotBlank() && authorArtist.contains(filter, true)
+            val showSubtitle =
+                (binding.title.lineCount <= 1 || hasAuthorInFilter) && authorArtist.isNotBlank()
+            if (binding.subtitle.isVisible != showSubtitle) {
+                binding.subtitle.isVisible = showSubtitle
+            }
+            val maxLines = if (hasAuthorInFilter) 1 else 2
+            if (binding.title.maxLines != maxLines) {
+                binding.title.maxLines = maxLines
+            }
+        }
 
     init {
         binding.unreadDownloadBadge.badgeView.libraryColors = adapter.colors
@@ -45,6 +61,7 @@ class LibraryListHolder(
      * @param item the manga item to bind.
      */
     override fun onSetValues(item: LibraryItem) {
+        binding.title.removeCallbacks(updateSubtitle)
         setCards(adapter.showOutline, binding.card, binding.unreadDownloadBadge.root)
         applyListCardStyle(LibraryItem.libraryLayout == LibraryItem.LAYOUT_LIST)
         binding.title.isVisible = true
@@ -94,7 +111,8 @@ class LibraryListHolder(
         setSourceBadge(binding.sourceBadge, item)
         binding.playLayout.isVisible = item.manga.unread > 0 && !LibraryItem.hideReadingButton
 
-        val authorArtist =
+        filter = item.filter
+        authorArtist =
             if (item.manga.author == item.manga.artist || item.manga.artist.isNullOrBlank()) {
                 item.manga.author?.trim() ?: ""
             } else {
@@ -108,13 +126,12 @@ class LibraryListHolder(
                 ).joinToString(", ")
             }
 
-        binding.subtitle.text = authorArtist.highlightText(item.filter, color)
+        binding.subtitle.text = authorArtist.highlightText(filter, color)
         binding.title.maxLines = 2
-        binding.title.post {
-            val hasAuthorInFilter =
-                item.filter.isNotBlank() && authorArtist.contains(item.filter, true)
-            binding.subtitle.isVisible = binding.title.lineCount <= 1 || hasAuthorInFilter
-            binding.title.maxLines = if (hasAuthorInFilter) 1 else 2
+        if (authorArtist.isBlank()) {
+            binding.subtitle.isVisible = false
+        } else {
+            binding.title.post(updateSubtitle)
         }
 
         // Update the cover.

@@ -77,7 +77,7 @@ FilterTagGroup@JvmOverloads
             (layoutParams as? MarginLayoutParams)?.rightMargin = 5.dpToPx
             (layoutParams as? MarginLayoutParams)?.leftMargin = 5.dpToPx
             binding.firstButton.text = firstText
-            val extras = (extra.toList() + listOf<String?>(null, null, null)).take(separators.size)
+            val extras = List(separators.size) { index -> extra.getOrNull(index) }
             extras.forEachIndexed { index, text ->
                 buttons[index + 1].text = text
                 separators[index].isVisible = text != null

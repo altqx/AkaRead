@@ -14,15 +14,17 @@ fun Track.toApiStatus() =
         else -> throw NotImplementedError("Hikka: Unknown status: $status")
     }
 
-fun toTrackStatus(status: String) =
-    when (status) {
-        "reading" -> Hikka.READING
-        "completed" -> Hikka.COMPLETED
-        "on_hold" -> Hikka.ON_HOLD
-        "dropped" -> Hikka.DROPPED
-        "planned" -> Hikka.PLAN_TO_READ
-        else -> throw NotImplementedError("Hikka: Unknown status: $status")
-    }
+fun toTrackStatus(
+    status: String,
+    rereads: Int = 0,
+) = when (status) {
+    "reading" -> if (rereads > 0) Hikka.REREADING else Hikka.READING
+    "completed" -> Hikka.COMPLETED
+    "on_hold" -> Hikka.ON_HOLD
+    "dropped" -> Hikka.DROPPED
+    "planned" -> Hikka.PLAN_TO_READ
+    else -> throw NotImplementedError("Hikka: Unknown status: $status")
+}
 
 fun stringToNumber(input: String): Long {
     val uuid = UUID.nameUUIDFromBytes(input.toByteArray())

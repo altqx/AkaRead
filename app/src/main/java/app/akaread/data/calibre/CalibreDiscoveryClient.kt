@@ -3,6 +3,7 @@ package app.akaread.data.calibre
 import android.content.Context
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.withContext
@@ -120,6 +121,8 @@ class CalibreDiscoveryClient(
                     results.add(server)
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Timber.w(e, "Calibre NSD discovery failed")
         } finally {

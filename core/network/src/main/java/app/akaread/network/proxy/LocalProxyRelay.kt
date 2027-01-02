@@ -731,6 +731,7 @@ class WebViewProxyBridge(
 
     @Volatile
     private var appliedPort: Int = -1
+    private var syncGeneration: Long = 0L
 
     fun syncWithConfig(executor: Executor = Executor { it.run() }) {
         val proxyOverrideSupported =
@@ -741,21 +742,29 @@ class WebViewProxyBridge(
         synchronized(lock) {
             if (!ruleResolver.hasAnyActiveProxy()) {
                 if (appliedPort != -1 || relay.isRunning) {
+                    val generation = ++syncGeneration
                     appliedPort = -1
                     runCatching {
                         WebViewPackageSpoofGate.withSpoofing {
                             ProxyController.getInstance().clearProxyOverride(executor) {
-                                relay.stop()
+                                synchronized(lock) {
+                                    if (syncGeneration == generation && !ruleResolver.hasAnyActiveProxy()) {
+                                        relay.stop()
+                                    }
+                                }
                             }
                         }
                     }.onFailure {
                         Timber.w(it, "Failed to clear WebView proxy override")
-                        relay.stop()
+                        if (syncGeneration == generation && !ruleResolver.hasAnyActiveProxy()) {
+                            relay.stop()
+                        }
                     }
                 }
                 return
             }
 
+            syncGeneration++
             val port =
                 runCatching { relay.ensureStarted() }
                     .onFailure { Timber.e(it, "Failed to start local WebView proxy relay") }

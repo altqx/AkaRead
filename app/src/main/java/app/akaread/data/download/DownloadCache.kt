@@ -185,8 +185,13 @@ class DownloadCache(
                 _isInitialized.value = false
                 diskCacheFile.delete()
             }
-            runCatching { downloadIndexRepository.deleteAll() }
             jobToCancel?.cancel()
+            try {
+                downloadIndexRepository.deleteAll()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+            }
             forceRenewCache()
         }.launchIn(scope)
     }
@@ -435,10 +440,16 @@ class DownloadCache(
                         }
                     }
 
+            val allEntries =
+                try {
+                    downloadIndexRepository.getAll()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    emptyList()
+                }
             val existingEntries =
-                runCatching { downloadIndexRepository.getAll() }
-                    .getOrDefault(emptyList())
-                    .associateBy { DownloadIndexKey(it.sourceId, it.mangaDir.lowercase(), it.chapterDir) }
+                allEntries.associateBy { DownloadIndexKey(it.sourceId, it.mangaDir.lowercase(), it.chapterDir) }
 
             val dbEntries =
                 scanDownloadIndexEntries(

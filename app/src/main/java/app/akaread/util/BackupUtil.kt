@@ -50,7 +50,13 @@ object BackupUtil {
         passphrase: CharArray? = null,
         jsonErrorMessage: () -> String,
     ): BufferedSource {
-        val plainSource = BackupCrypto.decryptingSource(source, passphrase)
+        val plainSource =
+            try {
+                BackupCrypto.decryptingSource(source, passphrase)
+            } catch (e: Throwable) {
+                source.close()
+                throw e
+            }
         try {
             val peeked = plainSource.peek()
             peeked.require(2)

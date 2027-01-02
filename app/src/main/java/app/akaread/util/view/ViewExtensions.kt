@@ -654,7 +654,7 @@ fun Dialog.blurBehindWindow(
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
                 if (canBlur) {
                     window?.decorView?.setRenderEffect(
-                        RenderEffect.createBlurEffect(20f, 20f, Shader.TileMode.CLAMP),
+                        RenderEffect.createBlurEffect(blurAmount, blurAmount, Shader.TileMode.CLAMP),
                     )
                 } else {
                     window?.decorView?.setRenderEffect(null)
@@ -664,13 +664,21 @@ fun Dialog.blurBehindWindow(
     val filter = IntentFilter()
     filter.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
     ContextCompat.registerReceiver(context, powerSaverChangeReceiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-    val unregister: () -> Unit = {
+    var blurRemoved = false
+    val cleanup: () -> Unit = {
         if (registered) {
             context.unregisterReceiver(powerSaverChangeReceiver)
             registered = false
         }
+        if (!blurRemoved) {
+            blurRemoved = true
+            if (!supportsBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                window?.decorView?.animateBlur(blurAmount, 1f, 50, true)?.start()
+            }
+        }
     }
     setOnShowListener {
+        blurRemoved = false
         onShow?.onShow(it)
         if (!supportsBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             window?.decorView?.animateBlur(1f, blurAmount, 50)?.start()
@@ -678,17 +686,11 @@ fun Dialog.blurBehindWindow(
     }
     setOnDismissListener {
         onDismiss?.onDismiss(it)
-        unregister()
-        if (!supportsBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            window?.decorView?.animateBlur(blurAmount, 1f, 50, true)?.start()
-        }
+        cleanup()
     }
     setOnCancelListener {
         onCancel?.onCancel(it)
-        unregister()
-        if (!supportsBlur && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            window?.decorView?.animateBlur(blurAmount, 1f, 50, true)?.start()
-        }
+        cleanup()
     }
 }
 

@@ -10,6 +10,7 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.ImageView
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -83,18 +84,21 @@ class ReaderExternalPresentation(
         if (state.totalPages <= 0 || state.chapterId <= 0L) return
         val pageKey = "${state.chapterId}:${state.pageIndex}"
         if (pageKey == lastLoadedKey) return
-        lastLoadedKey = pageKey
 
         val decoded =
             withContext(Dispatchers.IO) {
-                runCatching {
-                    val payload = pageLoader(state.chapterId, state.pageIndex) ?: return@runCatching null
+                try {
+                    val payload = pageLoader(state.chapterId, state.pageIndex) ?: return@withContext null
                     decodeBoundedBitmap(payload.bytes, maxDim = 2560)
-                }.onFailure {
-                    Timber.w(it, "Failed to decode cast presentation page")
-                }.getOrNull()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (t: Throwable) {
+                    Timber.w(t, "Failed to decode cast presentation page")
+                    null
+                }
             } ?: return
 
+        lastLoadedKey = pageKey
         val previous = currentBitmap
         currentBitmap = decoded
         image.setImageBitmap(decoded)

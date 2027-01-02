@@ -41,23 +41,24 @@ class BackupFileValidator(
         val trackerIds = mutableSetOf<Int>()
         val backup =
             try {
-                val rawSource =
-                    (
-                        context.contentResolver.openInputStream(uri)
-                            ?: throw IOException("Unable to open backup file")
-                    ).source()
-                        .buffer()
-                BackupUtil
-                    .openBackupSource(rawSource, passphrase) {
-                        context.getString(R.string.invalid_backup_file_json)
-                    }.use { source ->
-                        val reader = BackupReader(source, BackupProtoBuf)
-                        while (reader.nextEntry()) {
-                            hasManga = true
-                            val manga = reader.readEntry(TrackedManga.serializer())
-                            manga.tracking.mapTo(trackerIds) { it.syncId }
-                        }
-                        reader.readMetadata()
+                (
+                    context.contentResolver.openInputStream(uri)
+                        ?: throw IOException("Unable to open backup file")
+                ).source()
+                    .buffer()
+                    .use { rawSource ->
+                        BackupUtil
+                            .openBackupSource(rawSource, passphrase) {
+                                context.getString(R.string.invalid_backup_file_json)
+                            }.use { source ->
+                                val reader = BackupReader(source, BackupProtoBuf)
+                                while (reader.nextEntry()) {
+                                    hasManga = true
+                                    val manga = reader.readEntry(TrackedManga.serializer())
+                                    manga.tracking.mapTo(trackerIds) { it.syncId }
+                                }
+                                reader.readMetadata()
+                            }
                     }
             } catch (e: Exception) {
                 throw IllegalStateException(e)

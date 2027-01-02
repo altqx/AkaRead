@@ -23,10 +23,9 @@ class ReaderButton
 
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(event: MotionEvent): Boolean {
-            viewer?.pager?.setGestureDetectorEnabled(false)
-            if (event.actionMasked == MotionEvent.ACTION_UP) {
-                viewer?.pager?.setGestureDetectorEnabled(true)
-            }
+            viewer?.pager?.setGestureDetectorEnabled(
+                event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL,
+            )
             return super.onTouchEvent(event)
         }
     }

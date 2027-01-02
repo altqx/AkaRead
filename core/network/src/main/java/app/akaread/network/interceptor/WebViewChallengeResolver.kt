@@ -219,7 +219,10 @@ private class CloudflareChallenge(
             if (initialOutcome != null) {
                 return initialOutcome
             }
-            if (interactiveEntered.isCompleted && !result.isCompleted) {
+            if (result.isCompleted) {
+                return result.await()
+            }
+            if (interactiveEntered.isCompleted) {
                 return withTimeoutOrNull(3.minutes) { result.await() } ?: Outcome.FAILED
             }
             return Outcome.FAILED

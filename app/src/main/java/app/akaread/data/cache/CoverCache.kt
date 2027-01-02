@@ -5,7 +5,6 @@ import android.graphics.BitmapFactory
 import android.text.format.Formatter
 import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Manga
-import app.akaread.data.database.models.MangaImpl
 import app.akaread.data.image.coil.removeCoverFromMemory
 import app.akaread.util.storage.DiskUtil
 import app.akaread.util.system.ImageUtil
@@ -222,9 +221,11 @@ class CoverCache(
 
     fun deleteFromCache(name: String?) {
         if (name.isNullOrEmpty()) return
-        val file = getCoverFile(MangaImpl().apply { thumbnail_url = name })
-        context.imageLoader.memoryCache?.remove(MemoryCache.Key(file.name))
-        if (file.exists()) file.delete()
+        val onlineFile = storage.getCoverFile(name, favorite = false)
+        val favoriteFile = storage.getCoverFile(name, favorite = true)
+        context.imageLoader.memoryCache?.remove(MemoryCache.Key(onlineFile.name))
+        if (onlineFile.exists()) onlineFile.delete()
+        if (favoriteFile.exists()) favoriteFile.delete()
     }
 
     /**

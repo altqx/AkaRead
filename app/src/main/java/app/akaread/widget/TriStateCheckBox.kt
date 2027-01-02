@@ -56,7 +56,7 @@ class TriStateCheckBox constructor(
         }
 
     var isChecked: Boolean
-        get() = state == State.UNCHECKED
+        get() = state == State.CHECKED
         set(value) {
             state = if (value) State.CHECKED else State.UNCHECKED
         }

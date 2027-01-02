@@ -16,6 +16,7 @@ import eu.kanade.tachiyomi.source.Source
 import app.akaread.source.SourceManager
 import app.akaread.di.fromAppGraph
 import eu.kanade.tachiyomi.source.sourcePreferences
+import kotlinx.coroutines.CancellationException
 import java.security.MessageDigest
 
 class Kavita(
@@ -127,6 +128,8 @@ class Kavita(
     override suspend fun match(manga: Manga): TrackSearch? =
         try {
             api.getTrackSearch(manga.url)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             null
         }

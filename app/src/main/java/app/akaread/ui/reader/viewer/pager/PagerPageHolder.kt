@@ -69,7 +69,7 @@ import kotlin.math.roundToInt
 class PagerPageHolder(
     val viewer: PagerViewer,
     val page: ReaderPage,
-    private var extraPage: ReaderPage? = null,
+    @Volatile private var extraPage: ReaderPage? = null,
 ) : ReaderPageImageView(viewer.activity),
     ViewPagerAdapter.PositionableView {
     /**
@@ -123,6 +123,7 @@ class PagerPageHolder(
      * the appropriate image view depending if the image is animated (GIF).
      */
     private var readImageHeaderJob: Job? = null
+    @Volatile
     private var bgJob: Job? = null
 
     private var status = page.status
@@ -607,11 +608,11 @@ class PagerPageHolder(
 
         cancelReadImageHeader()
 
+        val streamFn = page.stream ?: return
+        val streamFn2 = extraPage?.stream
+
         readImageHeaderJob =
             scope.launchIO {
-                val streamFn = page.stream ?: return@launchIO
-                val streamFn2 = extraPage?.stream
-
                 var stream: InputStream? = null
                 var stream2: InputStream? = null
                 var openStream: InputStream? = null
@@ -634,38 +635,40 @@ class PagerPageHolder(
                             }
                         }
                     } else if (useDynamicBg) {
-                        val bgType = getBGType(viewer.config.readerTheme, useAmbientEdge, context)
-                        if (page.bg != null && page.bgType == bgType) {
+                        val (bgType, boundItem) =
                             withUIContext {
-                                setImage(openStream, false, imageConfig)
-                                pageView?.background = page.bg
-                            }
-                        } else {
-                            val bytesArray = openStream.use { it.readBytes() }
-                            val boundItem = item
-                            val bgDeferred =
-                                scope.async(Default) {
-                                    try {
-                                        setBG(bytesArray, useAmbientEdge)
-                                    } catch (e: CancellationException) {
-                                        throw e
-                                    } catch (e: Exception) {
-                                        Timber.e(e.localizedMessage)
-                                        ColorDrawable(Color.WHITE)
-                                    }
+                                val computedType = getBGType(viewer.config.readerTheme, useAmbientEdge, context)
+                                if (page.bg != null && page.bgType == computedType) {
+                                    setImage(openStream, false, imageConfig)
+                                    pageView?.background = page.bg
+                                    null
+                                } else {
+                                    computedType to item
                                 }
-                            bgJob = bgDeferred
-                            val bytesStream = bytesArray.inputStream()
-                            withUIContext {
-                                setImage(bytesStream, false, imageConfig)
-                            }
-                            val computedBg = bgDeferred.await()
-                            withUIContext {
-                                if (isActive && item == boundItem) {
-                                    pageView?.background = computedBg
-                                    page.bg = computedBg
-                                    page.bgType = bgType
+                            } ?: return@launchIO
+                        val bytesArray = openStream.use { it.readBytes() }
+                        val bgDeferred =
+                            scope.async(Default) {
+                                try {
+                                    setBG(bytesArray, useAmbientEdge)
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (e: Exception) {
+                                    Timber.e(e.localizedMessage)
+                                    ColorDrawable(Color.WHITE)
                                 }
+                            }
+                        bgJob = bgDeferred
+                        val bytesStream = bytesArray.inputStream()
+                        withUIContext {
+                            setImage(bytesStream, false, imageConfig)
+                        }
+                        val computedBg = bgDeferred.await()
+                        withUIContext {
+                            if (isActive && item == boundItem) {
+                                pageView?.background = computedBg
+                                page.bg = computedBg
+                                page.bgType = bgType
                             }
                         }
                     } else {
@@ -867,18 +870,15 @@ class PagerPageHolder(
             )
         }
         if (page.longPage == true && viewer.config.splitPages) {
-            val imageBytes = imageStream.readBytes()
+            val imageBytes = imageStream.use { it.readBytes() }
+            closeStreams(imageStream2)
             val imageBitmap =
                 try {
                     BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
                 } catch (e: Exception) {
-                    closeStreams(imageStream)
                     Timber.e("Cannot split page ${e.message}")
                     return imageBytes.inputStream()
-                } ?: run {
-                    closeStreams(imageStream)
-                    return imageBytes.inputStream()
-                }
+                } ?: return imageBytes.inputStream()
             return try {
                 val isLTR = (viewer !is R2LPagerViewer).xor(viewer.config.invertDoublePages)
                 ImageUtil.splitBitmap(imageBitmap, (page.firstHalf == false).xor(!isLTR)) {
@@ -892,19 +892,17 @@ class PagerPageHolder(
         }
         if (imageStream2 == null) {
             if (viewer.config.splitPages && page.longPage == null) {
-                val imageBytes = imageStream.readBytes()
+                val imageBytes = imageStream.use { it.readBytes() }
                 val bounds = decodeBounds(imageBytes)
                 val height = bounds.outHeight
                 val width = bounds.outWidth
                 if (height <= 0 || width <= 0) {
-                    closeStreams(imageStream)
                     page.longPage = true
                     splitDoublePages()
                     Timber.e("Cannot split page: invalid bounds")
                     return imageBytes.inputStream()
                 }
                 return if (height < width) {
-                    closeStreams(imageStream)
                     page.longPage = true
                     splitDoublePages()
                     val imageBitmap =
@@ -932,6 +930,7 @@ class PagerPageHolder(
             return supportHingeIfThere(imageStream)
         }
         if (page.fullPage == true) {
+            closeStreams(imageStream2)
             val stream =
                 if (viewer.config.rotateToFit) {
                     ImageUtil.rotateDualPage(imageStream, viewer.config.rotateToFitInvert)
@@ -1038,14 +1037,14 @@ class PagerPageHolder(
                     }
                 ) {
                     closeStreams(imageStream, imageStream2)
+                    withUIContext { extraPage = null }
                     shiftDoublePages(true)
-                    extraPage = null
                     return supportHingeIfThere(imageBytes.inputStream())
                 }
             } else if (shouldShiftAnyway && (page.index == 0 || page.index == 2)) {
                 closeStreams(imageStream, imageStream2)
+                withUIContext { extraPage = null }
                 shiftDoublePages(true)
-                extraPage = null
                 return supportHingeIfThere(imageBytes.inputStream())
             } else if (shouldShiftAnyway &&
                 page.index == 1 &&
@@ -1110,8 +1109,8 @@ class PagerPageHolder(
                         if (extraPage.endPageConfidence != null) {
                             extraPage.endPageConfidence = 0
                         }
+                        withUIContext { this@PagerPageHolder.extraPage = null }
                         shiftDoublePages(page.index == 0 || pages?.get(0)?.fullPage == true)
-                        this.extraPage = null
                         return supportHingeIfThere(imageBytes.inputStream())
                     }
                 } else if (shouldSubShiftAnyway && page.index == 1 && !viewer.config.shiftDoublePage) {
@@ -1178,12 +1177,11 @@ class PagerPageHolder(
 
     private suspend fun supportHingeIfThere(imageStream: InputStream): InputStream {
         if (viewer.config.hingeGapSize > 0 && !ImageUtil.isAnimatedAndSupported(imageStream)) {
-            val imageBytes = imageStream.readBytes()
+            val imageBytes = imageStream.use { it.readBytes() }
             val imageBitmap =
                 try {
                     BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
                 } catch (e: Exception) {
-                    closeStreams(imageStream)
                     val wasNotFullPage = page.fullPage != true
                     page.fullPage = true
                     if (wasNotFullPage) {
@@ -1191,7 +1189,6 @@ class PagerPageHolder(
                     }
                     return imageBytes.inputStream()
                 } ?: run {
-                    closeStreams(imageStream)
                     val wasNotFullPage = page.fullPage != true
                     page.fullPage = true
                     if (wasNotFullPage) {

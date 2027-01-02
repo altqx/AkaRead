@@ -266,6 +266,8 @@ class Anilist(
             val (_, scoreType) = api.getCurrentUser()
             scorePreference.set(scoreType)
             true to null
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Timber.e(e)
             false to e

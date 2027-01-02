@@ -65,6 +65,7 @@ import app.akaread.util.view.RecyclerWindowInsetsListener
 import app.akaread.util.view.checkHeightThen
 import app.akaread.util.view.expand
 import app.akaread.widget.E2EBottomSheetDialog
+import kotlinx.coroutines.CancellationException
 import timber.log.Timber
 import java.text.DateFormat
 import java.util.Calendar
@@ -351,6 +352,8 @@ class TrackingBottomSheet(
                         controller.presenter.registerTracking(track, item.service)
                     }
                         ?: withUIContext { controller.view?.context?.toast(R.string.no_match_found) }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Exception) {
                     withUIContext { controller.view?.context?.toast(R.string.no_match_found) }
                 }

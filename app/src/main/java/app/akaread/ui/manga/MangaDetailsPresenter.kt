@@ -75,7 +75,10 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 import java.io.File
 import java.util.Locale
 
@@ -103,13 +106,18 @@ class MangaDetailsPresenter(
     var isLockedFromSearch = false
     var hasRequested = false
     var isLoading = false
+
+    @Volatile
     var scrollType = 0
+
+    private val chaptersMutex = Mutex()
 
     private val loggedServices by lazy { AppGraph.get().trackManager.services.filter { it.isLogged } }
     private var tracks = emptyList<Track>()
 
     var trackList: List<TrackItem> = emptyList()
 
+    @Volatile
     var chapters: List<ChapterItem> = emptyList()
         private set
 
@@ -123,9 +131,11 @@ class MangaDetailsPresenter(
         chapters = next
     }
 
+    @Volatile
     internal var missingChapters: List<ChapterGap> = emptyList()
         private set
 
+    @Volatile
     var allChapters: List<ChapterItem> = emptyList()
         private set
 
@@ -139,9 +149,15 @@ class MangaDetailsPresenter(
         )
     }
     var tabletChapterHeaderItem: MangaHeaderItem? = null
+
+    @Volatile
     var allChapterScanlators: Set<String> = emptySet()
+
+    @Volatile
     var availableChapterLanguages: List<String> = emptyList()
         private set
+
+    @Volatile
     var selectedChapterLanguages: Set<String> = emptySet()
         private set
 
@@ -206,8 +222,7 @@ class MangaDetailsPresenter(
         if (!downloadManager.isCacheInitialized) {
             presenterScope.launch {
                 downloadManager.awaitDownloadCacheReady()
-                if (allChapters.isNotEmpty()) {
-                    refreshChapterDownloadStatuses()
+                if (refreshChapterDownloadStatuses()) {
                     withContext(Dispatchers.Main) { view?.updateChapters(chapters) }
                 }
             }
@@ -228,47 +243,125 @@ class MangaDetailsPresenter(
         }
     }
 
-    suspend fun getChaptersNow(): List<ChapterItem> {
-        getChapters()
-        return chapters
-    }
+    suspend fun getChaptersNow(): List<ChapterItem> = getChapters()
 
-    private suspend fun getChapters() {
-        val chapters = db.getChapters(manga).executeOnIO().map { it.toModel() }
-
-        setDownloadedChapters(chapters)
-        allChapterScanlators = chapters.flatMap { ChapterUtil.scanlatorsOrUnknown(it.chapter.scanlator) }.toSet()
-        availableChapterLanguages = ChapterFilter.availableLanguages(chapters.map { it.chapter })
-        if (selectedChapterLanguages.isNotEmpty()) {
-            val availableNormalized =
-                availableChapterLanguages.mapTo(mutableSetOf()) { it.replace('_', '-').lowercase(Locale.ROOT) }
-            selectedChapterLanguages =
-                selectedChapterLanguages.filterTo(mutableSetOf()) {
-                    it.replace('_', '-').lowercase(Locale.ROOT) in availableNormalized
-                }
+    private fun filterSelectedLanguages(
+        selected: Set<String>,
+        availableNormalized: Set<String>,
+    ): Set<String> =
+        if (selected.isEmpty()) {
+            selected
+        } else {
+            selected.filterTo(mutableSetOf()) {
+                it.replace('_', '-').lowercase(Locale.ROOT) in availableNormalized
+            }
         }
-        allChapters = chapters
-        setVisibleChapters(applyChapterFilters(chapters))
-        missingChapters =
-            if (preferences.showChapterMissingWarnings().get()) {
-                chapterGaps(this.chapters, allChapters.size, sortDescending())
-            } else {
-                emptyList()
-            }
-    }
 
-    private fun refreshChapterDownloadStatuses() {
-        val currentChapters = allChapters
-        if (currentChapters.isEmpty()) return
-        setDownloadedChapters(currentChapters)
-        setVisibleChapters(applyChapterFilters(currentChapters))
-        missingChapters =
-            if (preferences.showChapterMissingWarnings().get()) {
-                chapterGaps(this.chapters, currentChapters.size, sortDescending())
-            } else {
-                emptyList()
+    private suspend fun getChapters(): List<ChapterItem> =
+        chaptersMutex.withLock {
+            val loadedChapters = db.getChapters(manga).executeOnIO().map { it.toModel() }
+
+            setDownloadedChapters(loadedChapters)
+            val scanlators = loadedChapters.flatMap { ChapterUtil.scanlatorsOrUnknown(it.chapter.scanlator) }.toSet()
+            val availableLanguages = ChapterFilter.availableLanguages(loadedChapters.map { it.chapter })
+            val availableNormalized =
+                availableLanguages.mapTo(mutableSetOf()) { it.replace('_', '-').lowercase(Locale.ROOT) }
+            val showMissingWarnings = preferences.showChapterMissingWarnings().get()
+            val sortDesc = sortDescending()
+            val computedScrollType =
+                if (isLockedFromSearch) scrollType else computeScrollType(loadedChapters)
+            val initialFilteredSelected = filterSelectedLanguages(selectedChapterLanguages, availableNormalized)
+            val initialVisible = applyChapterFilters(loadedChapters, initialFilteredSelected)
+            val initialChaptersById = indexChaptersById(initialVisible)
+            val initialMissing =
+                if (showMissingWarnings) {
+                    chapterGaps(initialVisible, loadedChapters.size, sortDesc)
+                } else {
+                    emptyList()
+                }
+
+            withContext(Dispatchers.Main.immediate) {
+                val filteredSelected = filterSelectedLanguages(selectedChapterLanguages, availableNormalized)
+                val visible =
+                    if (filteredSelected == initialFilteredSelected) {
+                        initialVisible
+                    } else {
+                        applyChapterFilters(loadedChapters, filteredSelected)
+                    }
+                val visibleById =
+                    if (visible === initialVisible) {
+                        initialChaptersById
+                    } else {
+                        indexChaptersById(visible)
+                    }
+                val missing =
+                    if (visible === initialVisible) {
+                        initialMissing
+                    } else if (showMissingWarnings) {
+                        chapterGaps(visible, loadedChapters.size, sortDesc)
+                    } else {
+                        emptyList()
+                    }
+                allChapterScanlators = scanlators
+                availableChapterLanguages = availableLanguages
+                selectedChapterLanguages = filteredSelected
+                allChapters = loadedChapters
+                scrollType = computedScrollType
+                chaptersById = visibleById
+                chapters = visible
+                missingChapters = missing
+                visible
             }
-    }
+        }
+
+    private suspend fun refreshChapterDownloadStatuses(): Boolean =
+        chaptersMutex.withLock {
+            val currentChapters = allChapters
+            if (currentChapters.isEmpty()) return@withLock false
+            setDownloadedChapters(currentChapters)
+            val showMissingWarnings = preferences.showChapterMissingWarnings().get()
+            val sortDesc = sortDescending()
+            val computedScrollType =
+                if (isLockedFromSearch) scrollType else computeScrollType(currentChapters)
+            val selectedSnapshot = selectedChapterLanguages
+            val initialVisible = applyChapterFilters(currentChapters, selectedSnapshot)
+            val initialChaptersById = indexChaptersById(initialVisible)
+            val initialMissing =
+                if (showMissingWarnings) {
+                    chapterGaps(initialVisible, currentChapters.size, sortDesc)
+                } else {
+                    emptyList()
+                }
+
+            withContext(Dispatchers.Main.immediate) {
+                val latestSelected = selectedChapterLanguages
+                val visible =
+                    if (latestSelected == selectedSnapshot) {
+                        initialVisible
+                    } else {
+                        applyChapterFilters(currentChapters, latestSelected)
+                    }
+                val visibleById =
+                    if (visible === initialVisible) {
+                        initialChaptersById
+                    } else {
+                        indexChaptersById(visible)
+                    }
+                val missing =
+                    if (visible === initialVisible) {
+                        initialMissing
+                    } else if (showMissingWarnings) {
+                        chapterGaps(visible, currentChapters.size, sortDesc)
+                    } else {
+                        emptyList()
+                    }
+                scrollType = computedScrollType
+                chaptersById = visibleById
+                chapters = visible
+                missingChapters = missing
+            }
+            true
+        }
 
     private fun getHistory() {
         presenterScope.launchIO {
@@ -339,17 +432,19 @@ class MangaDetailsPresenter(
      * @param chapterList the list of chapters from the database
      * @return an observable of the list of chapters filtered and sorted.
      */
-    private fun applyChapterFilters(chapterList: List<ChapterItem>): List<ChapterItem> {
+    private fun applyChapterFilters(
+        chapterList: List<ChapterItem>,
+        selectedLanguages: Set<String> = selectedChapterLanguages,
+    ): List<ChapterItem> {
         if (isLockedFromSearch) {
             return chapterList
         }
-        getScrollType(chapterList)
         val sorted = chapterSort.getChaptersSorted(chapterList)
-        return if (selectedChapterLanguages.isEmpty()) {
+        return if (selectedLanguages.isEmpty()) {
             sorted
         } else {
             with(ChapterFilter) {
-                sorted.filterChaptersByLanguages(selectedChapterLanguages)
+                sorted.filterChaptersByLanguages(selectedLanguages)
             }
         }
     }
@@ -372,15 +467,13 @@ class MangaDetailsPresenter(
             }
     }
 
-    private fun getScrollType(chapters: List<ChapterItem>) {
-        scrollType =
-            when {
-                ChapterUtil.hasMultipleVolumes(chapters) -> MULTIPLE_VOLUMES
-                ChapterUtil.hasMultipleSeasons(chapters) -> MULTIPLE_SEASONS
-                ChapterUtil.hasTensOfChapters(chapters) -> TENS_OF_CHAPTERS
-                else -> 0
-            }
-    }
+    private fun computeScrollType(chapters: List<ChapterItem>): Int =
+        when {
+            ChapterUtil.hasMultipleVolumes(chapters) -> MULTIPLE_VOLUMES
+            ChapterUtil.hasMultipleSeasons(chapters) -> MULTIPLE_SEASONS
+            ChapterUtil.hasTensOfChapters(chapters) -> TENS_OF_CHAPTERS
+            else -> 0
+        }
 
     /**
      * Returns the next unread chapter or null if everything is read.
@@ -1042,14 +1135,19 @@ class MangaDetailsPresenter(
     }
 
     private fun applyChapterFiltersAndNotify() {
-        setVisibleChapters(applyChapterFilters(allChapters))
+        val currentChapters = allChapters
+        if (!isLockedFromSearch) {
+            scrollType = computeScrollType(currentChapters)
+        }
+        val visible = applyChapterFilters(currentChapters, selectedChapterLanguages)
+        setVisibleChapters(visible)
         missingChapters =
             if (preferences.showChapterMissingWarnings().get()) {
-                chapterGaps(this.chapters, allChapters.size, sortDescending())
+                chapterGaps(visible, currentChapters.size, sortDescending())
             } else {
                 emptyList()
             }
-        view?.updateChapters(this.chapters)
+        view?.updateChapters(visible)
     }
 
     fun resetFilterToDefault() {
@@ -1235,12 +1333,17 @@ class MangaDetailsPresenter(
 
         presenterScope.launchIO {
             destDir.deleteRecursively()
-            try {
-                val file = saveCover(destDir)
-                withUIContext {
-                    view?.shareManga(file)
+            val file =
+                try {
+                    saveCover(destDir)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Timber.e(e)
+                    null
                 }
-            } catch (_: java.lang.Exception) {
+            withUIContext {
+                view?.shareManga(file)
             }
         }
     }
@@ -1450,6 +1553,8 @@ class MangaDetailsPresenter(
                                 val trackItem =
                                     try {
                                         item.service.refresh(item.track!!)
+                                    } catch (e: CancellationException) {
+                                        throw e
                                     } catch (e: Exception) {
                                         trackError(e)
                                         null
@@ -1480,6 +1585,8 @@ class MangaDetailsPresenter(
                 val results =
                     try {
                         service.search(query)
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         withContext(Dispatchers.Main) { view?.trackSearchError(e) }
                         return@launch
@@ -1500,6 +1607,8 @@ class MangaDetailsPresenter(
                 val binding =
                     try {
                         service.bind(item)
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         trackError(e)
                         null
@@ -1542,6 +1651,8 @@ class MangaDetailsPresenter(
             val binding =
                 try {
                     service.update(track)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     trackError(e)
                     null

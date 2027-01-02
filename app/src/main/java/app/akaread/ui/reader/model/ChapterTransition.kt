@@ -24,9 +24,14 @@ sealed class ChapterTransition {
     }
 
     override fun hashCode(): Int {
-        var result = from.hashCode()
-        result = 31 * result + (to?.hashCode() ?: 0)
-        return result
+        val toChapter = to
+        return if (toChapter != null) {
+            val h1 = from.hashCode()
+            val h2 = toChapter.hashCode()
+            31 * minOf(h1, h2) + maxOf(h1, h2)
+        } else {
+            31 * from.hashCode() + this::class.hashCode()
+        }
     }
 
     override fun toString(): String = "${javaClass.simpleName}(from=${from.chapter.url}, to=${to?.chapter?.url})"

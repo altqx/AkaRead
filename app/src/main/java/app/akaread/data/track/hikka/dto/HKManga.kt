@@ -59,7 +59,7 @@ data class HKManga(
 
             val userProgress = read?.firstOrNull()
             if (userProgress != null) {
-                status = toTrackStatus(userProgress.status)
+                status = toTrackStatus(userProgress.status, userProgress.rereads)
                 last_chapter_read = userProgress.chapters.toFloat()
                 score = userProgress.score.toFloat()
                 started_reading_date = (userProgress.startDate ?: 0L) * 1000

@@ -2,6 +2,7 @@ package app.akaread.ui.reader.viewer.webtoon
 
 import android.graphics.Color
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.widget.LinearLayout
@@ -15,8 +16,10 @@ import app.akaread.ui.reader.model.ChapterTransition
 import app.akaread.ui.reader.model.ReaderChapter
 import app.akaread.ui.reader.viewer.ReaderTransitionView
 import app.akaread.util.system.dpToPx
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -27,8 +30,9 @@ class WebtoonTransitionHolder(
     val layout: LinearLayout,
     viewer: WebtoonViewer,
 ) : WebtoonBaseHolder(layout, viewer) {
-    private val scope = MainScope()
+    private var scope: CoroutineScope? = null
     private var stateJob: Job? = null
+    private var transition: ChapterTransition? = null
 
     private val transitionView = ReaderTransitionView(context)
 
@@ -60,12 +64,37 @@ class WebtoonTransitionHolder(
         transitionView.setTextColors(Color.WHITE)
         layout.addView(transitionView)
         layout.addView(pagesContainer, childParams)
+        layout.addOnAttachStateChangeListener(
+            object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {
+                    val currentTransition = transition ?: return
+                    if (stateJob?.isActive != true) {
+                        currentTransition.to?.let { observeStatus(it, currentTransition) }
+                    }
+                }
+
+                override fun onViewDetachedFromWindow(v: View) {
+                    cancelScope()
+                }
+            },
+        )
+    }
+
+    private fun ensureScope(): CoroutineScope = scope ?: MainScope().also { scope = it }
+
+    private fun cancelScope() {
+        scope?.cancel()
+        scope = null
+        stateJob = null
     }
 
     /**
      * Binds the given [transition] with this view holder, subscribing to its state.
      */
     fun bind(transition: ChapterTransition) {
+        this.transition = transition
+        stateJob?.cancel()
+        stateJob = null
         transitionView.bind(transition, viewer.downloadManager, viewer.activity.viewModel.manga)
 
         transition.to?.let { observeStatus(it, transition) }
@@ -75,7 +104,8 @@ class WebtoonTransitionHolder(
      * Called when the view is recycled and being added to the view pool.
      */
     override fun recycle() {
-        stateJob?.cancel()
+        transition = null
+        cancelScope()
     }
 
     /**
@@ -88,7 +118,7 @@ class WebtoonTransitionHolder(
     ) {
         stateJob?.cancel()
         stateJob =
-            scope.launch {
+            ensureScope().launch {
                 chapter.stateFlow
                     .collectLatest { state ->
                         pagesContainer.removeAllViews()

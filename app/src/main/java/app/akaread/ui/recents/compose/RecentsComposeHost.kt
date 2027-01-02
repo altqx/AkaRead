@@ -665,6 +665,14 @@ internal fun DownloadsDockSheet(
                         val nextExpand = (expandFraction.value + (-delta) / expandRangePx).coerceIn(0f, 1f)
                         expandFraction.snapTo(nextExpand)
                     }
+                } else if (expandFraction.value > 0f) {
+                    val remaining = expandFraction.value * expandRangePx - delta
+                    if (remaining >= 0f) {
+                        expandFraction.snapTo((remaining / expandRangePx).coerceIn(0f, 1f))
+                    } else {
+                        expandFraction.snapTo(0f)
+                        dragOffsetY.snapTo((dragOffsetY.value + (-remaining)).coerceAtLeast(0f))
+                    }
                 } else {
                     dragOffsetY.snapTo((dragOffsetY.value + delta).coerceAtLeast(0f))
                 }
@@ -677,7 +685,7 @@ internal fun DownloadsDockSheet(
                 val shouldDismiss =
                     currentDrag > dismissDistancePx ||
                         (velocityY > dismissVelocityPx && currentDrag > 0f) ||
-                        velocityY > dismissVelocityPx * 1.4f
+                        (velocityY > dismissVelocityPx * 1.4f && expandFraction.value <= 0.001f)
                 if (shouldDismiss) {
                     val exitTarget = measuredSheetHeightPx.takeIf { it > 0 }?.toFloat() ?: maxHeightPx
                     dragOffsetY.animateTo(

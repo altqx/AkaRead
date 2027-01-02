@@ -172,16 +172,19 @@ suspend fun updateTrackChapterRead(
     return failures
 }
 
+internal val delayedTrackingLock = Any()
+
 private fun delayTrackingUpdate(
     preferences: PreferencesHelper,
     mangaId: Long?,
     newChapterRead: Float,
     track: Track,
 ) {
-    val trackings = preferences.trackingsToAddOnline().get().toMutableSet()
-    val currentTracking = trackings.find { it.startsWith("$mangaId:${track.sync_id}:") }
-    trackings.remove(currentTracking)
-    trackings.add("$mangaId:${track.sync_id}:$newChapterRead")
-    preferences.trackingsToAddOnline().set(trackings)
+    synchronized(delayedTrackingLock) {
+        val trackings = preferences.trackingsToAddOnline().get().toMutableSet()
+        trackings.removeAll { it.startsWith("$mangaId:${track.sync_id}:") }
+        trackings.add("$mangaId:${track.sync_id}:$newChapterRead")
+        preferences.trackingsToAddOnline().set(trackings)
+    }
     DelayedTrackingUpdateJob.setupTask(preferences.context)
 }

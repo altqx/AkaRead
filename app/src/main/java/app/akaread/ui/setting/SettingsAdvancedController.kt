@@ -76,7 +76,6 @@ import app.akaread.util.system.disableItems
 import app.akaread.util.system.hasMiuiPackageInstaller
 import app.akaread.util.system.isPackageInstalled
 import app.akaread.util.system.launchIO
-import app.akaread.util.system.launchUI
 import app.akaread.util.system.localeContext
 import app.akaread.util.system.materialAlertDialog
 import app.akaread.util.system.setDefaultSettings
@@ -84,12 +83,13 @@ import app.akaread.util.system.toast
 import app.akaread.util.system.withUIContext
 import app.akaread.util.view.openInBrowser
 import app.akaread.util.view.withFadeTransaction
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Dispatchers
 import app.akaread.di.AppGraph
 import app.akaread.di.fromAppGraph
-import kotlinx.coroutines.GlobalScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.Headers
@@ -978,45 +978,7 @@ class SettingsAdvancedController : ComposeSettingsController() {
         if (job?.isActive == true) return
         val appContext = (activity ?: applicationContext)?.applicationContext ?: return
         activity?.toast(R.string.starting_cleanup)
-        job =
-            GlobalScope.launch(Dispatchers.IO, CoroutineStart.DEFAULT) {
-                val mangaList = db.getMangas().executeAsBlocking()
-                val sourceManager: SourceManager = AppGraph.get().sourceManager
-                val downloadProvider = DownloadProvider(appContext)
-                var foldersCleared = 0
-                val sources = sourceManager.getOnlineSources()
-
-                for (source in sources) {
-                    val mangaFolders = downloadManager.getMangaFolders(source)
-                    val sourceManga = mangaList.filter { it.source == source.id }
-
-                    for (mangaFolder in mangaFolders) {
-                        val manga = sourceManga.find { downloadProvider.getMangaDirName(it) == mangaFolder.name }
-                        if (manga == null) {
-                            if (removeNonFavorite) {
-                                foldersCleared += 1 + (mangaFolder.listFiles()?.size ?: 0)
-                                mangaFolder.delete()
-                            }
-                            continue
-                        }
-                        val chapterList = db.getChapters(manga).executeAsBlocking()
-                        foldersCleared += downloadManager.cleanupChapters(chapterList, manga, source, removeRead, removeNonFavorite)
-                    }
-                }
-                launchUI {
-                    val cleanupString =
-                        if (foldersCleared == 0) {
-                            appContext.getString(R.string.no_folders_to_cleanup)
-                        } else {
-                            appContext.resources.getQuantityString(
-                                R.plurals.cleanup_done,
-                                foldersCleared,
-                                foldersCleared,
-                            )
-                        }
-                    (activity ?: appContext).toast(cleanupString, Toast.LENGTH_LONG)
-                }
-            }
+        launchDownloadCleanup(appContext, removeRead, removeNonFavorite)
     }
 
     private fun clearChapterCache() {
@@ -1037,6 +999,8 @@ class SettingsAdvancedController : ComposeSettingsController() {
                     preferenceScreen?.findPreference<androidx.preference.Preference>(CLEAR_CACHE_KEY)?.summary =
                         resources?.getString(R.string.used_, updatedSize)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 withUIContext {
                     activity?.toast(R.string.cache_delete_error)
@@ -1087,6 +1051,57 @@ class SettingsAdvancedController : ComposeSettingsController() {
     private companion object {
         const val CLEAR_CACHE_KEY = "pref_clear_cache_key"
 
+        private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         private var job: Job? = null
+
+        private fun launchDownloadCleanup(
+            appContext: Context,
+            removeRead: Boolean,
+            removeNonFavorite: Boolean,
+        ) {
+            if (job?.isActive == true) return
+            job =
+                cleanupScope.launch {
+                    val appGraph = AppGraph.get()
+                    val db = appGraph.databaseHelper
+                    val sourceManager = appGraph.sourceManager
+                    val downloadManager = appGraph.downloadManager
+                    val mangaList = db.getMangas().executeAsBlocking()
+                    val downloadProvider = DownloadProvider(appContext)
+                    var foldersCleared = 0
+                    val sources = sourceManager.getOnlineSources()
+
+                    for (source in sources) {
+                        val mangaFolders = downloadManager.getMangaFolders(source)
+                        val sourceManga = mangaList.filter { it.source == source.id }
+
+                        for (mangaFolder in mangaFolders) {
+                            val manga = sourceManga.find { downloadProvider.getMangaDirName(it) == mangaFolder.name }
+                            if (manga == null) {
+                                if (removeNonFavorite) {
+                                    foldersCleared += 1 + (mangaFolder.listFiles()?.size ?: 0)
+                                    mangaFolder.delete()
+                                }
+                                continue
+                            }
+                            val chapterList = db.getChapters(manga).executeAsBlocking()
+                            foldersCleared += downloadManager.cleanupChapters(chapterList, manga, source, removeRead, removeNonFavorite)
+                        }
+                    }
+                    withUIContext {
+                        val cleanupString =
+                            if (foldersCleared == 0) {
+                                appContext.getString(R.string.no_folders_to_cleanup)
+                            } else {
+                                appContext.resources.getQuantityString(
+                                    R.plurals.cleanup_done,
+                                    foldersCleared,
+                                    foldersCleared,
+                                )
+                            }
+                        appContext.toast(cleanupString, Toast.LENGTH_LONG)
+                    }
+                }
+        }
     }
 }

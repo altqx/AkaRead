@@ -250,7 +250,11 @@ fun LibraryScreen(
     var pendingTargetPage by remember { mutableStateOf<Int?>(null) }
     var continuousSelectedIndex by remember { mutableIntStateOf(safeSelectedIndex) }
     var pendingScrollCategoryIndex by remember { mutableIntStateOf(safeSelectedIndex) }
-    var pendingScrollToken by remember { mutableIntStateOf(0) }
+    val nextScrollToken = remember { AtomicInteger(0) }
+    var pendingScrollToken by
+        remember(groupType, state.useCategoryTabs, state.displayMode, state.useStaggeredGrid) {
+            mutableIntStateOf(0)
+        }
 
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
@@ -549,7 +553,7 @@ fun LibraryScreen(
             }
             continuousSelectedIndex = index
             pendingScrollCategoryIndex = index
-            pendingScrollToken++
+            pendingScrollToken = nextScrollToken.incrementAndGet()
             onCategorySelected(index)
         }
     }
@@ -662,6 +666,11 @@ fun LibraryScreen(
                             scrollOffsetProviders = scrollOffsetProviders,
                             scrollToCategoryIndex = pendingScrollCategoryIndex,
                             scrollToCategoryToken = pendingScrollToken,
+                            onScrollToCategoryConsumed = { token ->
+                                if (pendingScrollToken == token) {
+                                    pendingScrollToken = 0
+                                }
+                            },
                             onVisibleCategoryChanged = handleVisibleCategoryChanged,
                             onCategoryToggleCollapse = onCategoryToggleCollapse,
                             onCategorySortClick = onCategorySortClick,
@@ -1324,6 +1333,7 @@ private fun LibraryContinuousContent(
     scrollOffsetProviders: MutableMap<Int, () -> Int>,
     scrollToCategoryIndex: Int,
     scrollToCategoryToken: Int,
+    onScrollToCategoryConsumed: (Int) -> Unit,
     onVisibleCategoryChanged: (Int) -> Unit,
     onCategoryToggleCollapse: (categoryId: Int) -> Unit,
     onCategorySortClick: (categoryId: Int) -> Unit,
@@ -1347,6 +1357,7 @@ private fun LibraryContinuousContent(
         }
     val categoryHeaderIndices = remember(sections) { sections.map { it.headerItemIndex } }
     val currentHeaderIndices by rememberUpdatedState(categoryHeaderIndices)
+    val currentOnScrollToCategoryConsumed by rememberUpdatedState(onScrollToCategoryConsumed)
     val currentOnVisibleCategoryChanged by rememberUpdatedState(onVisibleCategoryChanged)
     val currentOnPageScrollStateChanged by rememberUpdatedState(onPageScrollStateChanged)
 
@@ -1411,12 +1422,16 @@ private fun LibraryContinuousContent(
         }
         LaunchedEffect(scrollToCategoryToken) {
             if (scrollToCategoryToken == 0) return@LaunchedEffect
-            val target = currentHeaderIndices.getOrNull(scrollToCategoryIndex) ?: return@LaunchedEffect
-            programmaticScrollCount.incrementAndGet()
             try {
-                listState.fastAnimateScrollToItem(target)
+                val target = currentHeaderIndices.getOrNull(scrollToCategoryIndex) ?: return@LaunchedEffect
+                programmaticScrollCount.incrementAndGet()
+                try {
+                    listState.fastAnimateScrollToItem(target)
+                } finally {
+                    programmaticScrollCount.decrementAndGet()
+                }
             } finally {
-                programmaticScrollCount.decrementAndGet()
+                currentOnScrollToCategoryConsumed(scrollToCategoryToken)
             }
         }
         LaunchedEffect(state.scrollToTopToken) {
@@ -1562,12 +1577,16 @@ private fun LibraryContinuousContent(
                 }
                 LaunchedEffect(scrollToCategoryToken) {
                     if (scrollToCategoryToken == 0) return@LaunchedEffect
-                    val target = currentHeaderIndices.getOrNull(scrollToCategoryIndex) ?: return@LaunchedEffect
-                    programmaticScrollCount.incrementAndGet()
                     try {
-                        staggeredState.fastAnimateScrollToItem(target, currentColumns)
+                        val target = currentHeaderIndices.getOrNull(scrollToCategoryIndex) ?: return@LaunchedEffect
+                        programmaticScrollCount.incrementAndGet()
+                        try {
+                            staggeredState.fastAnimateScrollToItem(target, currentColumns)
+                        } finally {
+                            programmaticScrollCount.decrementAndGet()
+                        }
                     } finally {
-                        programmaticScrollCount.decrementAndGet()
+                        currentOnScrollToCategoryConsumed(scrollToCategoryToken)
                     }
                 }
                 LaunchedEffect(state.scrollToTopToken) {
@@ -1686,12 +1705,16 @@ private fun LibraryContinuousContent(
                 }
                 LaunchedEffect(scrollToCategoryToken) {
                     if (scrollToCategoryToken == 0) return@LaunchedEffect
-                    val target = currentHeaderIndices.getOrNull(scrollToCategoryIndex) ?: return@LaunchedEffect
-                    programmaticScrollCount.incrementAndGet()
                     try {
-                        gridState.fastAnimateScrollToItem(target, currentColumns)
+                        val target = currentHeaderIndices.getOrNull(scrollToCategoryIndex) ?: return@LaunchedEffect
+                        programmaticScrollCount.incrementAndGet()
+                        try {
+                            gridState.fastAnimateScrollToItem(target, currentColumns)
+                        } finally {
+                            programmaticScrollCount.decrementAndGet()
+                        }
                     } finally {
-                        programmaticScrollCount.decrementAndGet()
+                        currentOnScrollToCategoryConsumed(scrollToCategoryToken)
                     }
                 }
                 LaunchedEffect(state.scrollToTopToken) {

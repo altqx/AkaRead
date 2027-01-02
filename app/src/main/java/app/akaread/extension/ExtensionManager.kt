@@ -18,7 +18,6 @@ import app.akaread.extension.util.SourceMigratorRunner
 import app.akaread.extension.util.TrustExtension
 import eu.kanade.tachiyomi.source.Source
 import app.akaread.ui.extension.ExtensionIntallInfo
-import app.akaread.util.system.launchNow
 import app.akaread.di.AppGraph
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -598,7 +597,7 @@ class ExtensionManager(
                 matching
             }
 
-        launchNow {
+        scope.launch {
             val newlyTrusted = mutableListOf<Extension.Installed>()
             nowTrustedExtensions
                 .map { extension ->

@@ -49,7 +49,7 @@ sealed interface AkaNavKey : NavKey {
         val filterLanguages: List<String> = emptyList(),
         val filterCategories: List<Long> = emptyList(),
         val filterTags: List<String> = emptyList(),
-        val filterTracked: Boolean = false,
+        val filterTracked: Int = 0,
         val filterTrackingScore: Int = -1,
         val filterStartYear: Int = 0,
     ) : AkaNavKey

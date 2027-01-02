@@ -97,10 +97,13 @@ class Coil3ImagesPlugin(
             }
 
             override fun onError(error: CoilImage?) {
-                if (cache.remove(drawable) != null && error != null && drawable.isAttached) {
-                    val errorDrawable = error.asDrawable(context.resources)
-                    DrawableUtils.applyIntrinsicBoundsIfEmpty(errorDrawable)
-                    drawable.setResult(errorDrawable)
+                if (cache.remove(drawable) != null || !loaded.get()) {
+                    loaded.set(true)
+                    if (error != null && drawable.isAttached) {
+                        val errorDrawable = error.asDrawable(context.resources)
+                        DrawableUtils.applyIntrinsicBoundsIfEmpty(errorDrawable)
+                        drawable.setResult(errorDrawable)
+                    }
                 }
             }
         }

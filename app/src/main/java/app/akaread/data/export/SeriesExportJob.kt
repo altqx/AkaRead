@@ -21,6 +21,7 @@ import app.akaread.util.system.DataSyncTimeoutGuard
 import app.akaread.util.system.notificationBuilder
 import app.akaread.util.system.notificationManager
 import app.akaread.util.system.tryToSetForeground
+import kotlinx.coroutines.CancellationException
 import timber.log.Timber
 
 class SeriesExportJob(
@@ -95,6 +96,8 @@ class SeriesExportJob(
                     }.build()
             applicationContext.notificationManager.notify(NOTIFICATION_COMPLETE_ID, doneNotif)
             Result.success()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             Timber.e(e, "Series export failed")
             val failNotif =

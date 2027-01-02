@@ -41,7 +41,9 @@ class AppUpdateChecker(
                             .parseAs<List<GithubRelease>>()
                             .let { githubReleases ->
                                 val releases =
-                                    githubReleases.take(10).filter { isNewVersion(it.version) }
+                                    githubReleases.take(10).filter {
+                                        !it.downloadLinkOrNull.isNullOrBlank() && isNewVersion(it.version)
+                                    }
                                 // Check if any of the latest versions are newer than the current version
                                 val release =
                                     releases
@@ -68,8 +70,7 @@ class AppUpdateChecker(
                             .let {
                                 preferences.lastAppCheck().set(Date().time)
 
-                                // Check if latest version is newer than the current version
-                                if (isNewVersion(it.version)) {
+                                if (!it.downloadLinkOrNull.isNullOrBlank() && isNewVersion(it.version)) {
                                     AppUpdateResult.NewUpdate(it)
                                 } else {
                                     AppUpdateResult.NoNewUpdate
@@ -103,41 +104,80 @@ class AppUpdateChecker(
         versionTag: String,
         currentVersion: String = BuildConfig.VERSION_NAME,
     ): Boolean {
-        // Removes prefixes like "r" or "v"
-        val newVersion = versionTag.replace("[^\\d.-]".toRegex(), "")
-        val oldVersion = currentVersion.replace("[^\\d.-]".toRegex(), "")
-        val newPreReleaseVer = newVersion.split("-")
-        val oldPreReleaseVer = oldVersion.split("-")
-        val newSemVer = newPreReleaseVer.first().split(".").map { it.toInt() }
-        val oldSemVer = oldPreReleaseVer.first().split(".").map { it.toInt() }
+        val newParsed = parseVersion(versionTag) ?: return false
+        val oldParsed = parseVersion(currentVersion) ?: return false
 
-        oldSemVer.mapIndexed { index, i ->
-            if (newSemVer.getOrElse(index) { i } > i) {
-                return true
-            } else if (newSemVer.getOrElse(index) { i } < i) {
-                return false
+        val commonLen = minOf(newParsed.semVer.size, oldParsed.semVer.size)
+        for (index in 0 until commonLen) {
+            if (newParsed.semVer[index] != oldParsed.semVer[index]) {
+                return newParsed.semVer[index] > oldParsed.semVer[index]
             }
         }
-        // For cases of extreme patch versions (new: 1.2.3.1 vs old: 1.2.3, return true)
-        return if (newSemVer.size > oldSemVer.size) {
-            true
-        } else if (newSemVer.size < oldSemVer.size) {
-            false
-        } else {
-            // If the version numbers match, check the beta versions
-            val newPreVersion =
-                newPreReleaseVer.getOrNull(1)?.replace("[^\\d.-]".toRegex(), "")?.toIntOrNull()
-            val oldPreVersion =
-                oldPreReleaseVer.getOrNull(1)?.replace("[^\\d.-]".toRegex(), "")?.toIntOrNull()
-            when {
-                // For prod, don't bother with betas (current: 1.2.3 vs new: 1.2.3-b1)
-                oldPreVersion == null -> false
-                // For betas, always use prod builds (current: 1.2.3-b1 vs new: 1.2.3)
-                newPreVersion == null -> true
-                // For betas, higher beta ver is newer (current: 1.2.3-b1 vs new: 1.2.3-b2)
-                else -> (oldPreVersion < newPreVersion)
-            }
+        if (newParsed.semVer.size != oldParsed.semVer.size) {
+            return newParsed.semVer.size > oldParsed.semVer.size
         }
+
+        val newPre = newParsed.preReleaseTokens
+        val oldPre = oldParsed.preReleaseTokens
+        return when {
+            oldPre == null -> false
+            newPre == null -> true
+            else -> comparePreReleaseTokens(newPre, oldPre) > 0
+        }
+    }
+
+    private fun parseVersion(raw: String): ParsedVersion? {
+        val withoutBuild = raw.trim().substringBefore('+')
+        val hyphenIndex = withoutBuild.indexOf('-')
+        val corePart =
+            (if (hyphenIndex >= 0) withoutBuild.substring(0, hyphenIndex) else withoutBuild)
+                .trimStart { it.isLetter() }
+        val coreSegments = corePart.split(".")
+        if (coreSegments.isEmpty() || coreSegments.any { it.isEmpty() }) return null
+        val semVer = coreSegments.map { it.toLongOrNull() ?: return null }
+
+        val preReleaseTokens =
+            if (hyphenIndex >= 0) {
+                val preRaw = withoutBuild.substring(hyphenIndex + 1)
+                if (preRaw.isEmpty()) return null
+                val tokens = PRE_RELEASE_TOKEN_REGEX.findAll(preRaw).map { it.value }.toList()
+                if (tokens.isEmpty()) return null
+                tokens
+            } else {
+                null
+            }
+        return ParsedVersion(semVer, preReleaseTokens)
+    }
+
+    private fun comparePreReleaseTokens(
+        newTokens: List<String>,
+        oldTokens: List<String>,
+    ): Int {
+        val commonLen = minOf(newTokens.size, oldTokens.size)
+        for (index in 0 until commonLen) {
+            val newToken = newTokens[index]
+            val oldToken = oldTokens[index]
+            val newNum = newToken.toLongOrNull()
+            val oldNum = oldToken.toLongOrNull()
+            val cmp =
+                when {
+                    newNum != null && oldNum != null -> newNum.compareTo(oldNum)
+                    newNum != null -> -1
+                    oldNum != null -> 1
+                    else -> newToken.compareTo(oldToken, ignoreCase = true)
+                }
+            if (cmp != 0) return cmp
+        }
+        return newTokens.size.compareTo(oldTokens.size)
+    }
+
+    private data class ParsedVersion(
+        val semVer: List<Long>,
+        val preReleaseTokens: List<String>?,
+    )
+
+    companion object {
+        private val PRE_RELEASE_TOKEN_REGEX = Regex("\\d+|[^\\d.-]+")
     }
 }
 

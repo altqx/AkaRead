@@ -34,6 +34,7 @@ import app.akaread.util.system.notification
 import app.akaread.util.system.toInt
 import app.akaread.di.AppGraph
 import app.akaread.di.fromAppGraph
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import java.util.concurrent.TimeUnit
 
@@ -49,6 +50,8 @@ class ExtensionUpdateJob
             val pendingUpdates =
                 try {
                     api.checkForUpdates(context)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     return@coroutineScope Result.failure()
                 }

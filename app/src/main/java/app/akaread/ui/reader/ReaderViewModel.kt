@@ -79,6 +79,7 @@ import app.akaread.util.system.launchNonCancellable
 import app.akaread.util.system.localeContext
 import app.akaread.util.system.withIOContext
 import app.akaread.util.system.withUIContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -95,7 +96,6 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.ByteArrayInputStream
@@ -104,7 +104,6 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.Date
-import java.util.concurrent.CancellationException
 
 /**
  * Presenter used by the activity to perform background operations.
@@ -126,7 +125,7 @@ class ReaderViewModel(
 
     private val downloadProvider = DownloadProvider(preferences.context)
 
-    private val eventChannel = Channel<Event>()
+    private val eventChannel = Channel<Event>(Channel.BUFFERED)
     val eventFlow = eventChannel.receiveAsFlow()
 
     /**
@@ -162,6 +161,9 @@ class ReaderViewModel(
     private var autoWebtoonProbeJob: Job? = null
 
     @Volatile
+    private var pendingChapterProgressJob: Job? = null
+
+    @Volatile
     private var transientChapterReadingMode: Int? = null
 
     @Volatile
@@ -182,6 +184,7 @@ class ReaderViewModel(
      * Relay used when loading prev/next chapter needed to lock the UI (with a dialog).
      */
     private var finished = false
+    @Volatile
     private var chapterToDownload: Download? = null
 
     /**
@@ -285,6 +288,7 @@ class ReaderViewModel(
         currentChapter.requestedPage = currentChapter.chapter.last_page_read
         currentChapter.requestedPageScrollFraction = currentChapter.chapter.last_page_scroll_fraction.coerceIn(0f, 1f)
         launchIO {
+            pendingChapterProgressJob?.join()
             saveChapterProgressBlocking(currentChapter)
         }
     }
@@ -358,6 +362,8 @@ class ReaderViewModel(
                 target.state = ReaderChapter.State.Wait
                 loadChapter(currentLoader, target)
                 Result.success(true)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Throwable) {
                 Result.failure(e)
             }
@@ -434,6 +440,7 @@ class ReaderViewModel(
         val manga = manga ?: return emptyList()
         chapterItems =
             withContext(Dispatchers.IO) {
+                pendingChapterProgressJob?.join()
                 val chapterSort = ChapterSort(manga, chapterFilter, preferences)
                 val dbChapters = db.getChapters(manga).executeAsBlocking()
                 val currentChapter = getCurrentChapter()?.chapter
@@ -642,6 +649,7 @@ class ReaderViewModel(
             val sessionReadDuration = readingSessionTimer.flush(keepRunning = false, incognito = incognito)
             val clampedSession = outlierSessionTracker.flush(keepRunning = false, incognito = incognito)
             withIOContext {
+                pendingChapterProgressJob?.join()
                 saveReadingProgressBlocking(currentChapter, incognito, sessionReadDuration, clampedSession)
             }
         }
@@ -678,20 +686,32 @@ class ReaderViewModel(
 
     fun toggleBookmark(chapter: Chapter) {
         chapter.bookmark = !chapter.bookmark
-        db.updateChapterProgress(chapter).executeAsBlocking()
+        val previous = pendingChapterProgressJob
+        pendingChapterProgressJob =
+            launchIO {
+                previous?.join()
+                db.updateChapterProgress(chapter).executeAsBlocking()
+            }
     }
 
     fun toggleRead(chapter: Chapter) {
         chapter.read = !chapter.read
-        db.updateChapterProgress(chapter).executeAsBlocking()
-        if (chapter.read) {
-            categoryAutoMoveEngine.applyIfNeeded(db, manga)
-            if (preferences.removeAfterMarkedAsRead()) {
-                enqueueDeleteReadChapters(ReaderChapter(chapter))
-            } else {
-                deleteChapterIfNeeded(ReaderChapter(chapter))
+        val isRead = chapter.read
+        val currentManga = manga
+        val previous = pendingChapterProgressJob
+        pendingChapterProgressJob =
+            launchIO {
+                previous?.join()
+                db.updateChapterProgress(chapter).executeAsBlocking()
+                if (isRead) {
+                    categoryAutoMoveEngine.applyIfNeeded(db, currentManga)
+                    if (preferences.removeAfterMarkedAsRead()) {
+                        enqueueDeleteReadChapters(ReaderChapter(chapter))
+                    } else {
+                        deleteChapterIfNeeded(ReaderChapter(chapter))
+                    }
+                }
             }
-        }
     }
 
     private fun preloadNextChapterAfter(chapters: ViewerChapters) {
@@ -746,7 +766,7 @@ class ReaderViewModel(
                 }
                 return@withIOContext
             }
-            eventChannel.trySend(Event.ReloadViewerChapters)
+            eventChannel.send(Event.ReloadViewerChapters)
         }
     }
 
@@ -899,31 +919,33 @@ class ReaderViewModel(
      * @param currentChapter current chapter, which is going to be marked as read.
      */
     private fun deleteChapterIfNeeded(currentChapter: ReaderChapter) {
-        // Determine which chapter should be deleted and enqueue
         val currentChapterPosition = chapterList.indexOf(currentChapter)
         val removeAfterReadSlots = preferences.removeAfterReadSlots().get()
         val chapterToDelete = chapterList.getOrNull(currentChapterPosition - removeAfterReadSlots)
 
-        if (removeAfterReadSlots != 0 && chapterToDownload != null) {
-            downloadManager.addDownloadsToStartOfQueue(listOf(chapterToDownload!!))
+        val pendingDownload = chapterToDownload
+        if (removeAfterReadSlots != 0 && pendingDownload != null) {
+            downloadManager.addDownloadsToStartOfQueue(listOf(pendingDownload))
         } else {
             chapterToDownload = null
         }
-        // Check if deleting option is enabled and chapter exists
         if (removeAfterReadSlots != -1 && chapterToDelete != null) {
+            val currentManga = manga ?: return
             val excludedCategories = preferences.removeExcludeCategories().get().map(String::toInt)
-            if (excludedCategories.any()) {
-                val categories =
-                    db
-                        .getCategoriesForManga(manga!!)
-                        .executeAsBlocking()
-                        .mapNotNull { it.id }
-                        .ifEmpty { listOf(0) }
+            launchIO {
+                if (excludedCategories.any()) {
+                    val categories =
+                        db
+                            .getCategoriesForManga(currentManga)
+                            .executeAsBlocking()
+                            .mapNotNull { it.id }
+                            .ifEmpty { listOf(0) }
 
-                if (categories.any { it in excludedCategories }) return
+                    if (categories.any { it in excludedCategories }) return@launchIO
+                }
+
+                enqueueDeleteReadChapters(chapterToDelete)
             }
-
-            enqueueDeleteReadChapters(chapterToDelete)
         }
     }
 
@@ -939,35 +961,37 @@ class ReaderViewModel(
                 preferences.markDuplicateReadChapterAsRead().get().contains(MARK_DUPLICATE_CHAPTER_READ_EXISTING)
         if (!markDuplicateAsRead || !readerChapter.chapter.isRecognizedNumber) return
 
-        val allChapters = db.getChapters(manga).executeAsBlocking().toMutableList()
-        val mergedConfig = mergedSeriesManager.findConfigContaining(manga.url, manga.source)
-        if (mergedConfig != null && mergedConfig.settings.syncReadAcrossMerged) {
-            val linkedTargets =
-                buildList {
-                    add(mergedConfig.primaryUrl to mergedConfig.primarySourceId)
-                    mergedConfig.references.forEach { add(it.url to it.sourceId) }
+        launchIO {
+            val allChapters = db.getChapters(manga).executeAsBlocking().toMutableList()
+            val mergedConfig = mergedSeriesManager.findConfigContaining(manga.url, manga.source)
+            if (mergedConfig != null && mergedConfig.settings.syncReadAcrossMerged) {
+                val linkedTargets =
+                    buildList {
+                        add(mergedConfig.primaryUrl to mergedConfig.primarySourceId)
+                        mergedConfig.references.forEach { add(it.url to it.sourceId) }
+                    }
+                linkedTargets.forEach { (url, sourceId) ->
+                    if (url == manga.url && sourceId == manga.source) return@forEach
+                    val linkedManga = db.getManga(url, sourceId).executeAsBlocking() ?: return@forEach
+                    allChapters += db.getChapters(linkedManga).executeAsBlocking()
                 }
-            linkedTargets.forEach { (url, sourceId) ->
-                if (url == manga.url && sourceId == manga.source) return@forEach
-                val linkedManga = db.getManga(url, sourceId).executeAsBlocking() ?: return@forEach
-                allChapters += db.getChapters(linkedManga).executeAsBlocking()
             }
-        }
 
-        val duplicateUnreadChapters =
-            ScanlatorPriorityEngine.syncReadFlagsAcrossDuplicates(
-                updatedChapters = listOf(readerChapter.chapter),
-                allSeriesChapters = allChapters,
-            )
-        if (duplicateUnreadChapters.isEmpty()) return
+            val duplicateUnreadChapters =
+                ScanlatorPriorityEngine.syncReadFlagsAcrossDuplicates(
+                    updatedChapters = listOf(readerChapter.chapter),
+                    allSeriesChapters = allChapters,
+                )
+            if (duplicateUnreadChapters.isEmpty()) return@launchIO
 
-        db.updateChaptersProgress(duplicateUnreadChapters).executeAsBlocking()
+            db.updateChaptersProgress(duplicateUnreadChapters).executeAsBlocking()
 
-        if (preferences.removeAfterReadSlots().get() != -1) {
-            val downloadedDuplicates =
-                duplicateUnreadChapters.filter { it.manga_id == manga.id && downloadManager.isChapterDownloaded(it, manga) }
-            if (downloadedDuplicates.isNotEmpty()) {
-                downloadManager.enqueueDeleteChapters(downloadedDuplicates, manga)
+            if (preferences.removeAfterReadSlots().get() != -1) {
+                val downloadedDuplicates =
+                    duplicateUnreadChapters.filter { it.manga_id == manga.id && downloadManager.isChapterDownloaded(it, manga) }
+                if (downloadedDuplicates.isNotEmpty()) {
+                    downloadManager.enqueueDeleteChapters(downloadedDuplicates, manga)
+                }
             }
         }
     }
@@ -979,6 +1003,7 @@ class ReaderViewModel(
         val sessionReadDuration = readingSessionTimer.flush(keepRunning = false, incognito = incognito)
         val clampedSession = outlierSessionTracker.flush(keepRunning = false, incognito = incognito)
         launchIO {
+            pendingChapterProgressJob?.join()
             saveReadingProgressBlocking(readerChapter, incognito, sessionReadDuration, clampedSession)
         }
     }
@@ -1161,16 +1186,15 @@ class ReaderViewModel(
         autoWebtoonProbeJob?.cancel()
         transientChapterReadingMode = null
         transientChapterId = null
+        manga.readingModeType = readingModeType
+        if (ReadingModeType.isWebtoonType(readingModeType)) {
+            manga.isAutoWebtoonDeclined = false
+        }
 
-        runBlocking(Dispatchers.IO) {
-            manga.readingModeType = readingModeType
-            if (ReadingModeType.isWebtoonType(readingModeType)) {
-                manga.isAutoWebtoonDeclined = false
-            }
+        viewModelScope.launch(Dispatchers.IO) {
             db.updateViewerFlags(manga).executeAsBlocking()
             val currChapters = state.value.viewerChapters
             if (currChapters != null) {
-                // Save current page
                 val currChapter = currChapters.currChapter
                 currChapter.requestedPage = currChapter.chapter.last_page_read
                 currChapter.requestedPageScrollFraction =
@@ -1269,26 +1293,41 @@ class ReaderViewModel(
 
     private suspend fun decodePageDimensions(page: ReaderPage): PageDimensions? {
         val loaderDims =
-            runCatching { page.chapter.pageLoader?.getPageDimensions(page.index) }.getOrNull()
+            try {
+                page.chapter.pageLoader?.getPageDimensions(page.index)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                null
+            }
         if (loaderDims != null && loaderDims.first > 0 && loaderDims.second > 0) {
             return PageDimensions(pageIndex = page.index, width = loaderDims.first, height = loaderDims.second)
         }
+        currentCoroutineContext().ensureActive()
         val streamProvider = page.stream ?: return null
         val dims =
-            runCatching {
+            try {
                 streamProvider().use { input ->
                     ImageDecoder.open(input).use { decoder ->
                         decoder.width to decoder.height
                     }
                 }
-            }.getOrNull()
-                ?: runCatching {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                null
+            }
+                ?: try {
                     streamProvider().use { input ->
                         val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                         BitmapFactory.decodeStream(input, null, options)
                         options.outWidth to options.outHeight
                     }
-                }.getOrNull()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    null
+                }
                 ?: return null
         if (dims.first <= 0 || dims.second <= 0) return null
         return PageDimensions(pageIndex = page.index, width = dims.first, height = dims.second)
@@ -1344,8 +1383,7 @@ class ReaderViewModel(
      */
     fun setMangaOrientationType(rotationType: Int) {
         val manga = manga ?: return
-        this.manga?.orientationType = rotationType
-        db.updateViewerFlags(manga).executeAsBlocking()
+        manga.orientationType = rotationType
 
         Timber.i("Manga orientation is ${manga.orientationType}")
 

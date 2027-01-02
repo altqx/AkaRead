@@ -716,7 +716,7 @@ fun PanelMarqueeCropOverlay(
                     .padding(horizontal = if (scrollableWebtoon) 6.dp else 20.dp, vertical = 8.dp)
                     .clipToBounds()
                     .onSizeChanged { stageSize = it }
-                    .pointerInput(scrollableWebtoon, webtoonMetrics, stageSize, touchSlopPx, minVerticalSpan) {
+                    .pointerInput(scrollableWebtoon, webtoonMetrics, stageSize, effectiveW, effectiveH, touchSlopPx, minVerticalSpan) {
                         detectDragGestures(
                             onDragStart = { start ->
                                 val bounds =

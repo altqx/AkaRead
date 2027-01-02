@@ -18,6 +18,7 @@ import app.akaread.ui.base.controller.compose.ComposeDialogController
 import app.akaread.util.system.toast
 import app.akaread.util.system.withIOContext
 import app.akaread.widget.preference.compose.TrackLoginDialogContent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -108,6 +109,8 @@ class TrackLoginDialog(
                 isLoggingIn = false
                 dismissShowingDialog()
                 hostActivity.toast(R.string.successfully_logged_in)
+            } catch (e: CancellationException) {
+                throw e
             } catch (error: Exception) {
                 Timber.e(error)
                 errorResult()

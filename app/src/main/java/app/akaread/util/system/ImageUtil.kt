@@ -367,9 +367,10 @@ object ImageUtil {
             var blackStreak = false
             var whiteStrak = false
             val notOffset = x == left || x == right
+            val offsetCoordX = (x + if (x < image.width / 2) -offsetX else offsetX).coerceIn(0, image.width - 1)
             for ((index, y) in (0 until image.height step image.height / 25).withIndex()) {
                 val pixel = image.getPixel(x, y)
-                val pixelOff = image.getPixel(x + (if (x < image.width / 2) -offsetX else offsetX), y)
+                val pixelOff = image.getPixel(offsetCoordX, y)
                 if (pixel.isWhite) {
                     whitePixelsStreak++
                     whitePixels++
@@ -633,12 +634,12 @@ object ImageUtil {
                     0,
                     0,
                     result.width,
-                    result.height / 2,
+                    height,
                 )
             val lowerPart =
                 Rect(
                     0,
-                    result.height / 2 + gap,
+                    height + gap,
                     result.width,
                     result.height,
                 )

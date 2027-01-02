@@ -91,7 +91,7 @@ class RecentsPresenter(
         super.onCreate()
         downloadManager.addListener(this)
         DownloadJob.downloadFlow.onEach(::downloadStatusChanged).launchIn(presenterScope)
-        LibraryUpdateJob.updateFlow.onEach(::onUpdateManga).launchIn(presenterScope)
+        LibraryUpdateJob.updateFlow.onEach { withUIContext { onUpdateManga(it) } }.launchIn(presenterScope)
         if (lastRecents != null) {
             if (recentItems.isEmpty() && lastRecentsType == viewType) {
                 recentItems = lastRecents ?: emptyList()
@@ -104,8 +104,10 @@ class RecentsPresenter(
             presenterScope.launch {
                 downloadManager.awaitDownloadCacheReady()
                 if (viewType.isUpdates && preferences.filterUpdatesDownloaded().get() != TriStateFilterState.IGNORE) {
-                    resetOffsets()
-                    getRecents()
+                    withUIContext {
+                        resetOffsets()
+                        getRecents()
+                    }
                 } else {
                     setDownloadedChapters(recentItems)
                     withContext(Dispatchers.Main) { view?.showLists(recentItems, false) }
@@ -121,8 +123,10 @@ class RecentsPresenter(
                 .asFlow()
                 .drop(1)
                 .onEach {
-                    resetOffsets()
-                    getRecents()
+                    withUIContext {
+                        resetOffsets()
+                        getRecents()
+                    }
                 }.launchIn(presenterScope)
         }
         listOf(
@@ -136,8 +140,10 @@ class RecentsPresenter(
                 .drop(1)
                 .onEach {
                     if (viewType.isUpdates) {
-                        resetOffsets()
-                        getRecents()
+                        withUIContext {
+                            resetOffsets()
+                            getRecents()
+                        }
                     }
                 }.launchIn(presenterScope)
         }
@@ -695,15 +701,15 @@ class RecentsPresenter(
                 if (hadPending) {
                     getRecents()
                 }
-                presenterScope.launchUI { view?.setRefreshing(false) }
+                view?.setRefreshing(false)
             }
             LibraryUpdateJob.STARTING_UPDATE_SOURCE -> {
-                presenterScope.launchUI { view?.setRefreshing(true) }
+                view?.setRefreshing(true)
             }
             else -> {
                 libraryUpdateDebounceJob?.cancel()
                 libraryUpdateDebounceJob =
-                    presenterScope.launch {
+                    presenterScope.launchUI {
                         delay(300)
                         getRecents()
                     }
@@ -721,11 +727,13 @@ class RecentsPresenter(
         update: Boolean = true,
     ) {
         val source = AppGraph.get().sourceManager.getOrStub(manga.source)
-        launchIO {
+        presenterScope.launchIO {
             downloadManager.deleteChapters(listOf(chapter), manga, source, true)
             if (viewType.isUpdates && preferences.filterUpdatesDownloaded().get() != TriStateFilterState.IGNORE) {
-                resetOffsets()
-                getRecents()
+                withUIContext {
+                    resetOffsets()
+                    getRecents()
+                }
             }
         }
         if (update) {
@@ -815,7 +823,9 @@ class RecentsPresenter(
                     categoryAutoMoveEngine.applyIfNeeded(db, series)
                 }
             }
-            getRecents()
+            withUIContext {
+                getRecents()
+            }
         }
     }
 
@@ -850,7 +860,9 @@ class RecentsPresenter(
                     downloadManager.deleteChapters(group.map { it.second }, manga, source, false)
                 }
             }
-            getRecents()
+            withUIContext {
+                getRecents()
+            }
         }
     }
 
@@ -862,7 +874,9 @@ class RecentsPresenter(
         presenterScope.launch(Dispatchers.IO) {
             chapters.forEach { it.bookmark = bookmarked }
             db.updateChaptersProgress(chapters).executeAsBlocking()
-            getRecents()
+            withUIContext {
+                getRecents()
+            }
         }
     }
 
@@ -914,10 +928,14 @@ class RecentsPresenter(
      * @param history history belonging to chapter
      */
     fun removeFromHistory(history: History) {
-        history.last_read = 0L
-        history.time_read = 0L
-        db.upsertHistoryLastRead(history).executeAsBlocking()
-        getRecents()
+        presenterScope.launchIO {
+            history.last_read = 0L
+            history.time_read = 0L
+            db.upsertHistoryLastRead(history).executeAsBlocking()
+            withUIContext {
+                getRecents()
+            }
+        }
     }
 
     /**
@@ -925,13 +943,17 @@ class RecentsPresenter(
      * @param mangaId id of manga
      */
     fun removeAllFromHistory(mangaId: Long) {
-        val history = db.getHistoryByMangaId(mangaId).executeAsBlocking()
-        history.forEach {
-            it.last_read = 0L
-            it.time_read = 0L
+        presenterScope.launchIO {
+            val history = db.getHistoryByMangaId(mangaId).executeAsBlocking()
+            history.forEach {
+                it.last_read = 0L
+                it.time_read = 0L
+            }
+            db.upsertHistoryLastRead(history).executeAsBlocking()
+            withUIContext {
+                getRecents()
+            }
         }
-        db.upsertHistoryLastRead(history).executeAsBlocking()
-        getRecents()
     }
 
     fun requestNext() {

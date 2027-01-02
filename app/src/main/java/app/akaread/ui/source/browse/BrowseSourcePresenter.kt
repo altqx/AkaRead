@@ -34,7 +34,10 @@ import app.akaread.util.manga.duplicateLibraryMangaIds
 import app.akaread.util.system.launchIO
 import app.akaread.util.system.withUIContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableJob
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.asFlow
 import kotlinx.coroutines.flow.catch
 import app.akaread.di.AppGraph
@@ -42,6 +45,8 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.onSubscription
+import kotlinx.coroutines.launch
 import timber.log.Timber
 
 /**
@@ -100,6 +105,8 @@ open class BrowseSourcePresenter(
     private lateinit var pager: Pager
     private var pagerJob: Job? = null
     private var sourceLoadJob: Job? = null
+    private val initLock = Any()
+    private var initMangasJob: CompletableJob = SupervisorJob(presenterScope.coroutineContext[Job])
 
     /**
      * Subscription for one request from the pager.
@@ -225,27 +232,37 @@ open class BrowseSourcePresenter(
         this.query = query
         this.appliedFilters = filters
 
-        pager =
+        val currentPager =
             createPager(
                 query,
                 filters.takeIf { it.isNotEmpty() || query.isBlank() }
                     ?: safeGetFilterList(),
             )
+        pager = currentPager
 
         val sourceId = source.id
 
         val browseAsList = prefs.browseAsList()
         val sourceListType = prefs.libraryLayout()
         val outlineCovers = prefs.outlineOnCovers()
+
+        nextPageJob?.cancel()
+        pagerJob?.cancel()
+        val pagerInitJob = resetInitializeMangasJob()
         items.clear()
 
-        pagerJob?.cancel()
         pagerJob =
             presenterScope.launchIO {
                 val seenKeys = HashSet<Any>()
-                pager
+                currentPager
                     .results()
-                    .onEach { (page, second) ->
+                    .onSubscription {
+                        withUIContext {
+                            if (pager === currentPager) {
+                                requestNext()
+                            }
+                        }
+                    }.onEach { (page, second) ->
                         try {
                             val rawMangas =
                                 networkToLocalMangas(second, sourceId)
@@ -262,7 +279,7 @@ open class BrowseSourcePresenter(
                                     keySelector = ::browseMangaDedupKey,
                                 )
                             if (mangas.isNotEmpty()) {
-                                initializeMangas(mangas)
+                                initializeMangas(mangas, pagerInitJob)
                             }
                             val duplicateIds =
                                 if (mangas.isNotEmpty() && prefs.showDuplicateInLibraryItems().get()) {
@@ -284,13 +301,13 @@ open class BrowseSourcePresenter(
                                 this@BrowseSourcePresenter.items.addAll(pageItems)
                                 view?.onAddPage(page, pageItems)
                             }
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (error: Exception) {
                             Timber.e(error)
                         }
                     }.collect()
             }
-
-        requestNext()
     }
 
     /**
@@ -335,13 +352,27 @@ open class BrowseSourcePresenter(
         sourceId: Long,
     ): Manga = db.networkToLocalMangas(listOf(sManga), sourceId, updateBlankTitle = true).executeAsBlocking().first()
 
+    private fun resetInitializeMangasJob(): CompletableJob =
+        synchronized(initLock) {
+            initMangasJob.cancel()
+            SupervisorJob(presenterScope.coroutineContext[Job]).also { initMangasJob = it }
+        }
+
     /**
      * Initialize a list of manga.
      *
      * @param mangas the list of manga to initialize.
      */
     fun initializeMangas(mangas: List<Manga>) {
-        presenterScope.launchIO {
+        val parentJob = synchronized(initLock) { initMangasJob }
+        initializeMangas(mangas, parentJob)
+    }
+
+    private fun initializeMangas(
+        mangas: List<Manga>,
+        parentJob: Job,
+    ) {
+        presenterScope.launch(Dispatchers.IO + parentJob) {
             mangas
                 .asFlow()
                 .filter { it.thumbnail_url == null && !it.initialized }

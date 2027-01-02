@@ -524,37 +524,40 @@ private fun ExpressiveSeekTrack(
                     val rawInitial = (downAxis / axisLength).coerceIn(0f, 1f)
                     var workingValue = if (currentReversed) 1f - rawInitial else rawInitial
                     currentOnDragStateChange(true, false)
-                    currentOnValueChange(workingValue)
+                    try {
+                        currentOnValueChange(workingValue)
 
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            change.consume()
-                            break
-                        }
-                        val posAxis = if (vertical) change.position.y else change.position.x
-                        val posPerp = if (vertical) change.position.x else change.position.y
-                        val deltaAxis = posAxis - lastAxis
-                        lastAxis = posAxis
-                        val perpDist = abs(posPerp - downPerp)
-                        val scale =
-                            if (currentSupportFine) {
-                                computeFineScrubScale(perpDist, fineThresholdPx)
-                            } else {
-                                1f
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                change.consume()
+                                break
                             }
-                        val fineActive = scale < 0.99f
-                        currentOnDragStateChange(true, fineActive)
-                        if (deltaAxis != 0f) {
-                            val signedDelta = if (currentReversed) -deltaAxis else deltaAxis
-                            workingValue =
-                                (workingValue + (signedDelta / axisLength) * scale).coerceIn(0f, 1f)
-                            currentOnValueChange(workingValue)
+                            val posAxis = if (vertical) change.position.y else change.position.x
+                            val posPerp = if (vertical) change.position.x else change.position.y
+                            val deltaAxis = posAxis - lastAxis
+                            lastAxis = posAxis
+                            val perpDist = abs(posPerp - downPerp)
+                            val scale =
+                                if (currentSupportFine) {
+                                    computeFineScrubScale(perpDist, fineThresholdPx)
+                                } else {
+                                    1f
+                                }
+                            val fineActive = scale < 0.99f
+                            currentOnDragStateChange(true, fineActive)
+                            if (deltaAxis != 0f) {
+                                val signedDelta = if (currentReversed) -deltaAxis else deltaAxis
+                                workingValue =
+                                    (workingValue + (signedDelta / axisLength) * scale).coerceIn(0f, 1f)
+                                currentOnValueChange(workingValue)
+                            }
+                            change.consume()
                         }
-                        change.consume()
+                    } finally {
+                        currentOnFinished()
                     }
-                    currentOnFinished()
                 }
             },
     ) {

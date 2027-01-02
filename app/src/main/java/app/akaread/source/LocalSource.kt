@@ -305,7 +305,7 @@ class LocalSource(
             baseDirs: List<File>,
             manga: SManga,
             json: Json = defaultJson,
-            readChapterComicInfo: (File) -> ByteArray? = ::readChapterComicInfoBytes,
+            readChapterComicInfo: (File) -> ByteArray? = { readChapterComicInfoBytes(it, manga.url) },
             onLanguage: (String) -> Unit = {},
         ): SManga {
             val mangaDirs = baseDirs.mapNotNull { resolveSafeChild(it, manga.url) }.filter { it.isDirectory }
@@ -335,6 +335,7 @@ class LocalSource(
                 obj.lang?.let(onLanguage)
                 val updated =
                     SManga.create().apply {
+                        url = manga.url
                         title = obj.title ?: manga.title
                         author = obj.author ?: manga.author
                         artist = obj.artist ?: manga.artist
@@ -430,7 +431,10 @@ class LocalSource(
                 else -> null
             }
 
-        private fun readChapterComicInfoBytes(chapterFile: File): ByteArray? =
+        private fun readChapterComicInfoBytes(
+            chapterFile: File,
+            seriesUrl: String? = null,
+        ): ByteArray? =
             when (val format = resolveFormat(chapterFile)) {
                 is Format.Directory ->
                     format.file
@@ -440,7 +444,7 @@ class LocalSource(
                         ?.inputStream()
                         ?.use { it.readBytesCapped() }
                 is Format.Archive -> {
-                    val passphrases = vaultPassphrasesFor(format.file, null)
+                    val passphrases = vaultPassphrasesFor(format.file, seriesUrl)
                     try {
                         format.file.archiveReader(passphrases = passphrases).use { reader ->
                             val entryName = reader.useEntries { entries -> ArchiveFormat.findComicInfoEntry(entries)?.name }
@@ -537,6 +541,7 @@ class LocalSource(
 
         private fun SManga.copyWithComicInfo(comicInfo: ComicInfo): SManga =
             SManga.create().apply {
+                url = this@copyWithComicInfo.url
                 title = this@copyWithComicInfo.title
                 author = this@copyWithComicInfo.author
                 artist = this@copyWithComicInfo.artist
@@ -649,7 +654,7 @@ class LocalSource(
                             }
                         }.onFailure { Timber.e(it, "Failed to read EPUB metadata for ${chapterFile.name}") }
                     } else {
-                        runCatching { readChapterComicInfoBytes(chapterFile) }
+                        runCatching { readChapterComicInfoBytes(chapterFile, manga.url) }
                             .onFailure { Timber.e(it, "Failed to read $COMIC_INFO_FILE for ${chapterFile.name}") }
                             .getOrNull()
                             ?.let { bytes -> ComicInfo.parse(bytes.inputStream()) }
@@ -836,6 +841,7 @@ class LocalSource(
             val baseManga =
                 if (manga.thumbnail_url.isNullOrBlank() && existingCover != null) {
                     SManga.create().apply {
+                        url = manga.url
                         title = manga.title
                         author = manga.author
                         artist = manga.artist
@@ -935,7 +941,7 @@ class LocalSource(
         val mangaDir = chapterFile.parentFile ?: return null
         val baseDir = mangaDir.parentFile ?: baseDirs.firstOrNull() ?: return null
         val format = resolveFormat(chapterFile) ?: return null
-        return openFirstChapterImage(format) { stream ->
+        return openFirstChapterImage(format, manga.url) { stream ->
             writeCoverFile(
                 baseDir = baseDir,
                 mangaDirName = mangaDir.name,
@@ -947,6 +953,7 @@ class LocalSource(
 
     private fun <T> openFirstChapterImage(
         format: Format,
+        seriesUrl: String?,
         block: (InputStream) -> T,
     ): T? =
         when (format) {
@@ -960,7 +967,7 @@ class LocalSource(
                     ?.inputStream()
                     ?.use(block)
             is Format.Archive -> {
-                val passphrases = vaultPassphrasesFor(format.file, null)
+                val passphrases = vaultPassphrasesFor(format.file, seriesUrl)
                 try {
                     format.file.archiveReader(passphrases = passphrases).use { reader ->
                         val entry =

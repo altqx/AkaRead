@@ -199,7 +199,7 @@ class SettingsDownloadController : ComposeSettingsController() {
                 intListPreference(activity) {
                     bindTo(preferences.deleteRemovedChapters())
                     titleRes = R.string.delete_removed_chapters
-                    summary = activity?.getString(R.string.delete_downloaded_if_removed_online)
+                    summaryRes = R.string.delete_downloaded_if_removed_online
                     entriesRes =
                         arrayOf(
                             R.string.ask_on_chapters_page,

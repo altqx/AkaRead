@@ -2089,4 +2089,5 @@
     <string name="net_cookies_select_source">Select a Source to inspect</string>
     <string name="net_cookies_import_file">Import from file</string>
     <string name="net_cookies_copy">Copy</string>
+    <string name="brightness">Brightness</string>
 </resources>

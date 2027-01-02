@@ -349,8 +349,11 @@ object AdBlockRuleParser {
         start: Int,
         end: Int,
     ): Int {
-        val idx = s.indexOf(ch, start)
-        return if (idx in start until end) idx else -1
+        val limit = end.coerceAtMost(s.length)
+        for (i in start.coerceAtLeast(0) until limit) {
+            if (s[i] == ch) return i
+        }
+        return -1
     }
 
     private fun isAsciiRegexWhitespace(c: Char): Boolean =
@@ -481,10 +484,17 @@ class WebViewAdBlockEngine(
         val dir = cacheDir ?: return 0
         dir.mkdirs()
         val urls = parseFilterListUrls(rawUrls)
-        dir.listFiles { file -> file.isFile && file.name.endsWith(".txt") }?.forEach { it.delete() }
+        if (urls.isEmpty()) {
+            synchronized(loadLock) {
+                dir.listFiles { file -> file.isFile && file.name.endsWith(".txt") }?.forEach { it.delete() }
+                indexRef.set(AdBlockRuleParser.parse(emptyList(), includeBuiltInBaseline = true))
+                cachedListsLoaded = true
+            }
+            return 0
+        }
 
         val downloaded = mutableListOf<String>()
-        urls.forEachIndexed { idx, url ->
+        for (url in urls) {
             val request = Request.Builder().url(url).build()
             runCatching {
                 client.newCall(request).execute().use { response ->
@@ -493,13 +503,41 @@ class WebViewAdBlockEngine(
                     if (source.request(MAX_LIST_BYTES)) {
                         throw IOException("Filter list exceeds $MAX_LIST_BYTES bytes")
                     }
-                    val text = source.readUtf8()
-                    File(dir, "list_$idx.txt").writeText(text)
-                    downloaded += text
+                    downloaded += source.readUtf8()
                 }
             }
         }
-        loadFromStrings(downloaded, includeBuiltInBaseline = true)
+        if (downloaded.isEmpty()) {
+            ensureCachedListsLoaded()
+            return 0
+        }
+
+        val parsed = AdBlockRuleParser.parse(downloaded, includeBuiltInBaseline = true)
+        synchronized(loadLock) {
+            val writtenNames = HashSet<String>(downloaded.size)
+            downloaded.forEachIndexed { idx, text ->
+                val targetName = "list_$idx.txt"
+                val target = File(dir, targetName)
+                val temp = File(dir, "$targetName.tmp")
+                runCatching {
+                    temp.writeText(text)
+                    if (!temp.renameTo(target)) {
+                        target.writeText(text)
+                        temp.delete()
+                    }
+                    writtenNames += targetName
+                }.onFailure {
+                    temp.delete()
+                }
+            }
+            if (writtenNames.isNotEmpty()) {
+                dir
+                    .listFiles { file -> file.isFile && file.name.endsWith(".txt") && file.name !in writtenNames }
+                    ?.forEach { it.delete() }
+            }
+            indexRef.set(parsed)
+            cachedListsLoaded = true
+        }
         return downloaded.size
     }
 

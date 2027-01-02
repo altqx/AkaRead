@@ -65,35 +65,35 @@ class KavitaApi internal constructor(
                 "$apiUrl/Plugin/authenticate?apiKey=$apiKey&pluginName=Tachiyomi-Kavita",
                 body = "{}".toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull()),
             )
-        try {
-            client.newCall(request).execute().use {
-                when (it.code) {
-                    200 -> return with(json) { it.parseAs<AuthenticationDto>().token }
-                    401 -> {
-                        Timber.w("Unauthorized / api key not valid: Cleaned api URL: $apiUrl, Api key is empty: ${apiKey.isEmpty()}")
-                        throw IOException("Unauthorized / api key not valid")
+        val statusCode =
+            try {
+                client.newCall(request).execute().use {
+                    if (it.code == 200) {
+                        return with(json) { it.parseAs<AuthenticationDto>().token }
                     }
-                    500 -> {
-                        Timber.w("Error fetching JWT token. Cleaned api URL: $apiUrl, Api key is empty: ${apiKey.isEmpty()}")
-                        throw IOException("Error fetching JWT token")
-                    }
-                    else -> {}
+                    it.code
                 }
+            } catch (e: SocketTimeoutException) {
+                Timber.w(
+                    "Could not fetch JWT token. Probably due to connectivity issue or the url '$apiUrl' is not available, skipping",
+                )
+                return null
+            } catch (e: Exception) {
+                Timber.e(e, "Unhandled exception fetching JWT token for url: '$apiUrl'")
+                throw (e as? IOException ?: IOException(e))
             }
-            // Not sure which one to catch
-        } catch (e: SocketTimeoutException) {
-            Timber.w(
-                "Could not fetch JWT token. Probably due to connectivity issue or the url '$apiUrl' is not available, skipping",
-            )
-            return null
-        } catch (e: Exception) {
-            Timber.e(
-                "Unhandled exception fetching JWT token for url: '$apiUrl'",
-            )
-            throw IOException(e)
-        }
 
-        return null
+        when (statusCode) {
+            401 -> {
+                Timber.w("Unauthorized / api key not valid: Cleaned api URL: $apiUrl, Api key is empty: ${apiKey.isEmpty()}")
+                throw IOException("Unauthorized / api key not valid")
+            }
+            500 -> {
+                Timber.w("Error fetching JWT token. Cleaned api URL: $apiUrl, Api key is empty: ${apiKey.isEmpty()}")
+                throw IOException("Error fetching JWT token")
+            }
+            else -> return null
+        }
     }
 
     private fun getApiVolumesUrl(url: String): String = "${getApiFromUrl(url)}/Series/volumes?seriesId=${getIdFromUrl(url)}"
@@ -167,7 +167,7 @@ class KavitaApi internal constructor(
                     }
 
                 serieDto.toTrack().apply {
-                    cover_url = serieDto.thumbnail_url.toString()
+                    cover_url = serieDto.thumbnail_url.orEmpty()
                     tracking_url = url
                     total_chapters = totalChapters
 

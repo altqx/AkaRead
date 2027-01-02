@@ -1,24 +1,34 @@
 package app.akaread.data.track.kitsu
 
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.util.Locale
 
 object KitsuDateHelper {
-    private const val pattern = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"
-    private val formatter = SimpleDateFormat(pattern, Locale.ENGLISH)
+    private val formatter =
+        DateTimeFormatter
+            .ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.ENGLISH)
+            .withZone(ZoneOffset.UTC)
 
     fun convert(dateValue: Long): String? {
         if (dateValue <= 0L) return null
 
-        return formatter.format(Date(dateValue))
+        return formatter.format(Instant.ofEpochMilli(dateValue))
     }
 
     fun parse(dateString: String?): Long {
-        if (dateString == null) return 0L
+        if (dateString.isNullOrBlank()) return 0L
 
-        val dateValue = formatter.parse(dateString)
-
-        return dateValue?.time ?: return 0
+        return try {
+            OffsetDateTime
+                .parse(dateString, DateTimeFormatter.ISO_OFFSET_DATE_TIME)
+                .toInstant()
+                .toEpochMilli()
+        } catch (_: DateTimeParseException) {
+            0L
+        }
     }
 }

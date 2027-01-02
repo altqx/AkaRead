@@ -7,6 +7,7 @@ import app.akaread.source.SourceManager
 import app.akaread.util.system.executeOnIO
 import app.akaread.util.view.DeferredField
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlin.coroutines.CoroutineContext
 
@@ -21,7 +22,7 @@ class MigratingManga(
     // <MAX, PROGRESS>
 //    val progress = ConflatedBroadcastChannel(1 to 0)
 
-    val migrationJob = parentContext + SupervisorJob() + Dispatchers.Default
+    val migrationJob = parentContext + SupervisorJob(parentContext[Job]) + Dispatchers.Default
 
     var migrationStatus: Int = MigrationStatus.RUNNUNG
 

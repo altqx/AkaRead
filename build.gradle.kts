@@ -71,6 +71,7 @@ tasks.register("testAllUnitTests") {
         ":core:database:testDebugUnitTest",
         ":core:navigation:testDebugUnitTest",
         ":domain:chapter:testDebugUnitTest",
+        ":extension-abi:testDebugUnitTest",
         ":app:testDevDebugUnitTest",
     )
 }

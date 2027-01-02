@@ -36,6 +36,7 @@ import app.akaread.util.view.isCollapsed
 import app.akaread.util.view.isExpanded
 import app.akaread.util.view.isHidden
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
@@ -409,37 +410,44 @@ class FilterBottomSheet
         }
 
         var checked = false
+        private var checkingManhwa = false
 
         suspend fun checkForManhwa(sourceManager: SourceManager) {
-            if (checked) return
-            withIOContext {
-                val libraryManga = controller?.presenter?.allLibraryItems ?: return@withIOContext
-                checked = true
-                var types = mutableSetOf<Int>()
-                libraryManga.forEach {
-                    when (it.manga.seriesType(sourceManager = sourceManager)) {
-                        Manga.TYPE_MANHWA, Manga.TYPE_WEBTOON -> types.add(R.string.manhwa)
-                        Manga.TYPE_MANHUA -> types.add(R.string.manhua)
-                        Manga.TYPE_COMIC -> types.add(R.string.comic)
+            val libraryManga =
+                withUIContext {
+                    if (checked || checkingManhwa) return@withUIContext null
+                    val items = controller?.presenter?.allLibraryItems
+                    if (items.isNullOrEmpty()) return@withUIContext null
+                    checkingManhwa = true
+                    items
+                } ?: return
+            try {
+                val sortedTypes =
+                    withIOContext {
+                        val types = mutableSetOf<Int>()
+                        for (item in libraryManga) {
+                            when (item.manga.seriesType(sourceManager = sourceManager)) {
+                                Manga.TYPE_MANHWA, Manga.TYPE_WEBTOON -> types.add(R.string.manhwa)
+                                Manga.TYPE_MANHUA -> types.add(R.string.manhua)
+                                Manga.TYPE_COMIC -> types.add(R.string.comic)
+                            }
+                            if (types.size == 3) break
+                        }
+                        val order = arrayOf(R.string.manhwa, R.string.manhua, R.string.comic)
+                        types.sortedBy { order.indexOf(it) }
                     }
-                    if (types.size == 3) return@forEach
-                }
-                val sortedTypes = arrayOf(R.string.manhwa, R.string.manhua, R.string.comic)
-                types = types.sortedBy { sortedTypes.indexOf(it) }.toMutableSet()
-                if (types.isNotEmpty()) {
-                    launchUI {
+                withUIContext {
+                    if (checked) return@withUIContext
+                    checked = true
+                    if (sortedTypes.isNotEmpty() && mangaType == null) {
                         val mangaType = inflate(R.layout.filter_tag_group) as FilterTagGroup
                         mangaType.setup(
                             this@FilterBottomSheet,
                             R.string.manga,
-                            *types.toTypedArray(),
+                            *sortedTypes.toTypedArray(),
                         )
                         this@FilterBottomSheet.mangaType = mangaType
-                        reorderFilters()
-                        reSortViews()
                     }
-                }
-                withUIContext {
                     mangaType?.setState(
                         when (preferences.filterMangaType().get()) {
                             Manga.TYPE_MANGA -> context.getString(R.string.manga)
@@ -451,6 +459,10 @@ class FilterBottomSheet
                     )
                     reorderFilters()
                     reSortViews()
+                }
+            } finally {
+                withContext(NonCancellable + Dispatchers.Main.immediate) {
+                    checkingManhwa = false
                 }
             }
         }
@@ -570,6 +582,9 @@ class FilterBottomSheet
                     } else if (!(view == unreadProgress || view == unread)) {
                         setFilterPreference(view, index)
                     }
+                }
+                if (!setUnread && views.any { it == unreadProgress || it == unread }) {
+                    preferences.filterUnread().set(0)
                 }
                 reSortViews()
                 onGroupClicked(ACTION_FILTER)

@@ -53,16 +53,18 @@ import app.akaread.util.system.executeOnIO
 import app.akaread.util.system.launchIO
 import app.akaread.util.system.launchUI
 import app.akaread.util.system.withUIContext
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.util.Calendar
+import java.util.Collections
 import java.util.Date
+import java.util.IdentityHashMap
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.roundToInt
@@ -141,35 +143,70 @@ class LibraryPresenter(
         get() = sectionedLibraryItems
     var currentCategory = -1
         private set
+    private class LibraryMetadataCache(
+        val items: List<LibraryItem>,
+        val earliestDateAdded: Long?,
+        val availableSeriesTypes: List<String>,
+    )
+
+    private val libraryItemsLock = Any()
+    private var metadataCacheJob: Job? = null
+
+    @Volatile
+    private var metadataCache: LibraryMetadataCache? = null
+
+    private val pendingMarkReadChapters =
+        Collections.synchronizedMap(
+            IdentityHashMap<HashMap<Manga, List<Chapter>>, CompletableDeferred<Map<Manga, List<Chapter>>>>(),
+        )
+
+    @Volatile
     var allLibraryItems: List<LibraryItem> = emptyList()
         private set(value) {
-            field = value
-            availableSeriesTypesCache = null
-            presenterScope.launchIO {
-                earliestDateAddedCache =
-                    allLibraryItems
-                        .mapNotNull { it.manga.date_added.takeIf { added -> added > 0L } }
-                        .minOrNull()
-                availableSeriesTypesCache =
-                    allLibraryItems.map { it.manga.seriesType(context, sourceManager) }.distinct()
+            synchronized(libraryItemsLock) {
+                field = value
+                metadataCache = null
+                metadataCacheJob?.cancel()
+                metadataCacheJob =
+                    presenterScope.launchIO {
+                        val earliest =
+                            value
+                                .mapNotNull { it.manga.date_added.takeIf { added -> added > 0L } }
+                                .minOrNull()
+                        val seriesTypes =
+                            value.map { it.manga.seriesType(context, sourceManager) }.distinct()
+                        synchronized(libraryItemsLock) {
+                            if (allLibraryItems === value) {
+                                metadataCache = LibraryMetadataCache(value, earliest, seriesTypes)
+                            }
+                        }
+                    }
             }
         }
 
-    private var earliestDateAddedCache: Long? = null
-
     val earliestDateAdded: Long?
         get() {
-            return earliestDateAddedCache ?: allLibraryItems.mapNotNull { it.manga.date_added.takeIf { added -> added > 0L } }.minOrNull()
+            val items = allLibraryItems
+            val cache = metadataCache
+            if (cache != null && cache.items === items) {
+                return cache.earliestDateAdded
+            }
+            return items
+                .mapNotNull { it.manga.date_added.takeIf { added -> added > 0L } }
+                .minOrNull()
         }
 
-    private var availableSeriesTypesCache: List<String>? = null
-
     val availableSeriesTypes: List<String>
-        get() =
-            availableSeriesTypesCache ?: allLibraryItems
+        get() {
+            val items = allLibraryItems
+            val cache = metadataCache
+            if (cache != null && cache.items === items) {
+                return cache.availableSeriesTypes
+            }
+            return items
                 .map { it.manga.seriesType(context, sourceManager) }
                 .distinct()
-                .also { availableSeriesTypesCache = it }
+        }
 
     private var hiddenLibraryItems: List<LibraryItem> = emptyList()
     private var hiddenItemsByCategory: Map<Int, List<LibraryItem>> = emptyMap()
@@ -212,6 +249,10 @@ class LibraryPresenter(
         downloadManager.removeListener(this)
         val isSubController = controllerIsSubClass
         super.onDestroy()
+        synchronized(pendingMarkReadChapters) {
+            pendingMarkReadChapters.values.forEach { it.complete(emptyMap()) }
+            pendingMarkReadChapters.clear()
+        }
         if (!isSubController) {
             lastLibraryItems = libraryItems
             lastCategories = categories
@@ -1128,7 +1169,7 @@ class LibraryPresenter(
                                         service.getStatus(track.status)
                                     }
                                 } else {
-                                    view?.view?.context?.getString(R.string.not_tracked) ?: ""
+                                    context.getString(R.string.not_tracked)
                                 }
                             listOf(LibraryItem(manga, makeOrGetHeader(status), viewContext))
                         }
@@ -1866,40 +1907,55 @@ class LibraryPresenter(
         markRead: Boolean,
     ): HashMap<Manga, List<Chapter>> {
         val mapMangaChapters = HashMap<Manga, List<Chapter>>()
+        val deferred = CompletableDeferred<Map<Manga, List<Chapter>>>()
+        pendingMarkReadChapters[mapMangaChapters] = deferred
         presenterScope.launchIO {
-            val chaptersByMangaId =
-                db
-                    .getChapters(mangaList.mapNotNull { it.id }.distinct())
-                    .executeAsBlocking()
-                    .groupBy { it.manga_id }
-            val allUpdatedChapters = mutableListOf<Chapter>()
-            mangaList.forEach { manga ->
-                val oldChapters = chaptersByMangaId[manga.id].orEmpty()
-                val chapters = oldChapters.copy()
-                chapters.forEach {
-                    it.read = markRead
-                    it.last_page_read = 0
-                    it.last_page_scroll_fraction = 0f
+            var snapshot: Map<Manga, List<Chapter>> = emptyMap()
+            try {
+                val chaptersByMangaId =
+                    db
+                        .getChapters(mangaList.mapNotNull { it.id }.distinct())
+                        .executeAsBlocking()
+                        .groupBy { it.manga_id }
+                val allUpdatedChapters = mutableListOf<Chapter>()
+                val oldChaptersByManga = LinkedHashMap<Manga, List<Chapter>>(mangaList.size)
+                mangaList.forEach { manga ->
+                    val oldChapters = chaptersByMangaId[manga.id].orEmpty()
+                    val chapters = oldChapters.copy()
+                    chapters.forEach {
+                        it.read = markRead
+                        it.last_page_read = 0
+                        it.last_page_scroll_fraction = 0f
+                    }
+                    allUpdatedChapters.addAll(chapters)
+                    oldChaptersByManga[manga] = oldChapters
                 }
-                allUpdatedChapters.addAll(chapters)
-                mapMangaChapters[manga] = oldChapters
-            }
-            if (allUpdatedChapters.isNotEmpty()) {
-                db.updateChaptersProgress(allUpdatedChapters).executeAsBlocking()
-                if (markRead) {
-                    mangaList.forEach { series ->
-                        categoryAutoMoveEngine.applyIfNeeded(db, series)
+                if (allUpdatedChapters.isNotEmpty()) {
+                    db.updateChaptersProgress(allUpdatedChapters).executeAsBlocking()
+                    if (markRead) {
+                        mangaList.forEach { series ->
+                            categoryAutoMoveEngine.applyIfNeeded(db, series)
+                        }
                     }
                 }
+                snapshot = oldChaptersByManga
+                deferred.complete(snapshot)
+                getLibrary()
+            } finally {
+                if (!deferred.isCompleted) {
+                    deferred.complete(snapshot)
+                }
             }
-            getLibrary()
         }
         return mapMangaChapters
     }
 
     fun undoMarkReadStatus(mangaList: HashMap<Manga, List<Chapter>>) {
+        val deferred = pendingMarkReadChapters.remove(mangaList)
+        val fallback = if (deferred == null) mangaList.toMap() else emptyMap()
         launchIO {
-            mangaList.forEach { (_, chapters) ->
+            val chaptersByManga = deferred?.await() ?: fallback
+            chaptersByManga.forEach { (_, chapters) ->
                 db.updateChaptersProgress(chapters).executeAsBlocking()
             }
             getLibrary()
@@ -1910,12 +1966,17 @@ class LibraryPresenter(
         mangaList: HashMap<Manga, List<Chapter>>,
         markRead: Boolean,
     ) {
+        val deferred = pendingMarkReadChapters.remove(mangaList)
         if (preferences.removeAfterMarkedAsRead() && markRead) {
-            mangaList.forEach { (manga, oldChapters) ->
-                deleteChapters(manga, oldChapters)
-            }
-            if (preferences.downloadBadge().get()) {
-                requestDownloadBadgesUpdate()
+            val fallback = if (deferred == null) mangaList.toMap() else emptyMap()
+            launchIO {
+                val chaptersByManga = deferred?.await() ?: fallback
+                chaptersByManga.forEach { (manga, oldChapters) ->
+                    deleteChapters(manga, oldChapters)
+                }
+                if (preferences.downloadBadge().get()) {
+                    requestDownloadBadgesUpdate()
+                }
             }
         }
     }
@@ -1970,16 +2031,10 @@ class LibraryPresenter(
                     Random(cal.time.time)
                 }
 
-            val recentManga by lazy {
-                runBlocking {
-                    RecentsPresenter.getRecentManga(true).map { it.first }
-                }
-            }
-            val libraryManga by lazy { db.getLibraryMangas().executeAsBlocking() }
             preferences.librarySearchSuggestion().set(
                 when (val value = random.nextInt(0, 5)) {
                     randomSource -> {
-                        val distinctSources = libraryManga.distinctBy { it.source }
+                        val distinctSources = db.getLibraryMangas().executeOnIO().distinctBy { it.source }
                         val randomSource =
                             sourceManager
                                 .get(
@@ -1988,9 +2043,10 @@ class LibraryPresenter(
                         randomSource?.chopByWords(30)
                     }
                     randomTitle -> {
-                        libraryManga.randomOrNull(random)?.title?.chopByWords(30)
+                        db.getLibraryMangas().executeOnIO().randomOrNull(random)?.title?.chopByWords(30)
                     }
                     in randomTags -> {
+                        val recentManga = RecentsPresenter.getRecentManga(true).map { it.first }
                         val tags =
                             recentManga
                                 .map {
@@ -2003,11 +2059,10 @@ class LibraryPresenter(
                         val distinctTags = tags.distinct()
                         if (value in randomGroupOfTags && distinctTags.size > 6) {
                             val shortestTagsSort = distinctTags.sortedBy { it.length }
-                            val offset = random.nextInt(0, distinctTags.size / 2 - 2)
-                            var offset2 = random.nextInt(0, distinctTags.size / 2 - 2)
-                            while (offset2 == offset) {
-                                offset2 = random.nextInt(0, distinctTags.size / 2 - 2)
-                            }
+                            val poolSize = (distinctTags.size / 2 - 2).coerceAtLeast(2)
+                            val offset = random.nextInt(0, poolSize)
+                            val rawOffset2 = random.nextInt(0, poolSize - 1)
+                            val offset2 = if (rawOffset2 >= offset) rawOffset2 + 1 else rawOffset2
                             if (value == randomGroupOfTagsNormal) {
                                 "${shortestTagsSort[offset]}, " + shortestTagsSort[offset2]
                             } else {

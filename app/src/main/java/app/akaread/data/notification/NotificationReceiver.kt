@@ -201,7 +201,7 @@ class NotificationReceiver : BroadcastReceiver() {
                 chapter
             }
         if (chapters.isEmpty()) return
-        val newLastChapter = chapters.maxByOrNull { it.chapter_number.toInt() }
+        val newLastChapter = chapters.maxByOrNull { it.chapter_number }
         LibraryUpdateJob.updateMutableFlow.tryEmit(manga.id)
         updateTrackChapterMarkedAsRead(db, preferences, newLastChapter, mangaId, 0)
     }

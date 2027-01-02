@@ -4,6 +4,8 @@ import android.view.MenuItem
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import androidx.appcompat.widget.SearchView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import com.bluelinelabs.conductor.Controller
@@ -124,21 +126,36 @@ class SearchHistoryDelegate(
 
     /** Pads the history list under whatever height the app bar is currently showing on screen. */
     fun updatePadding() {
-        val recycler = recycler() ?: return
+        val historyView = view ?: return
+        val recycler = recycler()
         val appBar = controller.activityBinding?.appBar
+        if (recycler == null && appBar == null) return
         val visibleAppBarHeight =
             if (appBar != null) {
                 (appBar.height + appBar.translationY).toInt().coerceAtLeast(0)
             } else {
-                recycler.paddingTop
+                recycler!!.paddingTop
             }
-        view?.setContentPadding(top = visibleAppBarHeight, bottom = recycler.paddingBottom + extraBottomPadding())
+        val baseBottomPadding =
+            if (recycler != null) {
+                recycler.paddingBottom
+            } else {
+                val systemOrImeBottom =
+                    ViewCompat
+                        .getRootWindowInsets(historyView)
+                        ?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+                        ?.bottom
+                        ?: 0
+                val bottomNav = controller.activityBinding?.bottomNav?.takeIf { it.isVisible }
+                val bottomNavHeight =
+                    bottomNav?.let { (it.height - it.translationY).toInt().coerceAtLeast(0) } ?: 0
+                maxOf(systemOrImeBottom, bottomNavHeight)
+            }
+        historyView.setContentPadding(top = visibleAppBarHeight, bottom = baseBottomPadding + extraBottomPadding())
     }
 
     fun setVisible(show: Boolean) {
         val historyView = setUp() ?: return
-        // re-evaluated every call, not just once at setUp() - e.g. a source's filters might not
-        // have loaded yet the first time this ran
         val showFilterSnapshots = showFilterSnapshots()
         val sourceId = currentSourceId()
         historyView.setHistoryScope(showFilterSnapshots, sourceId)
@@ -155,14 +172,17 @@ class SearchHistoryDelegate(
             return
         }
         val revealHistory = {
-            // freeze the recycler behind the history it can't drag the app bar
             recycler()?.suppressLayout(true)
             updatePadding()
             historyView.scrollToTop()
         }
         if (controller.activityBinding?.appBar?.y != 0f) {
             controller.moveRecyclerViewUp()
-            recycler()?.post { revealHistory() }
+            (recycler() ?: historyView).post {
+                if (historyView.historyShown) {
+                    revealHistory()
+                }
+            }
         } else {
             revealHistory()
         }

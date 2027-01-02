@@ -10,9 +10,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.floatOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -172,10 +169,10 @@ class OwOcrHttpBackend(
                 val imgHeight = (obj["img_height"] as? JsonPrimitive)?.floatOrNull ?: 1f
                 val parsedBlocks =
                     blocksElement.mapNotNull { elem ->
-                        val blockObj = elem.jsonObject
+                        val blockObj = elem as? JsonObject ?: return@mapNotNull null
                         val lines =
                             (blockObj["lines"] as? JsonArray)
-                                ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                                ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
                                 ?.filter { it.isNotEmpty() }
                                 .orEmpty()
                         val text =
@@ -183,7 +180,7 @@ class OwOcrHttpBackend(
                                 ?: lines.joinToString("")
                         if (text.isBlank()) return@mapNotNull null
 
-                        val box = (blockObj["box"] as? JsonArray)?.mapNotNull { it.jsonPrimitive.floatOrNull }.orEmpty()
+                        val box = (blockObj["box"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.floatOrNull }.orEmpty()
                         val bounds =
                             if (box.size >= 4 && imgWidth > 0f && imgHeight > 0f) {
                                 val normalized = box.all { it in 0f..1f }
@@ -214,7 +211,7 @@ class OwOcrHttpBackend(
 
             val linesArray =
                 (obj["lines"] as? JsonArray)
-                    ?.mapNotNull { it.jsonPrimitive.contentOrNull }
+                    ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
                     ?.filter { it.isNotBlank() }
                     .orEmpty()
             val plainText =

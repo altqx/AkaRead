@@ -17,26 +17,54 @@ object ThemeUtil {
     /** Migration method */
     fun convertNewThemes(context: Context) {
         val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-        val lightTheme = prefs.getString(PreferenceKeys.lightTheme, "DEFAULT")
-        val darkTheme = prefs.getString(PreferenceKeys.darkTheme, "DEFAULT")
+        val validNames = Themes.entries.mapTo(HashSet()) { it.name }
+        val lightTheme =
+            try {
+                prefs.getString(PreferenceKeys.lightTheme, null)
+            } catch (_: ClassCastException) {
+                null
+            }
+        val darkTheme =
+            try {
+                prefs.getString(PreferenceKeys.darkTheme, null)
+            } catch (_: ClassCastException) {
+                null
+            }
+        val lightCorrupt = prefs.contains(PreferenceKeys.lightTheme) && lightTheme == null
+        val darkCorrupt = prefs.contains(PreferenceKeys.darkTheme) && darkTheme == null
+
+        val mappedLight =
+            when (lightTheme) {
+                "SPRING" -> Themes.SPRING_AND_DUSK.name
+                "STRAWBERRY_DAIQUIRI" -> Themes.STRAWBERRIES.name
+                else -> lightTheme?.takeIf { it in validNames }
+            }
+        val mappedDark =
+            when (darkTheme) {
+                "DUSK" -> Themes.SPRING_AND_DUSK.name
+                "CHOCOLATE_STRAWBERRIES" -> Themes.STRAWBERRIES.name
+                else -> darkTheme?.takeIf { it in validNames }
+            }
+
+        val updateLight = lightCorrupt || mappedLight != lightTheme
+        val updateDark = darkCorrupt || mappedDark != darkTheme
+        if (!updateLight && !updateDark) return
 
         prefs.edit {
-            putString(
-                PreferenceKeys.lightTheme,
-                when (lightTheme) {
-                    "SPRING" -> Themes.SPRING_AND_DUSK
-                    "STRAWBERRY_DAIQUIRI" -> Themes.STRAWBERRIES
-                    else -> null
-                }?.name,
-            )
-            putString(
-                PreferenceKeys.darkTheme,
-                when (darkTheme) {
-                    "DUSK" -> Themes.SPRING_AND_DUSK
-                    "CHOCOLATE_STRAWBERRIES" -> Themes.STRAWBERRIES
-                    else -> null
-                }?.name,
-            )
+            if (updateLight) {
+                if (mappedLight != null) {
+                    putString(PreferenceKeys.lightTheme, mappedLight)
+                } else {
+                    remove(PreferenceKeys.lightTheme)
+                }
+            }
+            if (updateDark) {
+                if (mappedDark != null) {
+                    putString(PreferenceKeys.darkTheme, mappedDark)
+                } else {
+                    remove(PreferenceKeys.darkTheme)
+                }
+            }
         }
     }
 
@@ -67,7 +95,12 @@ fun AppCompatActivity.getThemeWithExtras(
             preferences.themeDarkAmoled().get()
     if (oldTheme != null && useAmoled) {
         val array = oldTheme.obtainStyledAttributes(intArrayOf(R.attr.background))
-        val bg = array.getColor(0, 0)
+        val bg =
+            try {
+                array.getColor(0, 0)
+            } finally {
+                array.recycle()
+            }
         if (bg == Color.BLACK) {
             return oldTheme
         }
@@ -85,9 +118,8 @@ fun AppCompatActivity.getThemeWithExtras(
 }
 
 fun Context.getPrefTheme(preferences: PreferencesHelper): Themes {
-    // Using a try catch in case I start to remove themes
-    return try {
-        (
+    val themePref =
+        try {
             if ((applicationContext.isInNightMode() || preferences.nightMode().get() == AppCompatDelegate.MODE_NIGHT_YES) &&
                 preferences.nightMode().get() != AppCompatDelegate.MODE_NIGHT_NO
             ) {
@@ -95,9 +127,17 @@ fun Context.getPrefTheme(preferences: PreferencesHelper): Themes {
             } else {
                 preferences.lightTheme()
             }
-        ).get()
-    } catch (e: Exception) {
+        } catch (_: Exception) {
+            return Themes.DEFAULT
+        }
+    return try {
+        themePref.get()
+    } catch (_: Exception) {
         ThemeUtil.convertNewThemes(preferences.context)
-        getPrefTheme(preferences)
+        try {
+            themePref.get()
+        } catch (_: Exception) {
+            themePref.defaultValue
+        }
     }
 }

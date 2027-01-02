@@ -1,7 +1,6 @@
 package app.akaread.util.view
 
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.CompletableDeferred
 
 /**
  * Field that can be initialized later. Users can suspend while waiting for the field to initialize.
@@ -16,39 +15,35 @@ class DeferredField<T> {
     var initialized = false
         private set
 
-    private val mutex = Mutex(true)
+    private val initializedSignal = CompletableDeferred<Unit>()
 
     /**
      * Initialize the field
      */
     fun initialize(content: T) {
-        // Fast-path new listeners
-        this.content = content
-        initialized = true
-
-        // Notify current listeners
-        mutex.unlock()
+        synchronized(this) {
+            if (initialized) return
+            this.content = content
+            initialized = true
+        }
+        initializedSignal.complete(Unit)
     }
 
     fun set(content: T) {
-        mutex.tryLock()
-        this.content = content
-        initialized = true
-        // Notify current listeners
-        mutex.unlock()
+        synchronized(this) {
+            this.content = content
+            initialized = true
+        }
+        initializedSignal.complete(Unit)
     }
 
     /**
      * Will only suspend if !initialized.
      */
     suspend fun get(): T? {
-        // Check if field is initialized and return immediately if it is
-        if (initialized) return content
-
-        // Wait for field to initialize
-        mutex.withLock {}
-
-        // Field is initialized, return value
+        if (!initialized) {
+            initializedSignal.await()
+        }
         return content
     }
 }

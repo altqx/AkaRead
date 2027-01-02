@@ -102,6 +102,8 @@ class MangaCoverFetcher(
             if (snapshot != null) {
                 val snapshotCoverCache = moveSnapshotToCoverCache(snapshot, coverFile)
                 if (snapshotCoverCache != null) {
+                    runCatching { snapshot.close() }
+                    snapshot = null
                     // Read from cover cache after added to library, the file is new so whatever
                     // ratio/colors are stored for this manga are for its previous cover
                     setRatioAndColorsInScope(manga, snapshotCoverCache, force = true)

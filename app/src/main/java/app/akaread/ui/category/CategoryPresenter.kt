@@ -5,12 +5,15 @@ import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Category
 import app.akaread.di.AppGraph
 import app.akaread.ui.library.LibrarySort
-import app.akaread.util.system.executeOnIO
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -20,16 +23,14 @@ class CategoryPresenter(
     private val controller: CategoryController,
     private val db: DatabaseHelper = AppGraph.get().databaseHelper,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val dbMutex = Mutex()
 
     fun onDestroy() {
         scope.cancel()
     }
 
-    /**
-     * List containing categories.
-     */
-    private var categories: MutableList<Category> = mutableListOf()
+    private var categories: List<Category> = emptyList()
 
     /**
      * Called when the presenter is created.
@@ -38,13 +39,15 @@ class CategoryPresenter(
         if (categories.isNotEmpty()) {
             controller.setCategories(categories.map(::CategoryItem))
         }
-        scope.launch(Dispatchers.IO) {
-            categories.clear()
-            categories.add(newCategory())
-            categories.addAll(db.getCategories().executeAsBlocking())
-            val catItems = categories.map(::CategoryItem)
-            withContext(Dispatchers.Main) {
-                controller.setCategories(catItems)
+        val createCategoryItem = newCategory()
+        scope.launch {
+            dbMutex.withLock {
+                val dbCategories =
+                    withContext(Dispatchers.IO) {
+                        db.getCategories().executeAsBlocking()
+                    }
+                categories = listOf(createCategoryItem) + dbCategories
+                controller.setCategories(categories.map(::CategoryItem))
             }
         }
     }
@@ -63,25 +66,49 @@ class CategoryPresenter(
      * @param name The name of the category to create.
      */
     fun createCategory(name: String): Boolean {
-        // Do not allow duplicate categories.
         if (categoryExists(name, null)) {
             controller.onCategoryExistsError()
             return false
         }
+        if (name.isBlank()) {
+            return false
+        }
 
-        // Create category.
-        val cat = Category.create(name)
-
-        // Set the new item in the last position.
-        cat.order = (categories.maxOfOrNull { it.order } ?: 0) + 1
-
-        // Insert into database.
-        cat.mangaSort = LibrarySort.Title.categoryValue
-        db.insertCategory(cat).executeAsBlocking()
-        val cats = db.getCategories().executeAsBlocking()
-        val newCat = cats.find { it.name == name } ?: return false
-        categories.add(1, newCat)
-        reorderCategories(categories)
+        val createCategoryItem = categories.firstOrNull { it.order == CREATE_CATEGORY_ORDER } ?: newCategory()
+        scope.launch {
+            withContext(NonCancellable) {
+                dbMutex.withLock {
+                    val refreshed =
+                        withContext(Dispatchers.IO) {
+                            val existing = db.getCategories().executeAsBlocking()
+                            if (existing.any { it.name.equals(name, true) }) {
+                                return@withContext null
+                            }
+                            existing.forEachIndexed { index, existingCategory ->
+                                existingCategory.order = index + 1
+                            }
+                            if (existing.isNotEmpty()) {
+                                db.insertCategories(existing).executeAsBlocking()
+                            }
+                            val cat =
+                                Category.create(name).apply {
+                                    order = 0
+                                    mangaSort = LibrarySort.Title.categoryValue
+                                }
+                            db.insertCategory(cat).executeAsBlocking()
+                            db.getCategories().executeAsBlocking()
+                        }
+                    if (refreshed != null) {
+                        categories = listOf(createCategoryItem) + refreshed
+                        if (scope.isActive) {
+                            controller.setCategories(categories.map(::CategoryItem))
+                        }
+                    } else if (scope.isActive) {
+                        controller.onCategoryExistsError()
+                    }
+                }
+            }
+        }
         return true
     }
 
@@ -92,9 +119,18 @@ class CategoryPresenter(
      */
     fun deleteCategory(category: Category?) {
         val safeCategory = category ?: return
-        db.deleteCategory(safeCategory).executeAsBlocking()
-        categories.remove(safeCategory)
+        categories = categories.filterNot { it.id == safeCategory.id }
         controller.setCategories(categories.map(::CategoryItem))
+        scope.launch {
+            withContext(NonCancellable) {
+                dbMutex.withLock {
+                    withContext(Dispatchers.IO) {
+                        db.deleteCategory(safeCategory).executeAsBlocking()
+                    }
+                    categories = categories.filterNot { it.id == safeCategory.id }
+                }
+            }
+        }
     }
 
     /**
@@ -103,14 +139,27 @@ class CategoryPresenter(
      * @param categories The list of categories to reorder.
      */
     fun reorderCategories(categories: List<Category>) {
+        val snapshot = categories.toList()
         scope.launch {
-            categories.forEachIndexed { i, category ->
-                if (category.order != CREATE_CATEGORY_ORDER) category.order = i - 1
-            }
-            db.insertCategories(categories.filter { it.order != CREATE_CATEGORY_ORDER }).executeOnIO()
-            this@CategoryPresenter.categories = categories.sortedBy { it.order }.toMutableList()
-            withContext(Dispatchers.Main) {
-                controller.setCategories(this@CategoryPresenter.categories.map(::CategoryItem))
+            withContext(NonCancellable) {
+                dbMutex.withLock {
+                    var order = 0
+                    val toPersist = mutableListOf<Category>()
+                    snapshot.forEach { category ->
+                        if (category.order != CREATE_CATEGORY_ORDER) {
+                            category.order = order++
+                            toPersist += category
+                        }
+                    }
+                    withContext(Dispatchers.IO) {
+                        db.insertCategories(toPersist).executeAsBlocking()
+                    }
+                    val sorted = snapshot.sortedBy { it.order }
+                    this@CategoryPresenter.categories = sorted
+                    if (scope.isActive) {
+                        controller.setCategories(sorted.map(::CategoryItem))
+                    }
+                }
             }
         }
     }
@@ -125,7 +174,6 @@ class CategoryPresenter(
         category: Category,
         name: String,
     ): Boolean {
-        // Do not allow duplicate categories.
         if (categoryExists(name, category.id)) {
             controller.onCategoryExistsError()
             return false
@@ -135,15 +183,39 @@ class CategoryPresenter(
         }
 
         category.name = name
-        db.insertCategory(category).executeAsBlocking()
         categories.find { it.id == category.id }?.name = name
         controller.setCategories(categories.map(::CategoryItem))
+        val toPersist = category.copyForWrite(name = name)
+        scope.launch {
+            withContext(NonCancellable) {
+                dbMutex.withLock {
+                    withContext(Dispatchers.IO) {
+                        db.insertCategory(toPersist).executeAsBlocking()
+                    }
+                    categories.find { it.id == toPersist.id }?.name = name
+                }
+            }
+        }
         return true
     }
 
-    /**
-     * Returns true if a category with the given name already exists.
-     */
+    private fun Category.copyForWrite(
+        name: String = this.name,
+        order: Int = this.order,
+    ): Category =
+        Category.create(name).also { copy ->
+            copy.id = id
+            copy.order = order
+            copy.flags = flags
+            copy.mangaOrder = mangaOrder.toList()
+            copy.mangaSort = mangaSort
+            copy.isAlone = isAlone
+            copy.isHidden = isHidden
+            copy.isDynamic = isDynamic
+            copy.sourceId = sourceId
+            copy.langId = langId
+        }
+
     private fun categoryExists(
         name: String,
         id: Int?,

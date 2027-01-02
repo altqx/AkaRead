@@ -379,7 +379,7 @@ private fun StartReadingButton(
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     Icons.Filled.PlayArrow,
-                    contentDescription = description,
+                    contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp),
                 )
@@ -413,12 +413,20 @@ private fun MangaBadges(
             badgeConfig.showDownloadBadge -> item.downloadCount?.takeIf { it > 0 }?.toString()
             else -> null
         }
+    val showDownloadingBadge =
+        downloadText == null &&
+            badgeConfig.showDownloadBadge &&
+            item.downloadState == MangaDownloadState.DOWNLOADING
+    val languageBadgeText =
+        item.languageLabel
+            ?.takeIf { badgeConfig.showLanguageBadge && it.isNotBlank() }
+            ?.uppercase()
 
     if (unreadText == null &&
         !showUnreadDot &&
         downloadText == null &&
-        item.downloadState != MangaDownloadState.DOWNLOADING &&
-        !(badgeConfig.showLanguageBadge && !item.languageLabel.isNullOrBlank())
+        !showDownloadingBadge &&
+        languageBadgeText == null
     ) {
         return
     }
@@ -428,9 +436,9 @@ private fun MangaBadges(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier,
     ) {
-        if (badgeConfig.showLanguageBadge && !item.languageLabel.isNullOrBlank()) {
+        if (languageBadgeText != null) {
             BadgePill(
-                text = item.languageLabel.uppercase(),
+                text = languageBadgeText,
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                 contentColor = MaterialTheme.colorScheme.onSurface,
             )
@@ -441,7 +449,7 @@ private fun MangaBadges(
                 containerColor = MaterialTheme.colorScheme.tertiary,
                 contentColor = MaterialTheme.colorScheme.onTertiary,
             )
-        } else if (badgeConfig.showDownloadBadge && item.downloadState == MangaDownloadState.DOWNLOADING) {
+        } else if (showDownloadingBadge) {
             Surface(
                 shape = RoundedCornerShape(4.dp),
                 color = MaterialTheme.colorScheme.tertiary,

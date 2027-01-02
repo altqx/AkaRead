@@ -6,6 +6,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.View
 import android.view.ViewGroup
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
@@ -26,8 +27,10 @@ import app.akaread.util.system.launchIO
 import app.akaread.util.system.withIOContext
 import app.akaread.util.system.withUIContext
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -78,7 +81,7 @@ class WebtoonPageHolder(
      */
     private var page: ReaderPage? = null
 
-    private val scope = MainScope()
+    private var scope: CoroutineScope? = null
 
     /**
      * Job for loading the page.
@@ -92,6 +95,10 @@ class WebtoonPageHolder(
 
     private var reloadJob: Job? = null
 
+    private var activeStandardStreamToken: Any? = null
+
+    private var needsReloadOnAttach: Boolean = false
+
     internal var isImageDecoded: Boolean = false
         private set
 
@@ -103,6 +110,23 @@ class WebtoonPageHolder(
         frame.onImageLoaded = { onImageDecoded() }
         frame.onImageLoadError = { onImageDecodeError() }
         frame.onScaleChanged = { viewer.activity.hideMenu() }
+        frame.addOnAttachStateChangeListener(
+            object : View.OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) {
+                    if (needsReloadOnAttach && page != null && loadJob?.isActive != true) {
+                        needsReloadOnAttach = false
+                        launchLoadJob()
+                    }
+                }
+
+                override fun onViewDetachedFromWindow(v: View) {
+                    if (page != null && (!isImageDecoded || activeStandardStreamToken != null)) {
+                        needsReloadOnAttach = true
+                    }
+                    cancelScope()
+                }
+            },
+        )
     }
 
     /**
@@ -111,6 +135,7 @@ class WebtoonPageHolder(
     fun bind(page: ReaderPage) {
         this.page = page
         isImageDecoded = false
+        needsReloadOnAttach = false
         cancelReloadJob()
         frame.pageColorFilter = viewer.pageColorFilter
         launchLoadJob()
@@ -133,14 +158,25 @@ class WebtoonPageHolder(
      * Called when the view is recycled and added to the view pool.
      */
     override fun recycle() {
+        page = null
         isImageDecoded = false
-        cancelLoadJob()
-        cancelProgressJob()
-        cancelReloadJob()
+        needsReloadOnAttach = false
+        activeStandardStreamToken = null
+        cancelScope()
 
         removeErrorLayout()
         frame.recycle()
         progressBar.setProgress(0)
+    }
+
+    private fun ensureScope(): CoroutineScope = scope ?: MainScope().also { scope = it }
+
+    private fun cancelScope() {
+        scope?.cancel()
+        scope = null
+        loadJob = null
+        progressJob = null
+        reloadJob = null
     }
 
     /**
@@ -150,7 +186,7 @@ class WebtoonPageHolder(
      */
     private fun launchLoadJob() {
         cancelLoadJob()
-        loadJob = scope.launch { loadPageAndProcessStatus() }
+        loadJob = ensureScope().launch { loadPageAndProcessStatus() }
     }
 
     private suspend fun loadPageAndProcessStatus() {
@@ -170,7 +206,7 @@ class WebtoonPageHolder(
 
         val page = page ?: return
         progressJob =
-            scope.launch {
+            ensureScope().launch {
                 page.progressFlow.collectLatest { progressBar.setProgress(it, true) }
             }
     }
@@ -189,8 +225,8 @@ class WebtoonPageHolder(
                 setDownloading()
             }
             Page.State.READY -> {
-                setImage()
                 cancelProgressJob()
+                setImage()
             }
             Page.State.ERROR -> {
                 setError()
@@ -406,6 +442,16 @@ class WebtoonPageHolder(
         openStream: InputStream,
         cropBorders: Boolean,
     ) {
+        var streamClosed = false
+        fun closeStream() {
+            if (!streamClosed) {
+                streamClosed = true
+                runCatching { openStream.close() }
+            }
+        }
+
+        val token = Any()
+        activeStandardStreamToken = token
         try {
             withUIContext {
                 frame.setImage(
@@ -419,13 +465,21 @@ class WebtoonPageHolder(
                         ),
                 )
             }
-        } catch (e: CancellationException) {
-            openStream.close()
-            throw e
+        } catch (t: Throwable) {
+            if (activeStandardStreamToken === token) {
+                activeStandardStreamToken = null
+            }
+            closeStream()
+            throw t
         }
         // Keep the input stream open until the holder is recycled so SubsamplingScaleImageView can read tiles.
         suspendCancellableCoroutine<Nothing> { continuation ->
-            continuation.invokeOnCancellation { openStream.close() }
+            continuation.invokeOnCancellation {
+                if (activeStandardStreamToken === token) {
+                    activeStandardStreamToken = null
+                }
+                closeStream()
+            }
         }
     }
 
@@ -437,7 +491,7 @@ class WebtoonPageHolder(
     ) {
         cancelReloadJob()
         reloadJob =
-            scope.launch {
+            ensureScope().launch {
                 var decoded: WebtoonStripImageView.StripsImage? = null
                 try {
                     decoded =
