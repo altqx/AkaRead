@@ -99,11 +99,11 @@ def _download_https_file(url, dest_path):
                 tmp_file.flush()
                 actual_size = tmp_file.tell()
             if expected_size is not None and actual_size != expected_size:
-                raise IOError(
+                raise OSError(
                     f"Truncated download for {url}: got {actual_size} of {expected_size} bytes"
                 )
             if actual_size == 0:
-                raise IOError(f"Empty response for {url}")
+                raise OSError(f"Empty response for {url}")
         os.replace(tmp_path, dest_path)
     except BaseException:
         if tmp_path and os.path.exists(tmp_path):
