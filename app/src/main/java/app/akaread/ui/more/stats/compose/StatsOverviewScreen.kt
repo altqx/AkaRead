@@ -15,6 +15,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -30,9 +34,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.akaread.R
+import kotlin.math.roundToInt
 
 private data class StatCellData(
     val value: String,
@@ -138,6 +145,13 @@ fun StatsOverviewScreen(
                 Spacer(Modifier.height(28.dp))
             }
 
+            state.readingAnalytics?.let { analytics ->
+                item {
+                    ReadingAnalyticsCard(analytics = analytics)
+                    Spacer(Modifier.height(28.dp))
+                }
+            }
+
             if (state.showStatusDistribution) {
                 item {
                     Text(
@@ -225,6 +239,246 @@ private fun StatsValueCell(
             }
         } else {
             content()
+        }
+    }
+}
+
+@Composable
+private fun ReadingAnalyticsCard(
+    analytics: ReadingAnalyticsSummary,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors =
+            CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ),
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Reading Analytics",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (analytics.hasSessions) {
+                    val sessionLabel =
+                        if (analytics.totalSessions == 1) {
+                            "1 session"
+                        } else {
+                            "${analytics.totalSessions} sessions"
+                        }
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                    ) {
+                        Text(
+                            text = sessionLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+            }
+
+            if (analytics.hasSessions) {
+                val velocityText = analytics.pagesPerHour?.let { "${it.roundToInt()} pg/hr" } ?: "—"
+                val peakHourText = analytics.peakHourLabel ?: "—"
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        AnalyticsMetricTile(
+                            label = "Streak",
+                            value = "${analytics.currentStreakDays}d",
+                            supportingText = "Best ${analytics.longestStreakDays}d",
+                            modifier = Modifier.weight(1f),
+                        )
+                        AnalyticsMetricTile(
+                            label = "Velocity",
+                            value = velocityText,
+                            supportingText = "Pages / hour",
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        AnalyticsMetricTile(
+                            label = "Peak Hour",
+                            value = peakHourText,
+                            supportingText = "${analytics.sevenDayActiveDays}/7d active",
+                            modifier = Modifier.weight(1f),
+                        )
+                        AnalyticsMetricTile(
+                            label = "30-Day Total",
+                            value = analytics.thirtyDayDurationText,
+                            supportingText = "7d: ${analytics.sevenDayDurationText} · ${analytics.thirtyDayPages} pg",
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+
+                val forecastText = analytics.completionForecastDurationText
+                if (forecastText != null && analytics.completionForecastChapters > 0) {
+                    val forecastDetail =
+                        analytics.completionForecastSeriesTitle?.let { title ->
+                            "$title · ${analytics.completionForecastChapters} ch left"
+                        } ?: "${analytics.completionForecastChapters} unread chapters"
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Text(
+                                text = "Catch-up forecast: $forecastText",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            )
+                            Text(
+                                text = forecastDetail,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+
+                analytics.topGenre?.let { genre ->
+                    Text(
+                        text = "Top 30-day genre: $genre",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                if (analytics.recentDays.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Recent activity",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        StatsHorizontalBars(
+                            bars =
+                                analytics.recentDays.map { day ->
+                                    StatsBarUi(
+                                        label = day.label,
+                                        value = day.durationMs.toFloat(),
+                                        valueText = "${day.durationText} · ${day.pagesTurned}p",
+                                    )
+                                },
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    text = "Read chapters to track streaks, reading velocity, peak hours, and catch-up forecasts.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            val roomSummary = analytics.roomSummary
+            val roomMetrics =
+                listOf(
+                    "Categories" to roomSummary.categoryCount.toString(),
+                    "History" to roomSummary.historyEntryCount.toString(),
+                    "Tracked" to roomSummary.trackedSeriesCount.toString(),
+                    "Stub Sources" to roomSummary.stubSourceCount.toString(),
+                )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                roomMetrics.forEach { (label, value) ->
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = value,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnalyticsMetricTile(
+    label: String,
+    value: String,
+    supportingText: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = supportingText,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

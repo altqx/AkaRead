@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Intent
 import android.provider.Settings
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
@@ -21,6 +22,8 @@ import app.akaread.extension.model.ContentRating
 import app.akaread.extension.model.ContentWarning
 import app.akaread.extension.util.ExtensionInstaller
 import app.akaread.source.SourceManager
+import app.akaread.source.selfhosted.SelfHostedServerConfig
+import app.akaread.source.selfhosted.SelfHostedServerStore
 import app.akaread.ui.main.MainActivity
 import app.akaread.ui.migration.MigrationController
 import app.akaread.ui.setting.compose.ComposeSettingsController
@@ -35,14 +38,19 @@ class SettingsBrowseController : ComposeSettingsController() {
     override val settingsTitleRes: Int = R.string.browse
 
     val sourceManager: SourceManager by fromAppGraph { it.sourceManager }
+    val selfHostedServerStore: SelfHostedServerStore by fromAppGraph { it.selfHostedServerStore }
 
     private var notifyExtUpdatedRefreshKey by mutableIntStateOf(0)
 
     @Composable
     override fun ComposeContent() {
+        val selfHostedServers by selfHostedServerStore.serversFlow.collectAsState()
         BrowseSettingsScreen(
             preferences = preferences,
             notifyExtUpdatedRefreshKey = notifyExtUpdatedRefreshKey,
+            selfHostedServers = selfHostedServers,
+            onUpsertSelfHostedServer = ::upsertSelfHostedServer,
+            onRemoveSelfHostedServer = ::removeSelfHostedServerWithUndo,
             onExtensionReposClick = { hostRouter.pushController(RepoController().withFadeTransaction()) },
             onSourceMigrationClick = { hostRouter.pushController(MigrationController().withFadeTransaction()) },
             onNotifyExtUpdatedClick = ::openExtUpdatedNotificationSettings,
@@ -50,6 +58,22 @@ class SettingsBrowseController : ComposeSettingsController() {
             onMatchPinnedSourcesClick = ::matchPinnedSources,
             onMatchEnabledSourcesClick = ::matchEnabledSources,
             contentPadding = contentPaddingValues(),
+        )
+    }
+
+    private fun upsertSelfHostedServer(config: SelfHostedServerConfig) {
+        selfHostedServerStore.upsertServer(config)
+        activity?.toast("Saved ${config.name}")
+    }
+
+    private fun removeSelfHostedServerWithUndo(server: SelfHostedServerConfig) {
+        selfHostedServerStore.removeServer(server.id)
+        (activity as? MainActivity)?.setUndoSnackBar(
+            view?.snack("Removed ${server.name}") {
+                setAction(R.string.undo) {
+                    selfHostedServerStore.upsertServer(server)
+                }
+            },
         )
     }
 
@@ -195,6 +219,19 @@ class SettingsBrowseController : ComposeSettingsController() {
                     preferences.automaticExtUpdates().asImmediateFlowIn(viewScope) { value ->
                         arrayOf(intPref, infoPref, switchPref).forEach { it?.isVisible = value }
                     }
+                }
+            }
+
+            preferenceCategory {
+                title = "Self-hosted servers"
+                preference {
+                    key = "pref_add_self_hosted_server"
+                    title = "Add self-hosted server"
+                    summary = "Komga, Kavita, Suwayomi, OPDS, WebDAV"
+                }
+                preference {
+                    key = "pref_import_self_hosted_qr"
+                    title = "Import from QR / setup URI"
                 }
             }
 

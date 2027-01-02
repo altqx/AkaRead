@@ -287,7 +287,7 @@ class SelfHostedServerStore(
                 SelfHostedServerType.KAVITA -> KavitaBuiltInSource(config, client, json)
                 SelfHostedServerType.SUWAYOMI -> SuwayomiBuiltInSource(config, client, json)
                 SelfHostedServerType.OPDS -> OpdsBuiltInSource(config, client, json)
-                SelfHostedServerType.WEBDAV -> null
+                SelfHostedServerType.WEBDAV -> WebDavBuiltInSource(config, client, json = json)
             }
     }
 }

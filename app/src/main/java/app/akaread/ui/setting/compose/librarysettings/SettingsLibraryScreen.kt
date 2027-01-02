@@ -1,9 +1,24 @@
 package app.akaread.ui.setting.compose.librarysettings
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedListItem
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -12,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import app.akaread.R
 import app.akaread.data.database.models.Category
@@ -28,11 +44,13 @@ import app.akaread.data.preference.MARK_DUPLICATE_CHAPTER_READ_EXISTING
 import app.akaread.data.preference.MARK_DUPLICATE_CHAPTER_READ_NEW
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.ui.library.LibraryGridColumns
+import app.akaread.ui.library.smart.SmartCategory
 import app.akaread.ui.setting.compose.ClickPreferenceRow
 import app.akaread.ui.setting.compose.ConnectedTogglePreferenceRow
 import app.akaread.ui.setting.compose.ListPreferenceRow
 import app.akaread.ui.setting.compose.MultiChoiceDialog
 import app.akaread.ui.setting.compose.SegmentedPreferenceGroup
+import app.akaread.ui.setting.compose.SettingsAlertDialog
 import app.akaread.ui.setting.compose.SingleChoiceDialog
 import app.akaread.ui.setting.compose.SwitchPreferenceRow
 import app.akaread.ui.setting.compose.TriStateChoiceDialog
@@ -53,6 +71,14 @@ fun SettingsLibraryScreen(
     onLibraryUpdateDeviceRestrictionChange: () -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
+    readingListsCount: Int = 0,
+    readingListsGhostCount: Int = 0,
+    smartCategories: List<SmartCategory> = emptyList(),
+    onImportCblClick: () -> Unit = {},
+    onRelinkReadingListsClick: () -> Unit = {},
+    onCreateSmartCategory: (name: String, query: String) -> Unit = { _, _ -> },
+    onToggleSmartCategory: (id: String, enabled: Boolean) -> Unit = { _, _ -> },
+    onResetSmartCategoryPresets: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val categories = listOf(Category.createDefault(context)) + dbCategories
@@ -67,6 +93,8 @@ fun SettingsLibraryScreen(
     var showDeviceRestrictionDialog by remember { mutableStateOf(false) }
     var showMangaRestrictionDialog by remember { mutableStateOf(false) }
     var showUpdateCategoriesDialog by remember { mutableStateOf(false) }
+    var showSmartCategoriesDialog by remember { mutableStateOf(false) }
+    var showCreateSmartCategoryDialog by remember { mutableStateOf(false) }
 
     val removeArticles by preferences.removeArticles().collectAsState()
     val showSearchSuggestions by preferences.showLibrarySearchSuggestions().collectAsState()
@@ -201,15 +229,21 @@ fun SettingsLibraryScreen(
                 put("hide_hopper", 2)
                 put(Keys.autoHideHopper, 2)
                 put("hopper_gravity", 2)
-                put("category_global_updates", 3)
-                put(Keys.libraryUpdateInterval, 3)
-                put("library_update_restriction", 3)
-                put("library_update_manga_restriction", 3)
-                put("library_update_categories", 3)
-                put(Keys.refreshCoversToo, 3)
-                put(Keys.autoUpdateMetadata, 3)
-                put(Keys.autoUpdateMangaTitles, 3)
-                put(Keys.notifyHiatusReturnAndFinale, 3)
+                put("category_reading_lists_smart_categories", 3)
+                put("reading_lists_import_cbl", 3)
+                put("reading_lists_relink", 3)
+                put("smart_categories_manage", 3)
+                put("smart_categories_create", 3)
+                put("smart_categories_reset", 3)
+                put("category_global_updates", 4)
+                put(Keys.libraryUpdateInterval, 4)
+                put("library_update_restriction", 4)
+                put("library_update_manga_restriction", 4)
+                put("library_update_categories", 4)
+                put(Keys.refreshCoversToo, 4)
+                put(Keys.autoUpdateMetadata, 4)
+                put(Keys.autoUpdateMangaTitles, 4)
+                put(Keys.notifyHiatusReturnAndFinale, 4)
             }
         }
     val highlightedKey = rememberScrollToKeyEffect(listState, keyToIndex)
@@ -421,6 +455,83 @@ fun SettingsLibraryScreen(
                         enabled = !useCategoryTabs && !hideHopper,
                         shapes = shapes,
                         highlighted = highlightedKey == "hopper_gravity",
+                    )
+                }
+            }
+        }
+
+        item(key = "group_reading_lists_smart_categories") {
+            SegmentedPreferenceGroup(
+                title = "Reading Lists & Smart Categories",
+                headerHighlighted = highlightedKey == "category_reading_lists_smart_categories",
+            ) {
+                item { shapes ->
+                    val readingListsSummary =
+                        if (readingListsCount == 0) {
+                            "No reading lists imported. Pick a .cbl XML file."
+                        } else {
+                            val listLabel = if (readingListsCount == 1) "reading list" else "reading lists"
+                            val linkLabel =
+                                if (readingListsGhostCount > 0) {
+                                    "$readingListsGhostCount unlinked"
+                                } else {
+                                    "all entries linked"
+                                }
+                            "$readingListsCount $listLabel · $linkLabel"
+                        }
+                    ClickPreferenceRow(
+                        title = "Import CBL reading list",
+                        summary = readingListsSummary,
+                        onClick = onImportCblClick,
+                        showChevron = true,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "reading_lists_import_cbl",
+                    )
+                }
+                if (readingListsCount > 0) {
+                    item { shapes ->
+                        ClickPreferenceRow(
+                            title = "Relink reading lists",
+                            summary = "Match unlinked CBL entries against your current library",
+                            onClick = onRelinkReadingListsClick,
+                            shapes = shapes,
+                            highlighted = highlightedKey == "reading_lists_relink",
+                        )
+                    }
+                }
+                item { shapes ->
+                    val enabledCount = smartCategories.count { it.enabled }
+                    val smartSummary =
+                        if (smartCategories.isEmpty()) {
+                            "No smart categories configured"
+                        } else {
+                            "$enabledCount of ${smartCategories.size} enabled"
+                        }
+                    ClickPreferenceRow(
+                        title = "Smart categories",
+                        summary = smartSummary,
+                        onClick = { showSmartCategoriesDialog = true },
+                        showChevron = true,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "smart_categories_manage",
+                    )
+                }
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = "Create smart category",
+                        summary = "Define a custom library query rule",
+                        onClick = { showCreateSmartCategoryDialog = true },
+                        shapes = shapes,
+                        highlighted = highlightedKey == "smart_categories_create",
+                    )
+                }
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = "Reset smart category presets",
+                        summary = "Restore built-in Top Unread, Dropping Soon, Binge Ready, and Completed Backlog rules",
+                        onClick = onResetSmartCategoryPresets,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "smart_categories_reset",
                     )
                 }
             }
@@ -658,6 +769,130 @@ fun SettingsLibraryScreen(
                 showUpdateCategoriesDialog = false
             },
             onDismiss = { showUpdateCategoriesDialog = false },
+        )
+    }
+    if (showSmartCategoriesDialog) {
+        SettingsAlertDialog(
+            title = "Smart categories",
+            onDismiss = { showSmartCategoriesDialog = false },
+            text = {
+                if (smartCategories.isEmpty()) {
+                    Text(
+                        text = "No smart categories configured. Reset presets or create a custom rule.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                } else {
+                    Column(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 420.dp)
+                                .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+                    ) {
+                        smartCategories.forEachIndexed { index, smartCategory ->
+                            SegmentedListItem(
+                                checked = smartCategory.enabled,
+                                onCheckedChange = { checked -> onToggleSmartCategory(smartCategory.id, checked) },
+                                shapes = ListItemDefaults.segmentedShapes(index, smartCategories.size),
+                                colors =
+                                    ListItemDefaults.segmentedColors(
+                                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        selectedContentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    ),
+                                leadingContent = {
+                                    Checkbox(
+                                        checked = smartCategory.enabled,
+                                        onCheckedChange = null,
+                                        modifier = Modifier.clearAndSetSemantics {},
+                                    )
+                                },
+                                supportingContent = {
+                                    Text(
+                                        text = smartCategory.query,
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                },
+                                content = {
+                                    Text(
+                                        text = smartCategory.name,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { showSmartCategoriesDialog = false },
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Text(text = stringResource(android.R.string.ok))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        onResetSmartCategoryPresets()
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Text(text = "Reset presets")
+                }
+            },
+        )
+    }
+    if (showCreateSmartCategoryDialog) {
+        var nameInput by remember { mutableStateOf("") }
+        var queryInput by remember { mutableStateOf("") }
+        val canSave = nameInput.isNotBlank() && queryInput.isNotBlank()
+        SettingsAlertDialog(
+            title = "Create smart category",
+            onDismiss = { showCreateSmartCategoryDialog = false },
+            text = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    OutlinedTextField(
+                        value = nameInput,
+                        onValueChange = { nameInput = it },
+                        label = { Text("Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = queryInput,
+                        onValueChange = { queryInput = it },
+                        label = { Text("Query (e.g. unread>0 score>=8)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onCreateSmartCategory(nameInput.trim(), queryInput.trim())
+                        showCreateSmartCategoryDialog = false
+                    },
+                    enabled = canSave,
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Text(text = stringResource(android.R.string.ok))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showCreateSmartCategoryDialog = false },
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Text(text = stringResource(android.R.string.cancel))
+                }
+            },
         )
     }
 }

@@ -15,6 +15,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.drawable.BitmapDrawable
 import android.os.BatteryManager
 import android.os.Build
@@ -129,12 +131,17 @@ import app.akaread.ui.reader.settings.OrientationType
 import app.akaread.di.fromAppGraph
 import app.akaread.ui.eink.EpdAction
 import app.akaread.ui.eink.EpdWaveformController
+import app.akaread.ui.eink.FrontlightController
+import app.akaread.ui.eink.FrontlightEdge
+import app.akaread.ui.reader.ocr.OcrHitLookupResult
 import app.akaread.ui.reader.settings.PageLayout
 import app.akaread.ui.reader.settings.ReaderBottomButton
 import app.akaread.ui.reader.settings.ReadingModeType
 import app.akaread.ui.reader.viewer.BaseViewer
+import app.akaread.ui.reader.viewer.EinkPanelMask
 import app.akaread.ui.reader.viewer.MagnifyingLoupeController
 import app.akaread.ui.reader.viewer.PanelCropAndStitch
+import app.akaread.ui.reader.viewer.PanelReadingDirection
 import app.akaread.ui.reader.viewer.ReaderBackJumpStack
 import app.akaread.ui.reader.viewer.ReaderJumpPoint
 import app.akaread.ui.reader.viewer.ReaderMicroStatusMath
@@ -300,7 +307,17 @@ class ReaderActivity :
 
     private val composeChromeState = ReaderComposeChromeState()
     private val epdWaveformController: EpdWaveformController by fromAppGraph { it.epdWaveformController }
+    private val frontlightController: FrontlightController by fromAppGraph { it.frontlightController }
     private val castCoordinator: ReaderCastCoordinator by fromAppGraph { it.readerCastCoordinator }
+    private var guidedViewMaskOverlay: GuidedViewMaskOverlayView? = null
+    private var frontlightActiveEdge: FrontlightEdge? = null
+    private var frontlightTrackingSwipe = false
+    private var frontlightDownX = 0f
+    private var frontlightDownY = 0f
+    private var frontlightLastY = 0f
+    private var frontlightAccumulatedDy = 0f
+    private var lastTapNormalizedX = 0.5f
+    private var lastTapNormalizedY = 0.5f
     private var composeChromeView: ComposeView? = null
     private var needsReaderRecreateOnSettingsDismiss = false
     private var audioController: ReaderAudioController? = null
@@ -627,7 +644,55 @@ class ReaderActivity :
                                     viewModel.declineAutoWebtoonForSeries(event.persistedForSeries)
                                 }.also { it.show() }
                     }
+                    is ReaderViewModel.Event.OcrLookupResult -> {
+                        val lookup = event.result
+                        if (lookup == null) {
+                            toast("No OCR text found at tap location")
+                        } else {
+                            showOcrLookupDialog(lookup)
+                        }
+                    }
+                    is ReaderViewModel.Event.SrsCardAdded -> {
+                        toast("Added \"${event.card.term}\" to SRS deck")
+                    }
                 }
+            }.launchIn(lifecycleScope)
+
+        val guidedOverlay =
+            GuidedViewMaskOverlayView(this).apply {
+                layoutParams =
+                    CoordinatorLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                    )
+                isClickable = false
+                isFocusable = false
+                isVisible = false
+            }
+        val viewerIndex = binding.readerLayout.indexOfChild(binding.viewerContainer)
+        binding.readerLayout.addView(guidedOverlay, if (viewerIndex >= 0) viewerIndex + 1 else 1)
+        guidedViewMaskOverlay = guidedOverlay
+
+        preferences
+            .guidedViewEnabled()
+            .asImmediateFlowIn(lifecycleScope) { enabled ->
+                if (!enabled) {
+                    viewModel.resetGuidedView()
+                    guidedViewMaskOverlay?.updateMask(null, enabled = false)
+                } else {
+                    val currentPage = viewModel.getCurrentChapter()?.pages?.getOrNull(currentPageIndexForJump)
+                    if (currentPage != null) {
+                        viewModel.analyzePageForGuidedView(currentPage, currentGuidedReadingDirection())
+                    }
+                }
+            }
+
+        viewModel.guidedViewState
+            .onEach { guidedState ->
+                guidedViewMaskOverlay?.updateMask(
+                    mask = guidedState.activeMask,
+                    enabled = preferences.guidedViewEnabled().get(),
+                )
             }.launchIn(lifecycleScope)
 
         activeKeymap = ReaderKeymapCodec.decode(preferences.readerKeymapJson().get())
@@ -653,8 +718,8 @@ class ReaderActivity :
         castCoordinator.commands
             .onEach { command ->
                 when (command) {
-                    CastRemoteCommand.NEXT_PAGE -> viewer?.moveToNext()
-                    CastRemoteCommand.PREV_PAGE -> viewer?.moveToPrevious()
+                    CastRemoteCommand.NEXT_PAGE -> moveNextWithGuidedView()
+                    CastRemoteCommand.PREV_PAGE -> movePreviousWithGuidedView()
                     CastRemoteCommand.NEXT_CHAPTER -> loadAdjacentChapterByDirection(true)
                     CastRemoteCommand.PREV_CHAPTER -> loadAdjacentChapterByDirection(false)
                     CastRemoteCommand.STOP -> castCoordinator.stopAll()
@@ -690,6 +755,10 @@ class ReaderActivity :
 
     override fun onDestroy() {
         binding.root.removeOnLayoutChangeListener(rootPostureLayoutListener)
+        guidedViewMaskOverlay?.let { binding.readerLayout.removeView(it) }
+        guidedViewMaskOverlay = null
+        viewModel.resetGuidedView()
+        viewModel.destroyOcr()
         castCoordinator.clearActiveChapter()
         castCoordinator.stopAll()
         clearMarqueeCropPreview()
@@ -1045,8 +1114,8 @@ class ReaderActivity :
     private fun executeReaderKeyAction(action: ReaderKeyAction) {
         val activeViewer = viewer
         when (action) {
-            ReaderKeyAction.NEXT_PAGE -> activeViewer?.moveToNext()
-            ReaderKeyAction.PREVIOUS_PAGE -> activeViewer?.moveToPrevious()
+            ReaderKeyAction.NEXT_PAGE -> moveNextWithGuidedView()
+            ReaderKeyAction.PREVIOUS_PAGE -> movePreviousWithGuidedView()
             ReaderKeyAction.SCROLL_DOWN -> {
                 if (activeViewer != null && activeViewer.supportsContinuousAutoScroll) {
                     val step = (activeViewer.autoScrollViewportHeight() * 0.25f).toInt().coerceAtLeast(120)
@@ -1240,11 +1309,11 @@ class ReaderActivity :
                 return true
             }
             KeyEvent.KEYCODE_E -> {
-                if (isInitialPress) viewer?.moveToNext()
+                if (isInitialPress) moveNextWithGuidedView()
                 return true
             }
             KeyEvent.KEYCODE_Q -> {
-                if (isInitialPress) viewer?.moveToPrevious()
+                if (isInitialPress) movePreviousWithGuidedView()
                 return true
             }
             KeyEvent.KEYCODE_BUTTON_START -> {
@@ -1328,8 +1397,19 @@ class ReaderActivity :
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            val viewportW = binding.viewerContainer.width.toFloat()
+            val viewportH = binding.viewerContainer.height.toFloat()
+            if (viewportW > 0f && viewportH > 0f) {
+                lastTapNormalizedX = (ev.x / viewportW).coerceIn(0f, 1f)
+                lastTapNormalizedY = (ev.y / viewportH).coerceIn(0f, 1f)
+            }
+        }
         if (isAutoScrolling && ev.actionMasked == MotionEvent.ACTION_DOWN) {
             pauseAutoScroll()
+        }
+        if (handleFrontlightEdgeSwipe(ev)) {
+            return true
         }
         if (handleLoupeTouchEvent(ev)) {
             return true
@@ -2084,8 +2164,8 @@ class ReaderActivity :
             onDismissDiscussionSheet = {
                 dismissChapterDiscussionSheet()
             },
-            onTabletopPreviousPage = { viewer?.moveToPrevious() },
-            onTabletopNextPage = { viewer?.moveToNext() },
+            onTabletopPreviousPage = { movePreviousWithGuidedView() },
+            onTabletopNextPage = { moveNextWithGuidedView() },
             onTabletopTogglePageBookmark = { toggleCurrentPageBookmarkQuick() },
             onTabletopOpenChapters = { toggleChapterList() },
             onTabletopOpenSettings = { openComposeSettings(ReaderSettingsTab.General) },
@@ -3303,6 +3383,11 @@ class ReaderActivity :
         }
         syncChapterAudioState(page.chapter)
         audioController?.onPageSelected(page)
+        if (preferences.guidedViewEnabled().get()) {
+            viewModel.analyzePageForGuidedView(page, currentGuidedReadingDirection())
+        } else {
+            viewModel.resetGuidedView()
+        }
         val pages = page.chapter.pages ?: return
         val chapterId = page.chapter.chapter.id
         currentChapterIdForJump = chapterId
@@ -3477,6 +3562,20 @@ class ReaderActivity :
                         ),
                     )
                 }
+                add(
+                    MaterialMenuSheet.MenuSheetItem(
+                        id = 12,
+                        drawable = R.drawable.ic_translate_24dp,
+                        text = "OCR & dictionary lookup",
+                    ),
+                )
+                add(
+                    MaterialMenuSheet.MenuSheetItem(
+                        id = 13,
+                        drawable = R.drawable.ic_search_24dp,
+                        text = "Search OCR text in chapter",
+                    ),
+                )
             }
         pageActionTargetPage = page
         pageActionExtraPage = extraPage
@@ -3517,6 +3616,8 @@ class ReaderActivity :
                 val (_, bg) = resolveViewerShareParams(viewer)
                 viewModel.shareStitchedPages(strips, bg)
             }
+            12 -> triggerOcrLookup(page)
+            13 -> showChapterOcrSearchDialog()
             6, 7 ->
                 extraPage?.let { secondPage ->
                     val (isLTR, bg) = resolveViewerShareParams(viewer)
@@ -4530,6 +4631,246 @@ class ReaderActivity :
                 else -> ThemeUtil.readerBackgroundColor(preferences.readerTheme().get())
             }
         return isLTR to bg
+    }
+
+    private fun currentGuidedReadingDirection(): PanelReadingDirection =
+        if (isR2LViewer()) PanelReadingDirection.RTL else PanelReadingDirection.LTR
+
+    private fun moveNextWithGuidedView() {
+        if (preferences.guidedViewEnabled().get() && viewModel.nextGuidedPanel() != null) {
+            return
+        }
+        viewer?.moveToNext()
+    }
+
+    private fun movePreviousWithGuidedView() {
+        if (preferences.guidedViewEnabled().get() && viewModel.previousGuidedPanel() != null) {
+            return
+        }
+        viewer?.moveToPrevious()
+    }
+
+    private fun handleFrontlightEdgeSwipe(ev: MotionEvent): Boolean {
+        val canHandle =
+            preferences.frontlightEdgeGestures().get() &&
+                !menuVisible &&
+                !composeChromeState.settingsVisible &&
+                !composeChromeState.pageActionSheetVisible &&
+                !composeChromeState.discussionSheet.visible &&
+                !composeChromeState.marqueeCropActive &&
+                !binding.chaptersSheet.root.sheetBehavior
+                    .isExpanded() &&
+                frontlightController.activeBridge() != null
+        if (!canHandle) {
+            frontlightActiveEdge = null
+            frontlightTrackingSwipe = false
+            frontlightAccumulatedDy = 0f
+            return false
+        }
+
+        val viewportW = binding.viewerContainer.width.toFloat()
+        val viewportH = binding.viewerContainer.height.toFloat()
+        if (viewportW <= 0f || viewportH <= 0f) {
+            frontlightActiveEdge = null
+            frontlightTrackingSwipe = false
+            frontlightAccumulatedDy = 0f
+            return false
+        }
+
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                frontlightTrackingSwipe = false
+                frontlightAccumulatedDy = 0f
+                frontlightActiveEdge = frontlightController.detectEdge(ev.x, viewportW)
+                frontlightDownX = ev.x
+                frontlightDownY = ev.y
+                frontlightLastY = ev.y
+                return false
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                frontlightActiveEdge = null
+                frontlightTrackingSwipe = false
+                frontlightAccumulatedDy = 0f
+                return false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val edge = frontlightActiveEdge ?: return false
+                if (!frontlightTrackingSwipe) {
+                    val dx = abs(ev.x - frontlightDownX)
+                    val dy = abs(ev.y - frontlightDownY)
+                    val slop = ViewConfiguration.get(this).scaledTouchSlop.toFloat()
+                    if (dx > slop && dx > dy) {
+                        frontlightActiveEdge = null
+                        return false
+                    }
+                    if (dy > slop && dy > dx * 1.5f) {
+                        frontlightTrackingSwipe = true
+                        cancelPendingLoupeActivation()
+                        frontlightLastY = ev.y
+                        val cancelEvent =
+                            MotionEvent
+                                .obtain(
+                                    ev.downTime,
+                                    SystemClock.uptimeMillis(),
+                                    MotionEvent.ACTION_CANCEL,
+                                    ev.x,
+                                    ev.y,
+                                    ev.metaState,
+                                ).apply {
+                                    source = ev.source
+                                }
+                        try {
+                            super.dispatchTouchEvent(cancelEvent)
+                        } finally {
+                            cancelEvent.recycle()
+                        }
+                        return true
+                    }
+                    return false
+                }
+                val deltaY = ev.y - frontlightLastY
+                frontlightLastY = ev.y
+                frontlightAccumulatedDy += deltaY
+                val minStepPx = viewportH / 100f
+                if (abs(frontlightAccumulatedDy) >= minStepPx) {
+                    frontlightController.applyEdgeSwipe(
+                        edge = edge,
+                        deltaY = frontlightAccumulatedDy,
+                        viewportHeight = viewportH,
+                        context = this,
+                    )
+                    frontlightAccumulatedDy = 0f
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP,
+            MotionEvent.ACTION_CANCEL,
+            -> {
+                val consumed = frontlightTrackingSwipe
+                frontlightActiveEdge = null
+                frontlightTrackingSwipe = false
+                frontlightAccumulatedDy = 0f
+                return consumed
+            }
+            else -> return false
+        }
+    }
+
+    private fun triggerOcrLookup(page: ReaderPage) {
+        viewModel.lookupOcrAt(
+            page = page,
+            normalizedX = lastTapNormalizedX,
+            normalizedY = lastTapNormalizedY,
+            viewportWidth = binding.viewerContainer.width.toFloat(),
+            viewportHeight = binding.viewerContainer.height.toFloat(),
+        )
+    }
+
+    private fun showOcrLookupDialog(lookup: OcrHitLookupResult) {
+        val dict = lookup.dictionaryLookup
+        val topEntry = dict?.entries?.firstOrNull()
+        val message =
+            buildString {
+                append(lookup.matchedText)
+                if (topEntry != null) {
+                    append("\n\n")
+                    append(topEntry.expression)
+                    if (topEntry.reading.isNotBlank() && topEntry.reading != topEntry.expression) {
+                        append(" [").append(topEntry.reading).append("]")
+                    }
+                    if (topEntry.glossary.isNotEmpty()) {
+                        append("\n").append(topEntry.glossary.take(4).joinToString("; "))
+                    }
+                } else if (lookup.deinflectionCandidates.isNotEmpty()) {
+                    append("\n\nCandidates: ")
+                    append(lookup.deinflectionCandidates.take(5).joinToString(", "))
+                }
+            }
+        materialAlertDialog()
+            .setTitle(dict?.dictionaryForm?.ifBlank { "OCR Lookup" } ?: "OCR Lookup")
+            .setMessage(message)
+            .setPositiveButton("Add to SRS") { _, _ ->
+                viewModel.addSrsCardFromLookup(lookup)
+            }.setNegativeButton(android.R.string.cancel) { _, _ ->
+                viewModel.clearOcrLookup()
+            }.show()
+    }
+
+    private fun showChapterOcrSearchDialog() {
+        val input =
+            android.widget.EditText(this).apply {
+                hint = "Search OCR text"
+                isSingleLine = true
+            }
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val container =
+            android.widget.FrameLayout(this).apply {
+                setPadding(pad, pad / 2, pad, 0)
+                addView(input)
+            }
+        materialAlertDialog()
+            .setTitle("Search OCR text in chapter")
+            .setView(container)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val query = input.text?.toString().orEmpty().trim()
+                if (query.isEmpty()) return@setPositiveButton
+                val matches = viewModel.searchChapterOcr(query)
+                if (matches.isEmpty()) {
+                    toast("No OCR matches for \"$query\"")
+                    return@setPositiveButton
+                }
+                val labels =
+                    matches
+                        .map { match ->
+                            "Page ${match.pageIndex + 1}: ${match.block.text.take(48)}"
+                        }.toTypedArray()
+                materialAlertDialog()
+                    .setTitle("OCR matches (${matches.size})")
+                    .setItems(labels) { _, which ->
+                        val target = matches.getOrNull(which) ?: return@setItems
+                        jumpToPageIndexWithBackStack(target.pageIndex)
+                    }.setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            }.setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private class GuidedViewMaskOverlayView(
+        context: Context,
+    ) : View(context) {
+        private var activeMask: EinkPanelMask? = null
+        private val maskPaint =
+            Paint().apply {
+                color = Color.argb(176, 0, 0, 0)
+                style = Paint.Style.FILL
+            }
+        private val drawRect = RectF()
+
+        fun updateMask(
+            mask: EinkPanelMask?,
+            enabled: Boolean,
+        ) {
+            activeMask = if (enabled) mask else null
+            isVisible = activeMask != null && activeMask!!.maskRegions.isNotEmpty()
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val mask = activeMask ?: return
+            if (mask.pageWidth <= 0 || mask.pageHeight <= 0 || width <= 0 || height <= 0) return
+            val scaleX = width.toFloat() / mask.pageWidth.toFloat()
+            val scaleY = height.toFloat() / mask.pageHeight.toFloat()
+            for (region in mask.maskRegions) {
+                drawRect.set(
+                    region.left * scaleX,
+                    region.top * scaleY,
+                    region.right * scaleX,
+                    region.bottom * scaleY,
+                )
+                canvas.drawRect(drawRect, maskPaint)
+            }
+        }
     }
 
     private fun handleLoupeTouchEvent(ev: MotionEvent): Boolean {

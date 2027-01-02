@@ -3,13 +3,23 @@ package app.akaread.ui.setting
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.view.Display
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.getSystemService
 import androidx.preference.PreferenceScreen
 import app.akaread.R
+import app.akaread.data.ocr.SrsVocabBuilder
 import app.akaread.data.preference.PreferenceValues
 import app.akaread.data.preference.asImmediateFlow
 import app.akaread.data.preference.asImmediateFlowIn
+import app.akaread.di.AppGraph
 import app.akaread.ui.reader.settings.AutoWebtoonMode
 import app.akaread.ui.reader.settings.FlashColor
 import app.akaread.ui.reader.settings.OrientationType
@@ -28,8 +38,13 @@ import app.akaread.ui.setting.compose.ComposeSettingsController
 import app.akaread.ui.setting.compose.readersettings.ReaderSettingsScreen
 import app.akaread.util.lang.addBetaTag
 import app.akaread.util.system.isTablet
+import app.akaread.util.system.toast
 import app.akaread.util.view.activityBinding
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import app.akaread.data.preference.PreferenceKeys as Keys
 
 class SettingsReaderController : ComposeSettingsController() {
@@ -37,8 +52,93 @@ class SettingsReaderController : ComposeSettingsController() {
 
     @Composable
     override fun ComposeContent() {
+        val context = LocalContext.current
+        val coroutineScope = rememberCoroutineScope()
+        val yomitanDictionaryStore = remember { AppGraph.get().yomitanDictionaryStore }
+        val srsVocabBuilder = remember { AppGraph.get().srsVocabBuilder }
+        var loadedDictCount by remember { mutableIntStateOf(yomitanDictionaryStore.loadedDictionaries.size) }
+        var loadedTermCount by remember { mutableIntStateOf(yomitanDictionaryStore.termCount) }
+        var srsCardCount by remember { mutableIntStateOf(srsVocabBuilder.getCards().size) }
+
+        val importYomitanLauncher =
+            rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri == null) return@rememberLauncherForActivityResult
+                coroutineScope.launch(Dispatchers.IO) {
+                    try {
+                        val meta =
+                            context.contentResolver.openInputStream(uri)?.use { stream ->
+                                yomitanDictionaryStore.importZipStream(stream)
+                            } ?: error("Unable to read selected dictionary archive")
+                        val dictCount = yomitanDictionaryStore.loadedDictionaries.size
+                        val termCount = yomitanDictionaryStore.termCount
+                        withContext(Dispatchers.Main) {
+                            loadedDictCount = dictCount
+                            loadedTermCount = termCount
+                            context.toast("Imported ${meta.title} ($termCount terms)")
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        withContext(Dispatchers.Main) {
+                            context.toast("Dictionary import failed: ${e.message ?: "Unknown error"}")
+                        }
+                    }
+                }
+            }
+
+        val exportSrsTsvLauncher =
+            rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/tab-separated-values")) { uri ->
+                if (uri == null) return@rememberLauncherForActivityResult
+                coroutineScope.launch(Dispatchers.IO) {
+                    try {
+                        val cards = srsVocabBuilder.getCards()
+                        val tsv = SrsVocabBuilder.exportAnkiTsv(cards)
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(tsv.toByteArray(Charsets.UTF_8))
+                        } ?: error("Unable to open export file")
+                        withContext(Dispatchers.Main) {
+                            srsCardCount = cards.size
+                            context.toast("Exported ${cards.size} SRS cards")
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        withContext(Dispatchers.Main) {
+                            context.toast("SRS export failed: ${e.message ?: "Unknown error"}")
+                        }
+                    }
+                }
+            }
+
+        val yomitanSummary =
+            if (loadedDictCount > 0) {
+                "$loadedDictCount loaded ($loadedTermCount terms)"
+            } else {
+                "Import a Yomitan .zip dictionary"
+            }
+        val srsSummary =
+            if (srsCardCount > 0) {
+                "$srsCardCount saved cards ready to export"
+            } else {
+                "No saved vocabulary cards yet"
+            }
+
         ReaderSettingsScreen(
             preferences = preferences,
+            yomitanDictionarySummary = yomitanSummary,
+            onImportYomitanDictionaryClick = {
+                importYomitanLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+            },
+            srsDeckSummary = srsSummary,
+            onExportSrsAnkiTsvClick = {
+                val count = srsVocabBuilder.getCards().size
+                srsCardCount = count
+                if (count == 0) {
+                    context.toast("No SRS cards to export")
+                } else {
+                    exportSrsTsvLauncher.launch("akaread_srs_vocab.tsv")
+                }
+            },
             contentPadding = contentPaddingValues(),
         )
     }
@@ -564,6 +664,11 @@ class SettingsReaderController : ComposeSettingsController() {
                     titleRes = R.string.pref_page_rotate_invert
                     visibleIf(preferences.dualPageRotateToFit()) { it }
                 }
+                switchPreference {
+                    bindTo(preferences.guidedViewEnabled())
+                    title = "Guided view"
+                    summary = "Detect manga panels and step panel-by-panel"
+                }
             }
             preferenceCategory {
                 titleRes = R.string.long_strip
@@ -739,6 +844,26 @@ class SettingsReaderController : ComposeSettingsController() {
                     bindTo(preferences.folderPerManga())
                     titleRes = R.string.save_pages_separately
                     summaryRes = R.string.create_folders_by_manga_title
+                }
+            }
+
+            preferenceCategory {
+                title = "OCR & Dictionary"
+
+                preference {
+                    key = "import_yomitan_dictionary"
+                    title = "Import Yomitan dictionary (.zip)"
+                    summary = "Import a Yomitan .zip dictionary"
+                }
+                preference {
+                    key = "export_srs_anki_tsv"
+                    title = "Export SRS deck (Anki TSV)"
+                    summary = "Export saved vocabulary cards as Anki TSV"
+                }
+                preference {
+                    key = Keys.owOcrEndpointUrl
+                    title = "OwOCR server URL"
+                    summary = "HTTP endpoint for bubble OCR fallback"
                 }
             }
         }

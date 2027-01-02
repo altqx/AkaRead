@@ -1,19 +1,42 @@
 package app.akaread.ui.setting.compose.browsesettings
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.akaread.R
 import app.akaread.data.notification.Notifications
@@ -25,22 +48,31 @@ import app.akaread.extension.ExtensionUpdateJob
 import app.akaread.extension.model.ContentRating
 import app.akaread.extension.model.ContentWarning
 import app.akaread.extension.util.ExtensionInstaller
+import app.akaread.source.selfhosted.SelfHostedQrParser
+import app.akaread.source.selfhosted.SelfHostedServerConfig
+import app.akaread.source.selfhosted.SelfHostedServerType
 import app.akaread.ui.setting.compose.ClickPreferenceRow
+import app.akaread.ui.setting.compose.ConfirmDestructiveDialog
 import app.akaread.ui.setting.compose.ConnectedTogglePreferenceRow
 import app.akaread.ui.setting.compose.InfoBannerCard
 import app.akaread.ui.setting.compose.ListPreferenceRow
 import app.akaread.ui.setting.compose.SegmentedPreferenceGroup
+import app.akaread.ui.setting.compose.SettingsAlertDialog
 import app.akaread.ui.setting.compose.SingleChoiceDialog
 import app.akaread.ui.setting.compose.SwitchPreferenceRow
 import app.akaread.ui.setting.compose.collectAsState
 import app.akaread.ui.setting.compose.downloads.IntListDialog
 import app.akaread.ui.setting.compose.downloads.MultiSelectDialog
 import app.akaread.ui.setting.compose.rememberScrollToKeyEffect
+import java.util.UUID
 
 @Composable
 fun BrowseSettingsScreen(
     preferences: PreferencesHelper,
     notifyExtUpdatedRefreshKey: Int,
+    selfHostedServers: List<SelfHostedServerConfig>,
+    onUpsertSelfHostedServer: (SelfHostedServerConfig) -> Unit,
+    onRemoveSelfHostedServer: (SelfHostedServerConfig) -> Unit,
     onExtensionReposClick: () -> Unit,
     onSourceMigrationClick: () -> Unit,
     onNotifyExtUpdatedClick: () -> Unit,
@@ -101,6 +133,10 @@ fun BrowseSettingsScreen(
     var showAutoUpdateDialog by remember { mutableStateOf(false) }
     var showMaxContentRatingDialog by remember { mutableStateOf(false) }
     var showContentWarningsDialog by remember { mutableStateOf(false) }
+    var showQrImportDialog by remember { mutableStateOf(false) }
+    var showServerEditorDialog by remember { mutableStateOf(false) }
+    var editingServer by remember { mutableStateOf<SelfHostedServerConfig?>(null) }
+    var serverPendingDelete by remember { mutableStateOf<SelfHostedServerConfig?>(null) }
     val contentWarningSummary =
         ContentWarning.entries
             .filter { it in enabledContentWarnings }
@@ -129,6 +165,9 @@ fun BrowseSettingsScreen(
                 if (showExtUpdateInfo) {
                     put("some_extensions_may_not_update", nextIdx++)
                 }
+                put("category_self_hosted", nextIdx)
+                put("pref_add_self_hosted_server", nextIdx)
+                put("pref_import_self_hosted_qr", nextIdx++)
                 put("category_label_global_search", nextIdx)
                 put(PreferenceKeys.onlySearchPinned, nextIdx)
                 put(PreferenceKeys.fetchMangaChapters, nextIdx++)
@@ -265,6 +304,59 @@ fun BrowseSettingsScreen(
         if (showExtUpdateInfo) {
             item(key = "some_extensions_may_not_update") {
                 InfoBannerCard(text = stringResource(R.string.some_extensions_may_not_update))
+            }
+        }
+
+        item(key = "group_self_hosted") {
+            SegmentedPreferenceGroup(
+                title = "Self-hosted servers",
+                headerHighlighted = highlightedKey == "category_self_hosted",
+            ) {
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = "Add self-hosted server",
+                        summary = "Komga, Kavita, Suwayomi, OPDS, WebDAV",
+                        onClick = {
+                            editingServer = null
+                            showServerEditorDialog = true
+                        },
+                        showChevron = true,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "pref_add_self_hosted_server",
+                    )
+                }
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = "Import from QR / setup URI",
+                        summary = "Paste akaread:// URI, JSON payload, or Kavita OPDS URL",
+                        onClick = { showQrImportDialog = true },
+                        showChevron = true,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "pref_import_self_hosted_qr",
+                    )
+                }
+                selfHostedServers.forEach { server ->
+                    item { shapes ->
+                        val statusSuffix = if (server.enabled) "" else " (Disabled)"
+                        ClickPreferenceRow(
+                            title = server.name,
+                            summary = "${server.type.displayLabel()} • ${server.normalizedBaseUrl()}$statusSuffix",
+                            onClick = {
+                                editingServer = server
+                                showServerEditorDialog = true
+                            },
+                            shapes = shapes,
+                            trailingContent = {
+                                IconButton(onClick = { serverPendingDelete = server }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Delete ${server.name}",
+                                    )
+                                }
+                            },
+                        )
+                    }
+                }
             }
         }
 
@@ -454,7 +546,258 @@ fun BrowseSettingsScreen(
             onDismiss = { showContentWarningsDialog = false },
         )
     }
+    if (showQrImportDialog) {
+        SelfHostedQrImportDialog(
+            onImport = { config ->
+                onUpsertSelfHostedServer(config)
+                showQrImportDialog = false
+            },
+            onDismiss = { showQrImportDialog = false },
+        )
+    }
+    if (showServerEditorDialog) {
+        SelfHostedServerEditorDialog(
+            initial = editingServer,
+            onSave = { config ->
+                onUpsertSelfHostedServer(config)
+                showServerEditorDialog = false
+                editingServer = null
+            },
+            onDismiss = {
+                showServerEditorDialog = false
+                editingServer = null
+            },
+        )
+    }
+    serverPendingDelete?.let { server ->
+        ConfirmDestructiveDialog(
+            title = "Remove server?",
+            message = "Remove ${server.name} (${server.normalizedBaseUrl()}) from browse sources?",
+            confirmLabel = "Remove",
+            onConfirm = {
+                onRemoveSelfHostedServer(server)
+                serverPendingDelete = null
+            },
+            onDismiss = { serverPendingDelete = null },
+        )
+    }
 }
+
+@Composable
+private fun SelfHostedQrImportDialog(
+    onImport: (SelfHostedServerConfig) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var payload by remember { mutableStateOf("") }
+    val parsed = remember(payload) { SelfHostedQrParser.parse(payload) }
+
+    SettingsAlertDialog(
+        title = "Import from QR / setup URI",
+        onDismiss = onDismiss,
+        text = {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    text = "Paste an akaread:// setup URI, JSON configuration, or Kavita OPDS URL.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = payload,
+                    onValueChange = { payload = it },
+                    label = { Text("Setup URI or JSON") },
+                    minLines = 3,
+                    maxLines = 6,
+                    isError = payload.isNotBlank() && parsed == null,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (parsed != null) {
+                    Text(
+                        text = "${parsed.type.displayLabel()} • ${parsed.name} (${parsed.normalizedBaseUrl()})",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                } else if (payload.isNotBlank()) {
+                    Text(
+                        text = "Unrecognized server URI or JSON payload.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { parsed?.let(onImport) },
+                enabled = parsed != null,
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Text("Import")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Text(stringResource(android.R.string.cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun SelfHostedServerEditorDialog(
+    initial: SelfHostedServerConfig?,
+    onSave: (SelfHostedServerConfig) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var selectedType by remember(initial) { mutableStateOf(initial?.type ?: SelfHostedServerType.KOMGA) }
+    var name by remember(initial) { mutableStateOf(initial?.name.orEmpty()) }
+    var baseUrl by remember(initial) { mutableStateOf(initial?.baseUrl.orEmpty()) }
+    var username by remember(initial) { mutableStateOf(initial?.username.orEmpty()) }
+    var password by remember(initial) { mutableStateOf(initial?.password.orEmpty()) }
+    var authToken by remember(initial) { mutableStateOf(initial?.authToken.orEmpty()) }
+    var enabled by remember(initial) { mutableStateOf(initial?.enabled ?: true) }
+
+    val trimmedUrl = baseUrl.trim()
+    val urlValid =
+        trimmedUrl.startsWith("http://", ignoreCase = true) ||
+            trimmedUrl.startsWith("https://", ignoreCase = true)
+
+    SettingsAlertDialog(
+        title = if (initial == null) "Add self-hosted server" else "Edit self-hosted server",
+        onDismiss = onDismiss,
+        text = {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    SelfHostedServerType.entries.forEach { type ->
+                        FilterChip(
+                            selected = selectedType == type,
+                            onClick = { selectedType = type },
+                            label = { Text(type.displayLabel()) },
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Display name") },
+                    placeholder = { Text(selectedType.displayLabel()) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = baseUrl,
+                    onValueChange = { baseUrl = it },
+                    label = { Text("Server URL") },
+                    placeholder = { Text("https://server.example.com") },
+                    singleLine = true,
+                    isError = baseUrl.isNotBlank() && !urlValid,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = { username = it },
+                    label = { Text("Username (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Password (optional)") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = authToken,
+                    onValueChange = { authToken = it },
+                    label = { Text("API key / auth token (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Enabled",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Switch(
+                        checked = enabled,
+                        onCheckedChange = { enabled = it },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val resolvedName = name.trim().ifEmpty { selectedType.displayLabel() }
+                    val config =
+                        SelfHostedServerConfig(
+                            id = initial?.id ?: UUID.randomUUID().toString(),
+                            type = selectedType,
+                            name = resolvedName,
+                            baseUrl = trimmedUrl.trimEnd('/'),
+                            username = username.trim(),
+                            password = password,
+                            authToken = authToken.trim(),
+                            cfAccessClientId = initial?.cfAccessClientId.orEmpty(),
+                            cfAccessClientSecret = initial?.cfAccessClientSecret.orEmpty(),
+                            baseUrlRemaps = initial?.baseUrlRemaps.orEmpty(),
+                            enabled = enabled,
+                            lang = initial?.lang ?: "all",
+                        )
+                    onSave(config)
+                },
+                enabled = urlValid,
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Text("Save")
+            }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                shapes = ButtonDefaults.shapes(),
+            ) {
+                Text(stringResource(android.R.string.cancel))
+            }
+        },
+    )
+}
+
+private fun SelfHostedServerType.displayLabel(): String =
+    when (this) {
+        SelfHostedServerType.KOMGA -> "Komga"
+        SelfHostedServerType.KAVITA -> "Kavita"
+        SelfHostedServerType.SUWAYOMI -> "Suwayomi"
+        SelfHostedServerType.OPDS -> "OPDS"
+        SelfHostedServerType.WEBDAV -> "WebDAV"
+    }
 
 private fun ContentRating.titleRes(): Int =
     when (this) {
