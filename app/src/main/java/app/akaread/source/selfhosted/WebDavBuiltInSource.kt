@@ -504,6 +504,7 @@ class WebDavBuiltInSource(
         ): List<SManga> {
             val seriesByPath = linkedMapOf<String, Pair<SManga, Long>>()
             val coversByDir = mutableMapOf<String, String>()
+            val looseImageDirs = linkedMapOf<String, Long>()
 
             for (resource in resources) {
                 val relPath = extractRelativePath(resource.href, config) ?: continue
@@ -518,26 +519,58 @@ class WebDavBuiltInSource(
                         continue
                     }
 
-                    val entry = MasterFolderHierarchyParser.parseRelativePath(relPath) ?: continue
-                    if (!isSupportedChapterFile(entry.relativePath)) continue
-                    val seriesPath =
-                        if (entry.publisher != null) {
-                            "${entry.publisher}/${entry.series}"
-                        } else {
-                            entry.series
-                        }
-                    val existing = seriesByPath[seriesPath]
-                    if (existing == null) {
-                        val manga =
-                            SManga.create().apply {
-                                url = seriesPath
-                                title = entry.series
-                                author = entry.publisher
+                    val entry = MasterFolderHierarchyParser.parseRelativePath(relPath)
+                    if (entry != null && isSupportedChapterFile(entry.relativePath)) {
+                        val seriesPath =
+                            if (entry.publisher != null) {
+                                "${entry.publisher}/${entry.series}"
+                            } else {
+                                entry.series
                             }
-                        seriesByPath[seriesPath] = manga to timestamp
-                    } else if (timestamp > existing.second) {
-                        seriesByPath[seriesPath] = existing.first to timestamp
+                        val existing = seriesByPath[seriesPath]
+                        if (existing == null) {
+                            val manga =
+                                SManga.create().apply {
+                                    url = seriesPath
+                                    title = entry.series
+                                    author = entry.publisher
+                                }
+                            seriesByPath[seriesPath] = manga to timestamp
+                        } else if (timestamp > existing.second) {
+                            seriesByPath[seriesPath] = existing.first to timestamp
+                        }
+                    } else if (parentDir.isNotEmpty() && isImageFileName(fileName)) {
+                        val prevTs = looseImageDirs[parentDir]
+                        if (prevTs == null || timestamp > prevTs) {
+                            looseImageDirs[parentDir] = timestamp
+                        }
                     }
+                }
+            }
+
+            for ((dirPath, timestamp) in looseImageDirs) {
+                if (seriesByPath.containsKey(dirPath)) continue
+                if (seriesByPath.keys.any { dirPath.startsWith("$it/") }) continue
+                val segments = dirPath.split('/')
+                val seriesPath =
+                    if (segments.size >= 3) {
+                        segments.take(2).joinToString("/")
+                    } else {
+                        dirPath
+                    }
+                val existing = seriesByPath[seriesPath]
+                if (existing == null) {
+                    val seriesSegments = seriesPath.split('/')
+                    val displayTitle = seriesSegments.last()
+                    val publisher = if (seriesSegments.size >= 2) seriesSegments.first() else null
+                    seriesByPath[seriesPath] =
+                        SManga.create().apply {
+                            url = seriesPath
+                            title = displayTitle
+                            author = publisher
+                        } to timestamp
+                } else if (timestamp > existing.second) {
+                    seriesByPath[seriesPath] = existing.first to timestamp
                 }
             }
 

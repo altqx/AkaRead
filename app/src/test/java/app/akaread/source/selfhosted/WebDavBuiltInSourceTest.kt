@@ -800,6 +800,26 @@ class WebDavBuiltInSourceTest {
             }
         }
 
+    @Test
+    fun parseSeriesFromResourcesIncludesLooseImageSeriesAlongsideArchiveSeries() {
+        val config =
+            SelfHostedServerConfig(
+                id = "webdav-mixed",
+                type = SelfHostedServerType.WEBDAV,
+                name = "Mixed WebDAV",
+                baseUrl = "https://dav.example.com/manga",
+            )
+        val resources =
+            listOf(
+                WebDavResource(href = "/manga/SeriesA/ch1.cbz", displayName = "ch1.cbz", isCollection = false),
+                WebDavResource(href = "/manga/SeriesB/cover.jpg", displayName = "cover.jpg", isCollection = false),
+                WebDavResource(href = "/manga/SeriesB/001.jpg", displayName = "001.jpg", isCollection = false),
+            )
+        val series = WebDavBuiltInSource.parseSeriesFromResources(resources, config)
+        assertEquals(listOf("SeriesA", "SeriesB"), series.map { it.title })
+        assertEquals("https://dav.example.com/manga/SeriesB/cover.jpg", series[1].thumbnail_url)
+    }
+
     private fun buildZipBytes(entries: Map<String, ByteArray>): ByteArray {
         val baos = ByteArrayOutputStream()
         ZipOutputStream(baos).use { zos ->

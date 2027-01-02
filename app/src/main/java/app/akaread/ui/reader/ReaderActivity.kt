@@ -1411,7 +1411,7 @@ class ReaderActivity :
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (ev.actionMasked == MotionEvent.ACTION_DOWN && !isReaderOverlayVisible()) {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN && !isReaderModalSheetVisible()) {
             val container = binding.viewerContainer
             val viewportW = container.width.toFloat()
             val viewportH = container.height.toFloat()
@@ -4697,11 +4697,8 @@ class ReaderActivity :
         viewer?.moveToPrevious()
     }
 
-    private fun isReaderOverlayVisible(): Boolean =
-        menuVisible ||
-            composeChromeState.topBarVisible ||
-            composeChromeState.bottomBarVisible ||
-            composeChromeState.settingsVisible ||
+    private fun isReaderModalSheetVisible(): Boolean =
+        composeChromeState.settingsVisible ||
             composeChromeState.pageActionSheetVisible ||
             composeChromeState.discussionSheet.visible ||
             composeChromeState.castSheetVisible ||

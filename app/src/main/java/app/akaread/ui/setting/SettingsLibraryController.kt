@@ -43,6 +43,7 @@ import app.akaread.data.track.TrackManager
 import app.akaread.di.AppGraph
 import app.akaread.ui.category.CategoryController
 import app.akaread.ui.library.LibraryGridColumns
+import app.akaread.ui.reader.ReaderActivity
 import app.akaread.ui.library.LibraryPresenter
 import app.akaread.ui.library.display.TabbedLibraryDisplaySheet
 import app.akaread.ui.library.smart.SmartCategory
@@ -147,7 +148,7 @@ class SettingsLibraryController : ComposeSettingsController() {
             return
         }
         activeReadingListEntryByListId = activeReadingListEntryByListId + (listId to (mangaId to chapterId))
-        openReadingListManga(context, mangaId)
+        openReadingListChapter(context, mangaId, chapterId)
     }
 
     private fun navigateReadingListEntry(
@@ -176,27 +177,33 @@ class SettingsLibraryController : ComposeSettingsController() {
             return
         }
         activeReadingListEntryByListId = activeReadingListEntryByListId + (listId to (target.mangaId to target.chapterId))
-        openReadingListManga(context, target.mangaId)
+        openReadingListChapter(context, target.mangaId, target.chapterId)
     }
 
-    private fun openReadingListManga(
+    private fun openReadingListChapter(
         context: Context,
         mangaId: Long,
+        chapterId: Long,
     ) {
         viewScope.launchIO {
             try {
                 val manga = db.getManga(mangaId).executeAsBlocking()
+                val chapter = manga?.let { db.getChapter(chapterId).executeAsBlocking() }
                 withUIContext {
-                    if (manga != null) {
-                        hostRouter.pushController(MangaDetailsController(manga).withFadeTransaction())
-                    } else {
-                        context.toast("Series is no longer in your library")
+                    val hostActivity = activity
+                    when {
+                        manga != null && chapter != null && hostActivity != null ->
+                            hostActivity.startActivity(ReaderActivity.newIntent(hostActivity, manga, chapter))
+                        manga != null ->
+                            hostRouter.pushController(MangaDetailsController(manga).withFadeTransaction())
+                        else ->
+                            context.toast("Series is no longer in your library")
                     }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Timber.e(e, "Failed to open reading list entry mangaId=$mangaId")
+                Timber.e(e, "Failed to open reading list entry mangaId=$mangaId chapterId=$chapterId")
                 withUIContext {
                     context.toast("Unable to open series")
                 }
