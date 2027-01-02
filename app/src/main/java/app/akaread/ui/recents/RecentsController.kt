@@ -123,6 +123,7 @@ import app.akaread.util.view.requestFilePermissionsSafe
 import app.akaread.util.view.setOnQueryTextChangeListener
 import app.akaread.util.view.snack
 import app.akaread.util.view.withFadeTransaction
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -133,6 +134,7 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import timber.log.Timber
 import java.util.Locale
 import kotlin.math.max
 import kotlin.time.Clock
@@ -477,10 +479,25 @@ class RecentsController(
                     }
                 val upNextEntries =
                     if (shouldReloadUpNext) {
-                        withContext(Dispatchers.IO) {
-                            runCatching { UpNextQueueBuilder.loadFromDatabase(presenter.db) }.getOrDefault(emptyList())
-                        }.also { loaded ->
+                        val loaded =
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    UpNextQueueBuilder.loadFromDatabase(presenter.db)
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Timber.e(e, "Failed to load UpNext queue")
+                                null
+                            }
+                        if (loaded != null) {
                             upNextCache.recordLoaded(loaded, targetUpNextGeneration)
+                            loaded
+                        } else {
+                            upNextCache.cachedEntries(
+                                isUpdatesTab = viewTypeSnapshot.isUpdates,
+                                isSearching = searchingSnapshot,
+                            )
                         }
                     } else {
                         upNextCache.cachedEntries(

@@ -27,7 +27,7 @@ class AkaNavKeyTest {
                     filterLanguages = listOf("en", "ja"),
                     filterCategories = listOf(4L, 5L),
                     filterTags = listOf("Action", "Sci-Fi"),
-                    filterTracked = true,
+                    filterTracked = 1,
                     filterTrackingScore = 8,
                     filterStartYear = 2024,
                 ),

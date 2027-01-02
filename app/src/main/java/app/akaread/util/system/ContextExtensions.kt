@@ -423,9 +423,9 @@ fun Context.openInBrowser(
                 ).build()
         if (forceBrowser) {
             val packages = getCustomTabsPackages().maxByOrNull { it.preferredOrder }
-            val processName = packages?.activityInfo?.processName
-            if (processName == null) {
-                intent.intent.`package` = processName
+            val packageName = packages?.activityInfo?.packageName ?: defaultBrowserPackageName()
+            if (packageName != null) {
+                intent.intent.`package` = packageName
             }
         }
         intent.launchUrl(this, uri)
@@ -462,8 +462,8 @@ fun Context.openInBrowser(
                     ).build()
             if (forceBrowser) {
                 val packages = getCustomTabsPackages().maxByOrNull { it.preferredOrder }
-                val processName = packages?.activityInfo?.processName ?: return false
-                intent.intent.`package` = processName
+                val packageName = packages?.activityInfo?.packageName ?: return false
+                intent.intent.`package` = packageName
             }
             intent.launchUrl(this, parsedUrl)
         }

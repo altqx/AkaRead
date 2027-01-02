@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.network.parseAs
 import app.akaread.di.AppGraph
 import app.akaread.util.PkceUtil
 import app.akaread.util.system.withIOContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.serialization.json.Json
@@ -330,6 +331,8 @@ class MyAnimeListApi internal constructor(
                         .build()
                 authClient.newCall(request).awaitSuccess().close()
                 true
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Timber.w(e)
                 false

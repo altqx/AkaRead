@@ -220,7 +220,12 @@ class HikkaApi(
             track.apply {
                 last_chapter_read = response.chapters.toFloat()
                 score = response.score.toFloat()
-                status = toTrackStatus(response.status)
+                status =
+                    if (response.status == "reading" && response.rereads > 0) {
+                        Hikka.REREADING
+                    } else {
+                        toTrackStatus(response.status)
+                    }
                 started_reading_date = response.startDate?.let { it * 1000 } ?: started_reading_date
                 finished_reading_date = response.endDate?.let { it * 1000 } ?: finished_reading_date
             }

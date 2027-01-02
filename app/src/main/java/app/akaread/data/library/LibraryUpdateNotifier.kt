@@ -35,6 +35,7 @@ import app.akaread.util.system.notification
 import app.akaread.util.system.notificationBuilder
 import app.akaread.util.system.notificationManager
 import app.akaread.di.fromAppGraph
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -227,6 +228,13 @@ class LibraryUpdateNotifier(
         )
     }
 
+    private class PendingIconNotification(
+        val manga: LibraryManga,
+        val chapters: Array<Chapter>,
+        val chapterNames: List<String>,
+        val notificationId: Int,
+    )
+
     /**
      * Shows the notification containing the result of the update done by the service.
      *
@@ -236,6 +244,7 @@ class LibraryUpdateNotifier(
         val updates = newUpdates.toMap()
         return scope.launch {
             val notifications = ArrayList<Pair<Notification, Int>>()
+            val pendingNetworkIcons = ArrayList<PendingIconNotification>()
             if (!preferences.hideNotificationContent()) {
                 updates.forEach {
                     val manga = it.key
@@ -257,71 +266,81 @@ class LibraryUpdateNotifier(
                     )
 
                     if (cachedIcon == null) {
-                        launch {
-                            val networkIcon = getMangaIconBitmap(manga, allowNetwork = true) ?: return@launch
-                            if (!Notifications.hasNotificationPermission(context)) {
-                                return@launch
-                            }
-                            Notifications.ensureChannelsCreated(context)
-                            NotificationManagerCompat.from(context).notify(
-                                notificationId,
-                                buildNewChaptersNotification(manga, chapters, chapterNames, networkIcon),
-                            )
-                        }
+                        pendingNetworkIcons.add(
+                            PendingIconNotification(manga, chapters, chapterNames, notificationId),
+                        )
                     }
                 }
             }
 
             Notifications.ensureChannelsCreated(context)
-            NotificationManagerCompat.from(context).apply {
-                if (!Notifications.hasNotificationPermission(context)) {
-                    return@apply
-                }
-                notify(
-                    Notifications.ID_NEW_CHAPTERS,
-                    context.notification(Notifications.CHANNEL_NEW_CHAPTERS) {
-                        setSmallIcon(R.drawable.ic_akaread_notification)
-                        setLargeIcon(notificationBitmap)
-                        setContentTitle(context.getString(R.string.new_chapters_found))
-                        color = ContextCompat.getColor(context, R.color.primaryAkaRead)
-                        if (updates.size > 1) {
-                            setContentText(
-                                context.resources.getQuantityString(
-                                    R.plurals.for_n_titles,
-                                    updates.size,
-                                    updates.size,
-                                ),
-                            )
-                            if (!preferences.hideNotificationContent()) {
-                                setStyle(
-                                    NotificationCompat
-                                        .BigTextStyle()
-                                        .bigText(
-                                            updates.keys.joinToString("\n") {
-                                                it.title.chop(45)
-                                            },
-                                        ),
-                                )
-                            }
-                        } else if (!preferences.hideNotificationContent()) {
-                            setContentText(
-                                updates.keys
-                                    .first()
-                                    .title
-                                    .chop(45),
+            val notificationManager = NotificationManagerCompat.from(context)
+            if (!Notifications.hasNotificationPermission(context)) {
+                return@launch
+            }
+            notificationManager.notify(
+                Notifications.ID_NEW_CHAPTERS,
+                context.notification(Notifications.CHANNEL_NEW_CHAPTERS) {
+                    setSmallIcon(R.drawable.ic_akaread_notification)
+                    setLargeIcon(notificationBitmap)
+                    setContentTitle(context.getString(R.string.new_chapters_found))
+                    color = ContextCompat.getColor(context, R.color.primaryAkaRead)
+                    if (updates.size > 1) {
+                        setContentText(
+                            context.resources.getQuantityString(
+                                R.plurals.for_n_titles,
+                                updates.size,
+                                updates.size,
+                            ),
+                        )
+                        if (!preferences.hideNotificationContent()) {
+                            setStyle(
+                                NotificationCompat
+                                    .BigTextStyle()
+                                    .bigText(
+                                        updates.keys.joinToString("\n") {
+                                            it.title.chop(45)
+                                        },
+                                    ),
                             )
                         }
-                        priority = NotificationCompat.PRIORITY_HIGH
-                        setGroup(Notifications.GROUP_NEW_CHAPTERS)
-                        setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)
-                        setGroupSummary(true)
-                        setContentIntent(getNotificationIntent())
-                        setAutoCancel(true)
-                    },
-                )
+                    } else if (!preferences.hideNotificationContent()) {
+                        setContentText(
+                            updates.keys
+                                .first()
+                                .title
+                                .chop(45),
+                        )
+                    }
+                    priority = NotificationCompat.PRIORITY_HIGH
+                    setGroup(Notifications.GROUP_NEW_CHAPTERS)
+                    setGroupAlertBehavior(NotificationCompat.GROUP_ALERT_SUMMARY)
+                    setGroupSummary(true)
+                    setContentIntent(getNotificationIntent())
+                    setAutoCancel(true)
+                },
+            )
 
-                notifications.forEach {
-                    notify(it.second, it.first)
+            notifications.forEach {
+                notificationManager.notify(it.second, it.first)
+            }
+
+            pendingNetworkIcons.forEach { pending ->
+                launch {
+                    val networkIcon = getMangaIconBitmap(pending.manga, allowNetwork = true) ?: return@launch
+                    if (!Notifications.hasNotificationPermission(context)) {
+                        return@launch
+                    }
+                    Notifications.ensureChannelsCreated(context)
+                    NotificationManagerCompat.from(context).notify(
+                        pending.notificationId,
+                        buildNewChaptersNotification(
+                            pending.manga,
+                            pending.chapters,
+                            pending.chapterNames,
+                            networkIcon,
+                        ),
+                    )
                 }
             }
         }
@@ -481,6 +500,8 @@ class LibraryUpdateNotifier(
                     .image
                     ?.asDrawable(context.resources) as? BitmapDrawable
             )?.bitmap
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             null
         }

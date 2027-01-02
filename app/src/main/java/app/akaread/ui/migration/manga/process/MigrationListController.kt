@@ -393,123 +393,120 @@ class MigrationListController(
                 }
 
             val result =
-                try {
-                    if (useSourceWithMost) {
-                        val fanoutSemaphore = Semaphore(3)
-                        coroutineScope {
-                            validSources
-                                .map { source ->
-                                    async {
-                                        fanoutSemaphore.withPermit {
-                                            coordinator.withSourcePermitAndTimeout(source.id) {
-                                                val searchResult =
-                                                    if (deepSearchMode) {
-                                                        smartSearchEngine.deepSearch(source, mangaObj.title)
-                                                    } else {
-                                                        smartSearchEngine.normalSearch(source, mangaObj.title)
-                                                    }
-                                                if (searchResult != null &&
-                                                    !(
-                                                        searchResult.url == mangaObj.url &&
-                                                            source.id == mangaObj.source
-                                                    )
-                                                ) {
-                                                    val localManga =
-                                                        withContext(Dispatchers.IO) {
-                                                            smartSearchEngine.networkToLocalManga(
-                                                                searchResult,
-                                                                source.id,
-                                                            )
-                                                        }
-                                                    val chapters =
-                                                        source
-                                                            .getMangaUpdate(
-                                                                localManga,
-                                                                emptyList(),
-                                                                fetchDetails = false,
-                                                                fetchChapters = true,
-                                                            ).getChapters()
-                                                    if (chapters.isEmpty()) return@withSourcePermitAndTimeout null
-                                                    try {
-                                                        withContext(Dispatchers.IO) {
-                                                            syncChaptersWithSource(
-                                                                db,
-                                                                chapters,
-                                                                localManga,
-                                                                source,
-                                                            )
-                                                        }
-                                                    } catch (_: Exception) {
-                                                        return@withSourcePermitAndTimeout null
-                                                    }
-                                                    localManga to chapters.size
+                if (useSourceWithMost) {
+                    val fanoutSemaphore = Semaphore(3)
+                    coroutineScope {
+                        validSources
+                            .map { source ->
+                                async {
+                                    fanoutSemaphore.withPermit {
+                                        coordinator.withSourcePermitAndTimeout(source.id) {
+                                            val searchResult =
+                                                if (deepSearchMode) {
+                                                    smartSearchEngine.deepSearch(source, mangaObj.title)
                                                 } else {
-                                                    null
+                                                    smartSearchEngine.normalSearch(source, mangaObj.title)
                                                 }
-                                            }
-                                        }
-                                    }
-                                }.mapNotNull { it.await() }
-                                .maxByOrNull { it.second }
-                                ?.first
-                        }
-                    } else {
-                        var found: Manga? = null
-                        for (source in validSources) {
-                            val searchResult =
-                                coordinator.withSourcePermitAndTimeout(source.id) {
-                                    val match =
-                                        if (deepSearchMode) {
-                                            smartSearchEngine.deepSearch(source, mangaObj.title)
-                                        } else {
-                                            smartSearchEngine.normalSearch(source, mangaObj.title)
-                                        }
-
-                                    if (match != null &&
-                                        !(match.url == mangaObj.url && source.id == mangaObj.source)
-                                    ) {
-                                        val localManga =
-                                            withContext(Dispatchers.IO) {
-                                                smartSearchEngine.networkToLocalManga(
-                                                    match,
-                                                    source.id,
+                                            if (searchResult != null &&
+                                                !(
+                                                    searchResult.url == mangaObj.url &&
+                                                        source.id == mangaObj.source
                                                 )
+                                            ) {
+                                                val localManga =
+                                                    withContext(Dispatchers.IO) {
+                                                        smartSearchEngine.networkToLocalManga(
+                                                            searchResult,
+                                                            source.id,
+                                                        )
+                                                    }
+                                                val chapters =
+                                                    source
+                                                        .getMangaUpdate(
+                                                            localManga,
+                                                            emptyList(),
+                                                            fetchDetails = false,
+                                                            fetchChapters = true,
+                                                        ).getChapters()
+                                                if (chapters.isEmpty()) return@withSourcePermitAndTimeout null
+                                                try {
+                                                    withContext(Dispatchers.IO) {
+                                                        syncChaptersWithSource(
+                                                            db,
+                                                            chapters,
+                                                            localManga,
+                                                            source,
+                                                        )
+                                                    }
+                                                } catch (e: CancellationException) {
+                                                    throw e
+                                                } catch (_: Exception) {
+                                                    return@withSourcePermitAndTimeout null
+                                                }
+                                                localManga to chapters.size
+                                            } else {
+                                                null
                                             }
-                                        val chapters: List<SChapter> =
-                                            try {
-                                                source
-                                                    .getMangaUpdate(
-                                                        localManga,
-                                                        emptyList(),
-                                                        fetchDetails = false,
-                                                        fetchChapters = true,
-                                                    ).getChapters()
-                                            } catch (e: TimeoutCancellationException) {
-                                                throw e
-                                            } catch (e: CancellationException) {
-                                                throw e
-                                            } catch (e: Exception) {
-                                                Timber.e(e)
-                                                emptyList()
-                                            }
-                                        withContext(Dispatchers.IO) {
-                                            syncChaptersWithSource(db, chapters, localManga, source)
                                         }
-                                        localManga
-                                    } else {
-                                        null
                                     }
                                 }
-                            if (searchResult != null) {
-                                found = searchResult
-                                break
-                            }
-                        }
-                        found
+                            }.mapNotNull { it.await() }
+                            .maxByOrNull { it.second }
+                            ?.first
                     }
-                } catch (_: CancellationException) {
-                    if (migrationsJob?.isCancelled == true) throw CancellationException("Migration cancelled")
-                    return
+                } else {
+                    var found: Manga? = null
+                    for (source in validSources) {
+                        val searchResult =
+                            coordinator.withSourcePermitAndTimeout(source.id) {
+                                val match =
+                                    if (deepSearchMode) {
+                                        smartSearchEngine.deepSearch(source, mangaObj.title)
+                                    } else {
+                                        smartSearchEngine.normalSearch(source, mangaObj.title)
+                                    }
+
+                                if (match != null &&
+                                    !(match.url == mangaObj.url && source.id == mangaObj.source)
+                                ) {
+                                    val localManga =
+                                        withContext(Dispatchers.IO) {
+                                            smartSearchEngine.networkToLocalManga(
+                                                match,
+                                                source.id,
+                                            )
+                                        }
+                                    val chapters: List<SChapter> =
+                                        try {
+                                            source
+                                                .getMangaUpdate(
+                                                    localManga,
+                                                    emptyList(),
+                                                    fetchDetails = false,
+                                                    fetchChapters = true,
+                                                ).getChapters()
+                                        } catch (e: TimeoutCancellationException) {
+                                            throw e
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (e: Exception) {
+                                            Timber.e(e)
+                                            emptyList()
+                                        }
+                                    withContext(Dispatchers.IO) {
+                                        syncChaptersWithSource(db, chapters, localManga, source)
+                                    }
+                                    localManga
+                                } else {
+                                    null
+                                }
+                            }
+                        if (searchResult != null) {
+                            found = searchResult
+                            break
+                        }
+                    }
+                    found
                 }
 
             if (result != null && result.thumbnail_url == null) {
@@ -702,6 +699,8 @@ class MigrationListController(
                                         fetchChapters = true,
                                     ).getChapters()
                             syncChaptersWithSource(db, chapters, localManga, source)
+                        } catch (e: CancellationException) {
+                            throw e
                         } catch (e: Exception) {
                             return@async null
                         }
@@ -717,7 +716,7 @@ class MigrationListController(
                             .getManga()
                     result.copyFrom(newManga)
 
-                    db.insertManga(result).executeAsBlocking()
+                    db.insertManga(result).executeOnIO()
                 } catch (e: CancellationException) {
                     // Ignore cancellations
                     throw e

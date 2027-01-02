@@ -122,8 +122,8 @@ class ChapterDiskCache(
     }
 
     fun clear(): Int =
-        cacheLock.read {
-            val files = diskCache.directory.listFiles() ?: return 0
+        cacheLock.write {
+            val files = diskCache.directory.listFiles().orEmpty()
             var deletedFiles = 0
             files.forEach { file ->
                 if (removeFileFromCacheLocked(file.name)) {
@@ -141,7 +141,7 @@ class ChapterDiskCache(
             deletedFiles
         }
 
-    fun removeFileFromCache(file: String): Boolean = cacheLock.read { removeFileFromCacheLocked(file) }
+    fun removeFileFromCache(file: String): Boolean = cacheLock.write { removeFileFromCacheLocked(file) }
 
     private fun removeFileFromCacheLocked(file: String): Boolean {
         if (file == "journal" || file.startsWith("journal.")) {
@@ -196,8 +196,11 @@ class ChapterDiskCache(
                     it.write(payloadBytes)
                     it.flush()
                 }
+                if (sizeBefore + payloadBytes.size > maxCacheSizeBytes) {
+                    hasEvicted = true
+                }
                 editor.commit()
-                if (sizeBefore + payloadBytes.size > maxCacheSizeBytes || diskCache.size() < sizeBefore + payloadBytes.size) {
+                if (diskCache.size() < sizeBefore + payloadBytes.size) {
                     hasEvicted = true
                 }
                 diskCache.flush()
@@ -208,39 +211,40 @@ class ChapterDiskCache(
         }
     }
 
-    fun isImageInCache(imageUrl: String): Boolean {
-        val knownKey = committedUrlToKey[imageUrl]
-        if (knownKey != null) {
-            if (!hasEvicted) return true
-            val file = File(currentCacheDir, "$knownKey.0")
-            if (file.isFile && file.length() > 0L) {
-                return true
+    fun isImageInCache(imageUrl: String): Boolean =
+        cacheLock.read {
+            val knownKey = committedUrlToKey[imageUrl]
+            if (knownKey != null) {
+                if (!hasEvicted) return true
+                val file = File(currentCacheDir, "$knownKey.0")
+                if (file.isFile && file.length() > 0L) {
+                    return true
+                }
+                forgetCommittedKey(knownKey)
+                return false
             }
-            forgetCommittedKey(knownKey)
-            return false
-        }
-        val key = DiskUtil.hashKeyForDisk(imageUrl)
-        if (committedKeys.contains(key)) {
-            if (!hasEvicted) {
-                recordCommittedKey(imageUrl, key)
-                return true
+            val key = DiskUtil.hashKeyForDisk(imageUrl)
+            if (committedKeys.contains(key)) {
+                if (!hasEvicted) {
+                    recordCommittedKey(imageUrl, key)
+                    return true
+                }
+                val file = File(currentCacheDir, "$key.0")
+                if (file.isFile && file.length() > 0L) {
+                    recordCommittedKey(imageUrl, key)
+                    return true
+                }
+                forgetCommittedKey(key)
+                return false
             }
+            if (!mayHaveUnindexedDiskEntries) return false
             val file = File(currentCacheDir, "$key.0")
             if (file.isFile && file.length() > 0L) {
                 recordCommittedKey(imageUrl, key)
                 return true
             }
-            forgetCommittedKey(key)
-            return false
+            false
         }
-        if (!mayHaveUnindexedDiskEntries) return false
-        val file = File(currentCacheDir, "$key.0")
-        if (file.isFile && file.length() > 0L) {
-            recordCommittedKey(imageUrl, key)
-            return true
-        }
-        return false
-    }
 
     fun getImageFile(imageUrl: String): File {
         val imageName = DiskUtil.hashKeyForDisk(imageUrl) + ".0"
@@ -267,11 +271,14 @@ class ChapterDiskCache(
                         if (bytesWritten <= 0L) {
                             throw IOException("Empty image stream")
                         }
-                        editor.commit()
-                        recordCommittedKey(imageUrl, key)
-                        if (sizeBefore + bytesWritten > maxCacheSizeBytes || diskCache.size() < sizeBefore + bytesWritten) {
+                        if (sizeBefore + bytesWritten > maxCacheSizeBytes) {
                             hasEvicted = true
                         }
+                        editor.commit()
+                        if (diskCache.size() < sizeBefore + bytesWritten) {
+                            hasEvicted = true
+                        }
+                        recordCommittedKey(imageUrl, key)
                     } finally {
                         editor?.abortUnlessCommitted()
                     }

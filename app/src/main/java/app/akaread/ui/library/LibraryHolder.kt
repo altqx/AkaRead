@@ -73,18 +73,19 @@ abstract class LibraryHolder(
         (adapter as? LibraryCategoryAdapter)?.libraryListener?.onItemReleased(position)
     }
 
-    override fun onLongClick(view: View?): Boolean =
-        if (adapter.isLongPressDragEnabled) {
-            val manga = (adapter.getItem(flexibleAdapterPosition) as LibraryItem).manga
-            if (!isDraggable && !manga.isBlank() && !manga.isHidden()) {
-                adapter.mItemLongClickListener.onItemLongClick(flexibleAdapterPosition)
-                toggleActivation()
-                true
-            } else {
-                super.onLongClick(view)
-                false
-            }
+    override fun onLongClick(view: View?): Boolean {
+        if (!adapter.isLongPressDragEnabled) {
+            return super.onLongClick(view)
+        }
+        val position = flexibleAdapterPosition
+        val manga = (adapter.getItem(position) as? LibraryItem)?.manga ?: return false
+        return if (!isDraggable && !manga.isBlank() && !manga.isHidden()) {
+            adapter.mItemLongClickListener.onItemLongClick(position)
+            toggleActivation()
+            true
         } else {
             super.onLongClick(view)
+            false
         }
+    }
 }

@@ -42,12 +42,10 @@ import app.akaread.di.AppGraph
 import app.akaread.di.fromAppGraph
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.DelicateCoroutinesApi
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.internal.http2.ErrorCode
 import okhttp3.internal.http2.StreamResetException
@@ -94,14 +92,15 @@ class AppDownloadInstallJob(
                     AppUpdateChecker().checkForUpdate(context, true, doExtrasAfterNewUpdate = false)
                 }
             if (result is AppUpdateResult.NewUpdate) {
+                val downloadUrl = result.release.downloadLinkOrNull ?: return Result.success()
                 AppUpdateNotifier(context.localeContext).cancel()
                 AppUpdateNotifier.releasePageUrl = result.release.releaseLink
-                url = result.release.downloadLink
+                url = downloadUrl
             } else {
                 return Result.success()
             }
         } else {
-            url = inputData.getString(EXTRA_DOWNLOAD_URL) ?: return Result.failure()
+            url = inputData.getString(EXTRA_DOWNLOAD_URL)?.takeIf { it.isNotBlank() } ?: return Result.failure()
         }
 
         tryToSetForeground()
@@ -151,23 +150,20 @@ class AppDownloadInstallJob(
             }
 
         try {
-            // Download the new update.
             val call = network.client.newCachelessCallWithProgress(GET(url), progressListener)
             runningCall = call
-            val response = call.await()
-            if (isStopped) {
-                cancel()
-                return@coroutineScope
-            }
-
-            // File where the apk will be saved.
             val apkFile = File(context.externalCacheDir, "update.apk")
+            call.await().use { response ->
+                if (isStopped) {
+                    cancel()
+                    return@coroutineScope
+                }
 
-            if (response.isSuccessful) {
-                response.body.source().saveTo(apkFile)
-            } else {
-                response.close()
-                throw Exception("Unsuccessful response")
+                if (response.isSuccessful) {
+                    response.body.source().saveTo(apkFile)
+                } else {
+                    throw Exception("Unsuccessful response")
+                }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 startInstalling(apkFile, notifyOnInstall)
@@ -194,56 +190,63 @@ class AppDownloadInstallJob(
     ) {
         try {
             val packageInstaller = context.packageManager.packageInstaller
-            val data = file.inputStream()
-
             val params =
                 PackageInstaller.SessionParams(
                     PackageInstaller.SessionParams.MODE_FULL_INSTALL,
                 )
             params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
             val sessionId = packageInstaller.createSession(params)
-            val session = packageInstaller.openSession(sessionId)
-            session.openWrite("package", 0, -1).use { packageInSession ->
-                data.copyTo(packageInSession)
-            }
-            if (notifyOnInstall) {
-                PreferenceManager.getDefaultSharedPreferences(context).edit {
-                    putBoolean(NOTIFY_ON_INSTALL_KEY, true)
-                }
-            }
-
-            val newIntent =
-                Intent(context, AppUpdateBroadcast::class.java)
-                    .setAction(PACKAGE_INSTALLED_ACTION)
-                    .putExtra(EXTRA_NOTIFY_ON_INSTALL, notifyOnInstall)
-                    .putExtra(EXTRA_FILE_URI, file.getUriCompat(context).toString())
-
-            val pendingIntent =
-                PendingIntent.getBroadcast(
-                    context,
-                    -10053,
-                    newIntent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
-                )
-            val statusReceiver = pendingIntent.intentSender
-            session.commit(statusReceiver)
-            notifier.onInstalling()
-            withContext(Dispatchers.IO) {
-                data.close()
-                GlobalScope.launchUI {
-                    delay(5.seconds)
-                    val hasNotification =
-                        context.notificationManager
-                            .activeNotifications
-                            .any { it.id == Notifications.ID_UPDATER }
-                    // If the package manager crashes for whatever reason (china phone)
-                    // set a timeout and let the user manually install
-                    if (packageInstaller.getSessionInfo(sessionId) == null && !hasNotification) {
-                        notifier.cancelInstallNotification()
-                        notifier.onDownloadFinished(file.getUriCompat(context))
-                        PreferenceManager.getDefaultSharedPreferences(context).edit {
-                            remove(NOTIFY_ON_INSTALL_KEY)
+            try {
+                packageInstaller.openSession(sessionId).use { session ->
+                    file.inputStream().use { data ->
+                        session.openWrite("package", 0, -1).use { packageInSession ->
+                            data.copyTo(packageInSession)
+                            session.fsync(packageInSession)
                         }
+                    }
+                    if (notifyOnInstall) {
+                        PreferenceManager.getDefaultSharedPreferences(context).edit {
+                            putBoolean(NOTIFY_ON_INSTALL_KEY, true)
+                        }
+                    }
+
+                    val newIntent =
+                        Intent(context, AppUpdateBroadcast::class.java)
+                            .setAction(PACKAGE_INSTALLED_ACTION)
+                            .putExtra(EXTRA_NOTIFY_ON_INSTALL, notifyOnInstall)
+                            .putExtra(EXTRA_FILE_URI, file.getUriCompat(context).toString())
+
+                    val pendingIntent =
+                        PendingIntent.getBroadcast(
+                            context,
+                            -10053,
+                            newIntent,
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+                        )
+                    val statusReceiver = pendingIntent.intentSender
+                    session.commit(statusReceiver)
+                }
+            } catch (error: Throwable) {
+                try {
+                    packageInstaller.abandonSession(sessionId)
+                } catch (_: Exception) {
+                }
+                throw error
+            }
+            notifier.onInstalling()
+            GlobalScope.launchUI {
+                delay(5.seconds)
+                val hasNotification =
+                    context.notificationManager
+                        .activeNotifications
+                        .any { it.id == Notifications.ID_UPDATER }
+                // If the package manager crashes for whatever reason (china phone)
+                // set a timeout and let the user manually install
+                if (packageInstaller.getSessionInfo(sessionId) == null && !hasNotification) {
+                    notifier.cancelInstallNotification()
+                    notifier.onDownloadFinished(file.getUriCompat(context))
+                    PreferenceManager.getDefaultSharedPreferences(context).edit {
+                        remove(NOTIFY_ON_INSTALL_KEY)
                     }
                 }
             }

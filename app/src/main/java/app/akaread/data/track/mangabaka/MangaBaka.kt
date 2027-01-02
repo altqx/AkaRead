@@ -157,6 +157,8 @@ class MangaBaka(
         try {
             api.deleteLibManga(track)
             true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Timber.w(e)
             false

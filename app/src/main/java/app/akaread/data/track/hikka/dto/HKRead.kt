@@ -37,7 +37,7 @@ data class HKRead(
 
             last_chapter_read = this@HKRead.chapters.toFloat()
             score = this@HKRead.score.toFloat()
-            status = toTrackStatus(this@HKRead.status)
+            status = toTrackStatus(this@HKRead.status, this@HKRead.rereads)
 
             started_reading_date = startDate?.let { it * 1000 } ?: 0L
             finished_reading_date = endDate?.let { it * 1000 } ?: 0L

@@ -38,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -334,7 +335,7 @@ fun ChapterThumbnailScrubberSheetContent(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var scrubberState by remember(pages.size, currentPageIndex, isOffline) {
+    var scrubberState by remember {
         mutableStateOf(
             ThumbnailScrubberState(
                 totalPages = pages.size,
@@ -343,7 +344,36 @@ fun ChapterThumbnailScrubberSheetContent(
             ),
         )
     }
+    LaunchedEffect(pages.size, currentPageIndex, isOffline) {
+        val clampedCurrent = ThumbnailScrubberEngine.clampPageIndex(currentPageIndex, pages.size)
+        scrubberState =
+            if (scrubberState.isScrubbing) {
+                scrubberState.copy(
+                    totalPages = pages.size,
+                    activePageIndex = clampedCurrent,
+                    previewPageIndex = ThumbnailScrubberEngine.clampPageIndex(scrubberState.previewPageIndex, pages.size),
+                    isOffline = isOffline,
+                )
+            } else {
+                scrubberState.copy(
+                    totalPages = pages.size,
+                    activePageIndex = clampedCurrent,
+                    previewPageIndex = clampedCurrent,
+                    isOffline = isOffline,
+                )
+            }
+    }
     val wheelState = rememberLazyListState(initialFirstVisibleItemIndex = scrubberState.displayedPageIndex)
+    LaunchedEffect(scrubberState.displayedPageIndex, scrubberState.expandedGrid, pages.size) {
+        if (!scrubberState.expandedGrid && pages.isNotEmpty()) {
+            val target = scrubberState.displayedPageIndex.coerceIn(0, pages.lastIndex)
+            if (scrubberState.isScrubbing) {
+                wheelState.scrollToItem(target)
+            } else {
+                wheelState.animateScrollToItem(target)
+            }
+        }
+    }
     val maxIndex = (pages.size - 1).coerceAtLeast(1)
 
     Column(

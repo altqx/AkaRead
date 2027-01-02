@@ -29,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,7 +48,9 @@ import app.akaread.network.cookie.ManagedCookie
 import app.akaread.network.cookie.NetscapeCookieCodec
 import app.akaread.util.system.clipboardManager
 import app.akaread.util.system.toast
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -61,6 +64,7 @@ fun CookieInspectorDialog(
 ) {
     val context = LocalContext.current
     val cookieManager = remember(context) { context.appGraph.cookieStoreManager }
+    val coroutineScope = rememberCoroutineScope()
     var cookies by remember { mutableStateOf<List<ManagedCookie>>(emptyList()) }
     var refreshTick by remember { mutableStateOf(0) }
     var revealedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -75,12 +79,22 @@ fun CookieInspectorDialog(
             val payload = pendingFileExportPayload
             pendingFileExportPayload = null
             if (uri != null && payload != null) {
-                runCatching {
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(payload.toByteArray(Charsets.UTF_8))
+                coroutineScope.launch {
+                    val saved =
+                        withContext(Dispatchers.IO) {
+                            try {
+                                context.contentResolver.openOutputStream(uri)?.use { out ->
+                                    out.write(payload.toByteArray(Charsets.UTF_8))
+                                } != null
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                false
+                            }
+                        }
+                    if (saved) {
+                        context.toast(R.string.net_cookies_copied)
                     }
-                }.onSuccess {
-                    context.toast(R.string.net_cookies_copied)
                 }
             }
         }
@@ -88,14 +102,27 @@ fun CookieInspectorDialog(
     val openFileLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
-                val text =
-                    runCatching {
-                        context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                    }.getOrNull()
-                if (!text.isNullOrBlank()) {
-                    val report = cookieManager.importCookies(text, requiredSourceUrl = requiredSourceUrl)
-                    context.toast(context.getString(R.string.net_cookies_import_result, report.accepted.size, report.skippedCount))
-                    refreshTick++
+                coroutineScope.launch {
+                    val report =
+                        withContext(Dispatchers.IO) {
+                            val text =
+                                try {
+                                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    null
+                                }
+                            if (text.isNullOrBlank()) {
+                                null
+                            } else {
+                                cookieManager.importCookies(text, requiredSourceUrl = requiredSourceUrl)
+                            }
+                        }
+                    if (report != null) {
+                        context.toast(context.getString(R.string.net_cookies_import_result, report.accepted.size, report.skippedCount))
+                        refreshTick++
+                    }
                 }
             }
         }
@@ -216,8 +243,12 @@ fun CookieInspectorDialog(
                                         }
                                         TextButton(
                                             onClick = {
-                                                cookieManager.deleteCookie(cookie)
-                                                refreshTick++
+                                                coroutineScope.launch {
+                                                    withContext(Dispatchers.IO) {
+                                                        cookieManager.deleteCookie(cookie)
+                                                    }
+                                                    refreshTick++
+                                                }
                                             },
                                         ) {
                                             Text(stringResource(R.string.delete))
@@ -256,8 +287,12 @@ fun CookieInspectorDialog(
                 if (cookies.isNotEmpty()) {
                     TextButton(
                         onClick = {
-                            targetUrls.forEach { cookieManager.clearForUrl(it) }
-                            refreshTick++
+                            coroutineScope.launch {
+                                withContext(Dispatchers.IO) {
+                                    targetUrls.forEach { cookieManager.clearForUrl(it) }
+                                }
+                                refreshTick++
+                            }
                         },
                     ) {
                         Text(stringResource(R.string.clear_cookies), color = MaterialTheme.colorScheme.error)
@@ -302,10 +337,16 @@ fun CookieInspectorDialog(
             confirmButton = {
                 Button(
                     onClick = {
-                        val report = cookieManager.importCookies(rawInput, requiredSourceUrl = requiredSourceUrl)
-                        context.toast(context.getString(R.string.net_cookies_import_result, report.accepted.size, report.skippedCount))
+                        val input = rawInput
                         showImportDialog = false
-                        refreshTick++
+                        coroutineScope.launch {
+                            val report =
+                                withContext(Dispatchers.IO) {
+                                    cookieManager.importCookies(input, requiredSourceUrl = requiredSourceUrl)
+                                }
+                            context.toast(context.getString(R.string.net_cookies_import_result, report.accepted.size, report.skippedCount))
+                            refreshTick++
+                        }
                     },
                 ) {
                     Text(stringResource(android.R.string.ok))
@@ -392,10 +433,14 @@ fun CookieInspectorDialog(
                         if (rejection != null) {
                             context.toast(R.string.net_cookies_invalid)
                         } else {
-                            cookieManager.setCookies(listOf(candidate))
                             showAddNew = false
                             showAddEditCookie = null
-                            refreshTick++
+                            coroutineScope.launch {
+                                withContext(Dispatchers.IO) {
+                                    cookieManager.setCookies(listOf(candidate))
+                                }
+                                refreshTick++
+                            }
                         }
                     },
                 ) {

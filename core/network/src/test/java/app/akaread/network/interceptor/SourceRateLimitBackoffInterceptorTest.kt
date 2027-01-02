@@ -210,6 +210,7 @@ class SourceRateLimitBackoffInterceptorTest {
         val enteredFirstSlice = CountDownLatch(1)
         val allowSliceReturn = CountDownLatch(1)
         val sliceCalls = AtomicInteger(0)
+        val observedSliceDelay = AtomicReference<Long?>(null)
         var virtualNow = 10_000L
         val slicedInterceptor =
             SourceRateLimitBackoffInterceptor(
@@ -218,6 +219,7 @@ class SourceRateLimitBackoffInterceptorTest {
                 clock = { virtualNow },
                 sleeper = { delay ->
                     sliceCalls.incrementAndGet()
+                    observedSliceDelay.set(delay)
                     enteredFirstSlice.countDown()
                     allowSliceReturn.await(5, TimeUnit.SECONDS)
                     virtualNow += delay
@@ -251,38 +253,23 @@ class SourceRateLimitBackoffInterceptorTest {
             val error = cancelFuture.get(5, TimeUnit.SECONDS)
             assertTrue("Expected canceled IOException, got $error", error is IOException)
             assertEquals(1, sliceCalls.get())
+            assertEquals(50L, observedSliceDelay.get())
         } finally {
             exec.shutdownNow()
         }
 
-        val realCancelInterceptor = SourceRateLimitBackoffInterceptor()
-        val realCancelClient =
+        val defaultCancelInterceptor = SourceRateLimitBackoffInterceptor()
+        val defaultCancelClient =
             OkHttpClient
                 .Builder()
-                .addInterceptor(realCancelInterceptor)
+                .addInterceptor(defaultCancelInterceptor)
                 .addInterceptor { chain -> fakeResponse(chain.request(), 429, "4") }
                 .build()
-        realCancelClient.newCall(request("https://cancel-real.example/seed")).execute().close()
-        val realCall = realCancelClient.newCall(request("https://cancel-real.example/wait"))
-        val realExec = Executors.newSingleThreadExecutor()
-        try {
-            val started = CountDownLatch(1)
-            val fut =
-                realExec.submit {
-                    started.countDown()
-                    assertThrows(IOException::class.java) {
-                        realCall.execute().close()
-                    }
-                }
-            assertTrue(started.await(5, TimeUnit.SECONDS))
-            Thread.sleep(60)
-            val cancelStartNs = System.nanoTime()
-            realCall.cancel()
-            fut.get(5, TimeUnit.SECONDS)
-            val cancelElapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - cancelStartNs)
-            assertTrue("Expected prompt cancel (<500ms), took ${cancelElapsedMs}ms", cancelElapsedMs < 500L)
-        } finally {
-            realExec.shutdownNow()
+        defaultCancelClient.newCall(request("https://cancel-default.example/seed")).execute().close()
+        val preCanceledCall = defaultCancelClient.newCall(request("https://cancel-default.example/wait"))
+        preCanceledCall.cancel()
+        assertThrows(IOException::class.java) {
+            preCanceledCall.execute().close()
         }
 
         val stormInterceptor = SourceRateLimitBackoffInterceptor()

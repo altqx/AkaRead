@@ -210,15 +210,27 @@ class HttpPageLoader(
         }
 
         val pageIndex = page.index
-        val previous = downloadJobs[pageIndex]?.also { it.cancel() }
-        val job =
-            scope.launch(start = CoroutineStart.LAZY) {
-                previous?.join()
-                internalLoadPage(page, force = true)
+        while (!isRecycled) {
+            val previous = downloadJobs[pageIndex]
+            val job =
+                scope.launch(start = CoroutineStart.LAZY) {
+                    previous?.join()
+                    internalLoadPage(page, force = true)
+                }
+            val claimed =
+                if (previous == null) {
+                    downloadJobs.putIfAbsent(pageIndex, job) == null
+                } else {
+                    downloadJobs.replace(pageIndex, previous, job)
+                }
+            if (claimed) {
+                previous?.cancel()
+                job.invokeOnCompletion { downloadJobs.remove(pageIndex, job) }
+                job.start()
+                return
             }
-        downloadJobs[pageIndex] = job
-        job.invokeOnCompletion { downloadJobs.remove(pageIndex, job) }
-        job.start()
+            job.cancel()
+        }
     }
 
     private fun requeueIfNeeded(page: ReaderPage) {

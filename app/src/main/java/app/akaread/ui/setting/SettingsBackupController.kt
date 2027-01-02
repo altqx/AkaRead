@@ -50,6 +50,7 @@ import app.akaread.util.system.toast
 import app.akaread.util.view.requestFilePermissionsSafe
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -71,6 +72,8 @@ class SettingsBackupController : ComposeSettingsController() {
     private var storageDirectoryLauncher: ActivityResultLauncher<Uri?>? = null
 
     private var exportLibraryLauncher: ActivityResultLauncher<String>? = null
+
+    private var backupValidateJob: Job? = null
 
     @Composable
     override fun ComposeContent() {
@@ -543,43 +546,56 @@ class SettingsBackupController : ComposeSettingsController() {
     }
 
     private fun showBackupRestoreDialog(uri: Uri) {
-        val activity = activity ?: return
+        val appContext = applicationContext ?: activity?.applicationContext ?: return
 
-        try {
-            val results = BackupFileValidator().validate(activity, uri)
+        backupValidateJob?.cancel()
+        backupValidateJob =
+            viewScope.launch {
+                try {
+                    val results =
+                        withContext(Dispatchers.IO) {
+                            BackupFileValidator().validate(appContext, uri)
+                        }
+                    val hostActivity = activity ?: return@launch
+                    if (hostActivity.isFinishing || hostActivity.isDestroyed) return@launch
 
-            var message = activity.getString(R.string.restore_content_full)
-            if (results.missingSources.isNotEmpty()) {
-                message += "\n\n${activity.getString(R.string.restore_missing_sources)}\n${
-                    results.missingSources.joinToString(
-                        "\n",
-                    ) { "- $it" }
-                }"
+                    var message = hostActivity.getString(R.string.restore_content_full)
+                    if (results.missingSources.isNotEmpty()) {
+                        message += "\n\n${hostActivity.getString(R.string.restore_missing_sources)}\n${
+                            results.missingSources.joinToString(
+                                "\n",
+                            ) { "- $it" }
+                        }"
+                    }
+                    if (results.missingTrackers.isNotEmpty()) {
+                        message += "\n\n${hostActivity.getString(R.string.restore_missing_trackers)}\n${
+                            results.missingTrackers.joinToString(
+                                "\n",
+                            ) { "- $it" }
+                        }"
+                    }
+
+                    hostActivity
+                        .materialAlertDialog()
+                        .setTitle(R.string.restore_backup)
+                        .setMessage(message)
+                        .setPositiveButton(R.string.restore) { _, _ ->
+                            showRestoreOptionsDialog(uri)
+                        }.setNegativeButton(android.R.string.cancel, null)
+                        .show()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    val hostActivity = activity ?: return@launch
+                    if (hostActivity.isFinishing || hostActivity.isDestroyed) return@launch
+                    hostActivity
+                        .materialAlertDialog()
+                        .setTitle(R.string.invalid_backup_file)
+                        .setMessage(e.message)
+                        .setPositiveButton(android.R.string.cancel, null)
+                        .show()
+                }
             }
-            if (results.missingTrackers.isNotEmpty()) {
-                message += "\n\n${activity.getString(R.string.restore_missing_trackers)}\n${
-                    results.missingTrackers.joinToString(
-                        "\n",
-                    ) { "- $it" }
-                }"
-            }
-
-            activity
-                .materialAlertDialog()
-                .setTitle(R.string.restore_backup)
-                .setMessage(message)
-                .setPositiveButton(R.string.restore) { _, _ ->
-                    showRestoreOptionsDialog(uri)
-                }.setNegativeButton(android.R.string.cancel, null)
-                .show()
-        } catch (e: Exception) {
-            activity
-                .materialAlertDialog()
-                .setTitle(R.string.invalid_backup_file)
-                .setMessage(e.message)
-                .setPositiveButton(android.R.string.cancel, null)
-                .show()
-        }
     }
 
     private fun showRestoreOptionsDialog(uri: Uri) {

@@ -15,6 +15,7 @@ import app.akaread.data.notification.Notifications
 import app.akaread.di.AppGraph
 import app.akaread.source.LocalSource
 import app.akaread.util.storage.DiskUtil
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -23,9 +24,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import timber.log.Timber
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 
 sealed class CalibreSyncState {
     data object Disconnected : CalibreSyncState()
@@ -50,7 +53,10 @@ sealed class CalibreSyncState {
 
 class CalibreSyncService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val currentSessionId = AtomicLong(0L)
     private var sessionJob: Job? = null
+
+    @Volatile
     private var activeSession: CalibreWirelessSession? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -74,7 +80,7 @@ class CalibreSyncService : Service() {
                     return START_NOT_STICKY
                 }
                 startForegroundNotification(getString(R.string.couch_calibre_connecting_to, "$host:$port"))
-                connectToCalibre(host, port)
+                connectToCalibre(host, port, startId)
             }
             else -> stopSelf()
         }
@@ -84,9 +90,13 @@ class CalibreSyncService : Service() {
     private fun connectToCalibre(
         host: String,
         port: Int,
+        startId: Int,
     ) {
+        val sessionId = currentSessionId.incrementAndGet()
         activeSession?.close()
+        activeSession = null
         sessionJob?.cancel()
+        sessionJob = null
 
         val preferences = AppGraph.get().preferencesHelper
         val password = preferences.calibreWirelessPassword().get()
@@ -94,7 +104,8 @@ class CalibreSyncService : Service() {
         val localRoot = resolveLocalSourceRoot()
         if (localRoot == null) {
             _state.value = CalibreSyncState.Error(getString(R.string.couch_calibre_local_source_unavailable))
-            stopSelf()
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
             return
         }
         localRoot.mkdirs()
@@ -111,35 +122,37 @@ class CalibreSyncService : Service() {
                 deviceName = getString(R.string.app_name),
                 appVersion = BuildConfig.VERSION_NAME,
                 onEvent = { event ->
-                    when (event) {
-                        is CalibreSessionEvent.Connected -> {
-                            libraryName = event.libraryName
-                            _state.value = CalibreSyncState.Connected(host, port, libraryName, receivedCount)
-                            updateNotification(getString(R.string.couch_calibre_connected_to, libraryName))
-                        }
-                        is CalibreSessionEvent.BookReceived -> {
-                            receivedCount++
-                            _state.value =
-                                CalibreSyncState.Connected(
-                                    host = host,
-                                    port = port,
-                                    libraryName = libraryName,
-                                    booksReceived = receivedCount,
-                                    lastReceivedPath = event.relativePath,
+                    if (currentSessionId.get() == sessionId) {
+                        when (event) {
+                            is CalibreSessionEvent.Connected -> {
+                                libraryName = event.libraryName
+                                _state.value = CalibreSyncState.Connected(host, port, libraryName, receivedCount)
+                                updateNotification(getString(R.string.couch_calibre_connected_to, libraryName))
+                            }
+                            is CalibreSessionEvent.BookReceived -> {
+                                receivedCount++
+                                _state.value =
+                                    CalibreSyncState.Connected(
+                                        host = host,
+                                        port = port,
+                                        libraryName = libraryName,
+                                        booksReceived = receivedCount,
+                                        lastReceivedPath = event.relativePath,
+                                    )
+                                updateNotification(
+                                    getString(R.string.couch_calibre_received_count, receivedCount, libraryName),
                                 )
-                            updateNotification(
-                                getString(R.string.couch_calibre_received_count, receivedCount, libraryName),
-                            )
-                        }
-                        is CalibreSessionEvent.Message -> {
-                            updateNotification(event.text)
-                        }
-                        is CalibreSessionEvent.Failed -> {
-                            _state.value = CalibreSyncState.Error(event.reason)
-                        }
-                        CalibreSessionEvent.Disconnected -> {
-                            if (_state.value !is CalibreSyncState.Error) {
-                                _state.value = CalibreSyncState.Disconnected
+                            }
+                            is CalibreSessionEvent.Message -> {
+                                updateNotification(event.text)
+                            }
+                            is CalibreSessionEvent.Failed -> {
+                                _state.value = CalibreSyncState.Error(event.reason)
+                            }
+                            CalibreSessionEvent.Disconnected -> {
+                                if (_state.value !is CalibreSyncState.Error) {
+                                    _state.value = CalibreSyncState.Disconnected
+                                }
                             }
                         }
                     }
@@ -150,14 +163,21 @@ class CalibreSyncService : Service() {
             serviceScope.launch {
                 try {
                     session.runClient(host, port)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
-                    Timber.w(e, "Calibre wireless session ended with error")
-                    if (_state.value !is CalibreSyncState.Error) {
-                        _state.value = CalibreSyncState.Error(e.message ?: getString(R.string.unknown_error))
+                    if (currentSessionId.get() == sessionId && isActive) {
+                        Timber.w(e, "Calibre wireless session ended with error")
+                        if (_state.value !is CalibreSyncState.Error) {
+                            _state.value = CalibreSyncState.Error(e.message ?: getString(R.string.unknown_error))
+                        }
                     }
                 } finally {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf()
+                    if (currentSessionId.get() == sessionId) {
+                        activeSession = null
+                        stopForeground(STOP_FOREGROUND_REMOVE)
+                        stopSelf(startId)
+                    }
                 }
             }
     }
@@ -216,15 +236,20 @@ class CalibreSyncService : Service() {
             ).build()
 
     private fun disconnectAndStop() {
+        currentSessionId.incrementAndGet()
         activeSession?.close()
+        activeSession = null
         sessionJob?.cancel()
+        sessionJob = null
         _state.value = CalibreSyncState.Disconnected
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
 
     override fun onDestroy() {
+        currentSessionId.incrementAndGet()
         activeSession?.close()
+        activeSession = null
         serviceScope.cancel()
         if (_state.value !is CalibreSyncState.Error) {
             _state.value = CalibreSyncState.Disconnected

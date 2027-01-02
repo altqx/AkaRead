@@ -185,6 +185,7 @@ import app.akaread.util.view.isControllerVisible
 import app.akaread.util.view.mainRecyclerView
 import app.akaread.util.view.removeQueryListener
 import app.akaread.util.view.withFadeTransaction
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
@@ -1500,6 +1501,8 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                             }
                         }
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (error: Exception) {
                     Timber.e(error)
                 }
@@ -1527,6 +1530,8 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                             )
                         preferences.extensionUpdatesCount().set(pendingUpdates.size)
                         preferences.lastExtCheck().set(Date().time)
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (_: Exception) {
                     }
                 }
@@ -1640,17 +1645,27 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             SHORTCUT_MANGA -> {
                 val extras = intent.extras ?: return false
                 val mangaId = extras.getLong(MangaDetailsController.MANGA_EXTRA, 0L)
-                if (mangaId <= 0L || db.getManga(mangaId).executeAsBlocking() == null) {
+                if (mangaId <= 0L) {
                     toast(R.string.no_results_found)
                     return false
                 }
+                val fromCatalogue = extras.getBoolean(MangaDetailsController.FROM_CATALOGUE_EXTRA, false)
                 if (router.backstack.isEmpty()) selectNavId(R.id.nav_library)
-                navigate(
-                    AkaNavKey.MangaDetails(
-                        mangaId = mangaId,
-                        fromCatalogue = extras.getBoolean(MangaDetailsController.FROM_CATALOGUE_EXTRA, false),
-                    ),
-                )
+                lifecycleScope.launchUI {
+                    val manga = db.getManga(mangaId).executeOnIO()
+                    if (isFinishing || isDestroyed || !::router.isInitialized) return@launchUI
+                    if (manga == null) {
+                        toast(R.string.no_results_found)
+                        return@launchUI
+                    }
+                    if (router.backstack.isEmpty()) selectNavId(R.id.nav_library)
+                    navigate(
+                        AkaNavKey.MangaDetails(
+                            mangaId = mangaId,
+                            fromCatalogue = fromCatalogue,
+                        ),
+                    )
+                }
             }
             SHORTCUT_UPDATE_NOTES -> {
                 val extras = intent.extras ?: return false

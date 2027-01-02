@@ -53,11 +53,13 @@ private data class ExtensionItemsResult(
 class ExtensionBottomPresenter :
     BaseMigrationPresenter<ExtensionBottomSheet>(),
     DownloadQueue.DownloadListener {
+    @Volatile
     private var extensions = emptyList<ExtensionItem>()
     val downloadManager: DownloadManager = AppGraph.get().downloadManager
 
     private val currentDownloads = ConcurrentHashMap<String, ExtensionIntallInfo>()
 
+    @Volatile
     private var firstLoad = true
 
     override fun onCreate() {
@@ -75,14 +77,12 @@ class ExtensionBottomPresenter :
                 async {
                     val initial = toItems(currentSnapshot())
                     if (initial.items.isNotEmpty()) {
-                        extensions = initial.items
                         withContext(Dispatchers.Main) {
                             view?.setExtensions(initial.items, false, initial.updateDates, initial.installDates)
                         }
                     }
                     extensionManager.findAvailableExtensions()
                     val result = toItems(currentSnapshot())
-                    extensions = result.items
                     withContext(Dispatchers.Main) {
                         if (extensionManager.availableExtensionsErrorFlow.value == null) {
                             view?.markOnlineExtensionsFetched(extensionManager.lastFetchedExtensionRepos)
@@ -150,16 +150,12 @@ class ExtensionBottomPresenter :
                             }
                         }
                         val result = toItems(currentSnapshot())
-                        extensions = result.items
                         withContext(NonCancellable + Dispatchers.Main) {
                             view?.setExtensions(result.items, updateDates = result.updateDates, installDates = result.installDates)
                         }
                         return@collect
                     }
-                    val extension =
-                        extensions.find { item ->
-                            it.first == item.extension.pkgName
-                        } ?: return@collect
+                    val extension = findExtension(it.first) ?: return@collect
                     when (it.second.first) {
                         InstallStep.Installed, InstallStep.Error -> {
                             currentDownloads.remove(extension.extension.pkgName)
@@ -179,7 +175,6 @@ class ExtensionBottomPresenter :
     fun refreshExtensions() {
         presenterScope.launch {
             val result = toItems(currentSnapshot())
-            extensions = result.items
             withContext(Dispatchers.Main) {
                 view?.setExtensions(result.items, false, result.updateDates, result.installDates)
             }
@@ -324,9 +319,14 @@ class ExtensionBottomPresenter :
                 }
         }
 
-        this.extensions = items
-        return ExtensionItemsResult(items, updateDates, installDates)
+        val immutableItems = items.toList()
+        this.extensions = immutableItems
+        return ExtensionItemsResult(immutableItems, updateDates, installDates)
     }
+
+    @Synchronized
+    private fun findExtension(pkgName: String): ExtensionItem? =
+        extensions.find { it.extension.pkgName == pkgName }
 
     fun getExtensionUpdateCount(): Int = preferences.extensionUpdatesCount().get()
 
@@ -336,18 +336,18 @@ class ExtensionBottomPresenter :
         state: InstallStep?,
         session: PackageInstaller.SessionInfo?,
     ): ExtensionItem? {
-        val extensions = extensions.toMutableList()
-        val position = extensions.indexOfFirst { it.extension.pkgName == extension.pkgName }
+        val updated = extensions.toMutableList()
+        val position = updated.indexOfFirst { it.extension.pkgName == extension.pkgName }
 
         return if (position != -1) {
             val item =
-                extensions[position].copy(
+                updated[position].copy(
                     installStep = state,
                     session = session,
                 )
-            extensions[position] = item
+            updated[position] = item
 
-            this.extensions = extensions
+            this.extensions = updated.toList()
             item
         } else {
             null
@@ -437,7 +437,6 @@ class ExtensionBottomPresenter :
         presenterScope.launch {
             extensionManager.findAvailableExtensions()
             val result = toItems(currentSnapshot())
-            extensions = result.items
             withContext(Dispatchers.Main) {
                 if (extensionManager.availableExtensionsErrorFlow.value == null) {
                     view?.markOnlineExtensionsFetched(extensionManager.lastFetchedExtensionRepos)

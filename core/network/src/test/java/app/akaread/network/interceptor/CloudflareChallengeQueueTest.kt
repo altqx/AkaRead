@@ -87,6 +87,7 @@ class CloudflareChallengeQueueTest {
     @Test
     fun userCancellationPreventsWaitingSiblingCallsOnSameHostFromRePrompting() {
         val resolverEntered = CountDownLatch(1)
+        val secondEnteredChallenge = CountDownLatch(1)
         val releaseCancel = CountDownLatch(1)
         val resolverCalls = AtomicInteger(0)
 
@@ -113,6 +114,9 @@ class CloudflareChallengeQueueTest {
                         challengeResolver = resolver,
                     ),
                 ).addInterceptor { chain ->
+                    if (chain.request().url.encodedPath == "/2") {
+                        secondEnteredChallenge.countDown()
+                    }
                     Response
                         .Builder()
                         .request(chain.request())
@@ -141,11 +145,7 @@ class CloudflareChallengeQueueTest {
                         client.newCall(Request.Builder().url("https://samehost.example/2").build()).execute()
                     }
                 }
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
-            while (System.nanoTime() < deadline && !secondFuture.isDone) {
-                Thread.yield()
-                if (System.nanoTime() > deadline - TimeUnit.MILLISECONDS.toNanos(1800)) break
-            }
+            assertTrue(secondEnteredChallenge.await(5, TimeUnit.SECONDS))
             releaseCancel.countDown()
 
             firstFuture.get(5, TimeUnit.SECONDS)

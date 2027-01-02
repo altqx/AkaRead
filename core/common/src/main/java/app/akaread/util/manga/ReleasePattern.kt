@@ -127,9 +127,11 @@ sealed interface ReleasePattern {
         private fun monthly(days: List<LocalDate>): ReleasePattern? {
             val daysOfMonth = days.map { it.dayOfMonth }
             return when {
+                daysOfMonth.all { it >= 28 } &&
+                    days.count { it.dayOfMonth == it.lengthOfMonth() } >= days.size * COVERAGE ->
+                    DaysOfMonth(setOf(31))
                 daysOfMonth.max() - daysOfMonth.min() <= DAY_OF_MONTH_TOLERANCE ->
                     DaysOfMonth(setOf(daysOfMonth.median()))
-                daysOfMonth.all { it >= 28 } -> DaysOfMonth(setOf(31))
                 else -> weekdayOfMonth(days)
             }
         }

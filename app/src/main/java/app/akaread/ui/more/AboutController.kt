@@ -64,6 +64,7 @@ import app.akaread.util.system.toast
 import app.akaread.util.view.snack
 import com.google.android.gms.oss.licenses.OssLicensesMenuActivity
 import io.noties.markwon.Markwon
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -209,6 +210,8 @@ class AboutController : ComposeSettingsController() {
             val result =
                 try {
                     updateChecker.checkForUpdate(activity, true)
+                } catch (error: CancellationException) {
+                    throw error
                 } catch (error: Exception) {
                     withContext(Dispatchers.Main) {
                         updateStatus = nextAboutUpdateStatus(updateStatus, AboutUpdateEvent.FAILED)

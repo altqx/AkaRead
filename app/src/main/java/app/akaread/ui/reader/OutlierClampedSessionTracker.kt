@@ -14,6 +14,7 @@ class OutlierClampedSessionTracker(
     private var activeChapterId: Long? = null
     private var activePageIndex: Int? = null
     private var pageEnteredMonotonicMs: Long? = null
+    private var currentPageRawDwellMs: Long = 0L
     private var sessionStartedWallMs: Long? = null
     private var accumulatedClampedMs: Long = 0L
     private var pendingPagesTurned: Int = 0
@@ -39,6 +40,7 @@ class OutlierClampedSessionTracker(
         activeChapterId = chapterId
         activePageIndex = initialPageIndex
         pageEnteredMonotonicMs = monotonicClockMs()
+        currentPageRawDwellMs = 0L
         sessionStartedWallMs = wallClockMs()
         accumulatedClampedMs = 0L
         pendingPagesTurned = 0
@@ -54,9 +56,17 @@ class OutlierClampedSessionTracker(
         settleCurrentPageLocked(nowMonotonic)
         activePageIndex = pageIndex
         pageEnteredMonotonicMs = nowMonotonic
+        if (sessionStartedWallMs == null) {
+            sessionStartedWallMs = wallClockMs()
+        }
 
         if (pendingPagesTurned >= batchFlushTurns) {
-            val batch = buildAndClearBatchLocked(keepRunning = true, nowMonotonic = nowMonotonic)
+            val batch =
+                buildAndClearBatchLocked(
+                    keepRunning = true,
+                    keepTimerRunning = true,
+                    nowMonotonic = nowMonotonic,
+                )
             if (batch != null) {
                 onBatchFlush(batch)
             }
@@ -67,8 +77,9 @@ class OutlierClampedSessionTracker(
 
     @Synchronized
     fun pause() {
-        if (frozen || pageEnteredMonotonicMs == null) return
-        settleCurrentPageLocked(monotonicClockMs())
+        val enteredAt = pageEnteredMonotonicMs ?: return
+        if (frozen) return
+        currentPageRawDwellMs += (monotonicClockMs() - enteredAt).coerceAtLeast(0L)
         pageEnteredMonotonicMs = null
     }
 
@@ -106,15 +117,22 @@ class OutlierClampedSessionTracker(
             return null
         }
         val nowMonotonic = monotonicClockMs()
-        if (pageEnteredMonotonicMs != null) {
-            settleCurrentPageLocked(nowMonotonic)
-        }
-        return buildAndClearBatchLocked(keepRunning = keepRunning, nowMonotonic = nowMonotonic)
+        val wasRunning = pageEnteredMonotonicMs != null
+        settleCurrentPageLocked(nowMonotonic)
+        return buildAndClearBatchLocked(
+            keepRunning = keepRunning,
+            keepTimerRunning = keepRunning && wasRunning,
+            nowMonotonic = nowMonotonic,
+        )
     }
 
     private fun settleCurrentPageLocked(nowMonotonic: Long) {
-        val enteredAt = pageEnteredMonotonicMs ?: return
-        val rawDwell = nowMonotonic - enteredAt
+        val activeElapsed =
+            pageEnteredMonotonicMs?.let { enteredAt ->
+                (nowMonotonic - enteredAt).coerceAtLeast(0L)
+            } ?: 0L
+        val rawDwell = currentPageRawDwellMs + activeElapsed
+        currentPageRawDwellMs = 0L
         if (rawDwell < minPageDwellMs) {
             return
         }
@@ -124,6 +142,7 @@ class OutlierClampedSessionTracker(
 
     private fun buildAndClearBatchLocked(
         keepRunning: Boolean,
+        keepTimerRunning: Boolean,
         nowMonotonic: Long,
     ): ReadingSession? {
         val seriesId = activeSeriesId
@@ -148,8 +167,13 @@ class OutlierClampedSessionTracker(
         accumulatedClampedMs = 0L
         pendingPagesTurned = 0
         if (keepRunning && seriesId != null && chapterId != null) {
-            pageEnteredMonotonicMs = nowMonotonic
-            sessionStartedWallMs = nowWall
+            if (keepTimerRunning) {
+                pageEnteredMonotonicMs = nowMonotonic
+                sessionStartedWallMs = nowWall
+            } else {
+                pageEnteredMonotonicMs = null
+                sessionStartedWallMs = null
+            }
         } else {
             clearStateLocked()
         }
@@ -161,6 +185,7 @@ class OutlierClampedSessionTracker(
         activeChapterId = null
         activePageIndex = null
         pageEnteredMonotonicMs = null
+        currentPageRawDwellMs = 0L
         sessionStartedWallMs = null
         accumulatedClampedMs = 0L
         pendingPagesTurned = 0

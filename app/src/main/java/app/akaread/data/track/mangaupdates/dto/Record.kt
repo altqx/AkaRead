@@ -32,6 +32,6 @@ fun Record.toTrackSearch(id: Int): TrackSearch =
         summary = this@toTrackSearch.description?.htmlDecode() ?: ""
         tracking_url = this@toTrackSearch.url ?: ""
         publishing_status = ""
-        publishing_type = this@toTrackSearch.type.toString()
-        start_date = this@toTrackSearch.year.toString()
+        publishing_type = this@toTrackSearch.type ?: ""
+        start_date = this@toTrackSearch.year ?: ""
     }

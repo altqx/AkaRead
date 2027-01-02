@@ -1013,7 +1013,7 @@ private fun FilterTab(
             )
             SheetCardDivider()
             SliderRow(
-                label = "Brightness",
+                label = stringResource(R.string.brightness),
                 valueText = state.brightness.roundToInt().toString(),
                 value = state.brightness.coerceIn(ReaderSettingsState.BRIGHTNESS_MIN, ReaderSettingsState.BRIGHTNESS_MAX),
                 valueRange = ReaderSettingsState.BRIGHTNESS_MIN..ReaderSettingsState.BRIGHTNESS_MAX,
@@ -1307,7 +1307,7 @@ fun ReaderFilterCompactPreviewBar(
                 }
                 item {
                     SliderRow(
-                        label = "Brightness",
+                        label = stringResource(R.string.brightness),
                         valueText = state.brightness.roundToInt().toString(),
                         value = state.brightness.coerceIn(ReaderSettingsState.BRIGHTNESS_MIN, ReaderSettingsState.BRIGHTNESS_MAX),
                         valueRange = ReaderSettingsState.BRIGHTNESS_MIN..ReaderSettingsState.BRIGHTNESS_MAX,

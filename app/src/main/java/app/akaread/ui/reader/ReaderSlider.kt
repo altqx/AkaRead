@@ -46,7 +46,7 @@ class ReaderSlider
         ) {
             super.onLayout(changed, left, top, right, bottom)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && changed) {
-                boundingBox.set(left, top, right, bottom)
+                boundingBox.set(0, 0, right - left, bottom - top)
                 systemGestureExclusionRects = exclusions
             }
         }

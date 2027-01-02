@@ -46,16 +46,12 @@ import app.akaread.ui.more.stats.details.StatsDetailsPresenter.Stats
 import app.akaread.ui.more.stats.details.StatsDetailsPresenter.StatsData
 import app.akaread.ui.more.stats.details.StatsDetailsPresenter.StatsSort
 import app.akaread.util.compose.AppComposeTheme
-import app.akaread.util.system.launchIO
 import app.akaread.util.system.materialAlertDialog
 import app.akaread.util.system.roundToTwoDecimal
 import app.akaread.util.system.toLocalCalendar
 import app.akaread.util.system.toUtcCalendar
-import app.akaread.util.system.withIOContext
 import app.akaread.util.view.setOnQueryTextChangeListener
 import app.akaread.util.view.withFadeTransaction
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Locale
 
@@ -71,7 +67,6 @@ class StatsDetailsController :
     private val defaultSort = StatsSort.COUNT_DESC
 
     private var highlightedDay: Calendar? = null
-    private var jobReadDuration: Job? = null
     private var scrollResetToken = 0
 
     private var uiState by mutableStateOf<StatsDetailsUiState?>(null)
@@ -495,7 +490,9 @@ class StatsDetailsController :
     private fun setSearchViewListener(searchView: SearchView?) {
         setOnQueryTextChangeListener(searchView) {
             query = it ?: ""
-            rebuildUiState(isLoading = uiState?.isLoading ?: false)
+            if (uiState?.isLoading != true) {
+                rebuildUiState(isLoading = false)
+            }
             true
         }
     }
@@ -640,8 +637,12 @@ class StatsDetailsController :
                 if (newSelection == presenter.selectedStatsSort) return@setSingleChoiceItems
                 presenter.selectedStatsSort = newSelection
                 dialog.dismiss()
-                presenter.sortCurrentStats()
-                rebuildUiState(isLoading = false)
+                if (uiState?.isLoading == true) {
+                    resetAndSetup(keepAdapter = true)
+                } else {
+                    presenter.sortCurrentStats()
+                    rebuildUiState(isLoading = false)
+                }
             }.setNegativeButton(android.R.string.cancel, null)
             .show()
     }
@@ -831,6 +832,7 @@ class StatsDetailsController :
     }
 
     private fun onReadDurationBarClicked(index: Int) {
+        if (uiState?.isLoading == true) return
         val days = presenter.historyByDayAndManga.keys.toTypedArray()
         val day = days.getOrNull(index) ?: return
         val current = highlightedDay
@@ -848,28 +850,26 @@ class StatsDetailsController :
     }
 
     private fun changeReadDurationPeriod(toAdd: Int) {
+        presenter.cancelStatisticData()
         presenter.changeReadDurationPeriod(toAdd)
         rebuildUiState(isLoading = true)
-        jobReadDuration =
-            viewScope.launchIO {
-                presenter.updateMangaHistory()
-                presenter.getStatisticData()
-            }
+        presenter.getStatisticData()
     }
 
     private fun changePeriod(
         toAdd: Int,
         referenceDate: Calendar,
     ) {
-        jobReadDuration?.cancel()
+        presenter.cancelStatisticData()
         val currentHighlighted = highlightedDay
         if (currentHighlighted == null) {
             changeReadDurationPeriod(toAdd)
             return
         }
-        val daySelected = currentHighlighted.get(Calendar.DAY_OF_YEAR)
-        val endDay = referenceDate.get(Calendar.DAY_OF_YEAR)
-        if (daySelected == endDay) {
+        val isAtBoundary =
+            currentHighlighted.get(Calendar.YEAR) == referenceDate.get(Calendar.YEAR) &&
+                currentHighlighted.get(Calendar.DAY_OF_YEAR) == referenceDate.get(Calendar.DAY_OF_YEAR)
+        if (isAtBoundary) {
             highlightedDay = null
             changeReadDurationPeriod(toAdd)
         } else {
@@ -901,17 +901,15 @@ class StatsDetailsController :
                 ).build()
 
         dialog.addOnPositiveButtonClickListener { utcMillis ->
+            presenter.cancelStatisticData()
+            presenter.updateReadDurationPeriod(
+                utcMillis.first.toLocalCalendar()?.timeInMillis ?: utcMillis.first,
+                utcMillis.second.toLocalCalendar()?.timeInMillis
+                    ?: utcMillis.second,
+            )
+            highlightedDay = null
             rebuildUiState(isLoading = true)
-            viewScope.launch {
-                presenter.updateReadDurationPeriod(
-                    utcMillis.first.toLocalCalendar()?.timeInMillis ?: utcMillis.first,
-                    utcMillis.second.toLocalCalendar()?.timeInMillis
-                        ?: utcMillis.second,
-                )
-                withIOContext { presenter.updateMangaHistory() }
-                highlightedDay = null
-                presenter.getStatisticData()
-            }
+            presenter.getStatisticData()
         }
         dialog.show(activity.supportFragmentManager, activity.getString(R.string.read_duration))
     }

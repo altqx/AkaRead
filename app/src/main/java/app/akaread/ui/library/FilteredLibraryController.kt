@@ -19,30 +19,43 @@ import app.akaread.util.view.previousController
 class FilteredLibraryController(
     bundle: Bundle? = null,
 ) : LibraryController(bundle) {
-    private var queryText: String? = null
-    var filterStatus = emptyArray<Int>()
+    var queryText: String? = args.getString(KEY_QUERY_TEXT)
         private set
-    var filterTracked: Int = 0
+    var filterStatus: Array<Int> = args.getIntArray(KEY_FILTER_STATUS)?.toTypedArray() ?: emptyArray()
         private set
-    var filterMangaType = emptyArray<Int>()
+    var filterTracked: Int = args.getInt(KEY_FILTER_TRACKED, 0)
         private set
-    var filterSources = emptyArray<Long>()
+    private val filterTrackerName: String? = args.getString(KEY_FILTER_TRACKER_NAME)
+    var filterMangaType: Array<Int> = args.getIntArray(KEY_FILTER_MANGA_TYPE)?.toTypedArray() ?: emptyArray()
         private set
-    var filterLanguages = emptyArray<String>()
+    var filterSources: Array<Long> = args.getLongArray(KEY_FILTER_SOURCES)?.toTypedArray() ?: emptyArray()
         private set
-    var filterTags = emptyArray<String>()
+    var filterLanguages: Array<String> = args.getStringArray(KEY_FILTER_LANGUAGES) ?: emptyArray()
         private set
-
-    var filterTrackingScore: Int = -1
-        private set
-    var filterStartYear: Int = 0
-        private set
-    var filterLength: IntRange? = null
-        private set
-    var filterCategories = emptyArray<Int>()
+    var filterTags: Array<String> = args.getStringArray(KEY_FILTER_TAGS) ?: emptyArray()
         private set
 
-    private var customTitle: String? = null
+    var filterTrackingScore: Int = args.getInt(KEY_FILTER_TRACKING_SCORE, -1)
+        private set
+    var filterStartYear: Int = args.getInt(KEY_FILTER_START_YEAR, 0)
+        private set
+    var filterLength: IntRange? =
+        if (args.containsKey(KEY_FILTER_LENGTH_FIRST) && args.containsKey(KEY_FILTER_LENGTH_LAST)) {
+            args.getInt(KEY_FILTER_LENGTH_FIRST)..args.getInt(KEY_FILTER_LENGTH_LAST)
+        } else {
+            null
+        }
+        private set
+    var filterCategories: Array<Int> = args.getIntArray(KEY_FILTER_CATEGORIES)?.toTypedArray() ?: emptyArray()
+        private set
+
+    private var customTitle: String? = args.getString(KEY_TITLE)
+
+    init {
+        if (filterTracked != 0 && filterTrackerName != null) {
+            FilterBottomSheet.FILTER_TRACKER = filterTrackerName
+        }
+    }
 
     override fun getTitle(): String? = customTitle ?: super.getTitle()
 
@@ -63,25 +76,47 @@ class FilteredLibraryController(
         filterTrackingScore: Int = -1,
         filterStartYear: Int = 0,
         filterLength: IntRange? = null,
-    ) : this() {
-        customTitle = title
-        this.filterStatus = filterStatus
-        this.filterLanguages = filterLanguages
-        this.filterSources = filterSources
-        this.filterTracked = filterTracked
-        this.filterMangaType = filterMangaType
-        this.filterCategories = filterCategories
-        this.filterTags = filterTags
+    ) : this(
+        Bundle().apply {
+            putString(KEY_TITLE, title)
+            if (queryText != null) {
+                putString(KEY_QUERY_TEXT, queryText)
+            }
+            if (filterStatus.isNotEmpty()) {
+                putIntArray(KEY_FILTER_STATUS, filterStatus.toIntArray())
+            }
+            if (filterSources.isNotEmpty()) {
+                putLongArray(KEY_FILTER_SOURCES, filterSources.toLongArray())
+            }
+            if (filterMangaType.isNotEmpty()) {
+                putIntArray(KEY_FILTER_MANGA_TYPE, filterMangaType.toIntArray())
+            }
+            if (filterLanguages.isNotEmpty()) {
+                putStringArray(KEY_FILTER_LANGUAGES, filterLanguages)
+            }
+            if (filterCategories.isNotEmpty()) {
+                putIntArray(KEY_FILTER_CATEGORIES, filterCategories.toIntArray())
+            }
+            if (filterTags.isNotEmpty()) {
+                putStringArray(KEY_FILTER_TAGS, filterTags)
+            }
+            putInt(KEY_FILTER_TRACKED, filterTracked)
+            if (filterTrackerName != null) {
+                putString(KEY_FILTER_TRACKER_NAME, filterTrackerName)
+            }
+            putInt(KEY_FILTER_TRACKING_SCORE, filterTrackingScore)
+            putInt(KEY_FILTER_START_YEAR, filterStartYear)
+            if (filterLength != null) {
+                putInt(KEY_FILTER_LENGTH_FIRST, filterLength.first)
+                putInt(KEY_FILTER_LENGTH_LAST, filterLength.last)
+            }
+        },
+    )
+
+    override fun onViewCreated(view: View) {
         if (filterTracked != 0 && filterTrackerName != null) {
             FilterBottomSheet.FILTER_TRACKER = filterTrackerName
         }
-        this.filterTrackingScore = filterTrackingScore
-        this.filterStartYear = filterStartYear
-        this.filterLength = filterLength
-        this.queryText = queryText
-    }
-
-    override fun onViewCreated(view: View) {
         super.onViewCreated(view)
         binding.filterBottomSheet.root.sheetBehavior
             ?.hide()
@@ -173,4 +208,21 @@ class FilteredLibraryController(
     override fun toggleCategoryVisibility(position: Int) {}
 
     override fun manageCategory(position: Int) {}
+
+    companion object {
+        private const val KEY_TITLE = "title"
+        private const val KEY_QUERY_TEXT = "query_text"
+        private const val KEY_FILTER_STATUS = "filter_status"
+        private const val KEY_FILTER_SOURCES = "filter_sources"
+        private const val KEY_FILTER_MANGA_TYPE = "filter_manga_type"
+        private const val KEY_FILTER_LANGUAGES = "filter_languages"
+        private const val KEY_FILTER_CATEGORIES = "filter_categories"
+        private const val KEY_FILTER_TAGS = "filter_tags"
+        private const val KEY_FILTER_TRACKED = "filter_tracked"
+        private const val KEY_FILTER_TRACKER_NAME = "filter_tracker_name"
+        private const val KEY_FILTER_TRACKING_SCORE = "filter_tracking_score"
+        private const val KEY_FILTER_START_YEAR = "filter_start_year"
+        private const val KEY_FILTER_LENGTH_FIRST = "filter_length_first"
+        private const val KEY_FILTER_LENGTH_LAST = "filter_length_last"
+    }
 }

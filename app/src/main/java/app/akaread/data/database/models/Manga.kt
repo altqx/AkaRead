@@ -266,7 +266,7 @@ interface Manga : SManga {
     fun isMangaTag(tag: String): Boolean = tag in listOf("manga", "манга", "jp") || tag.startsWith("japanese")
 
     fun isManhuaTag(tag: String): Boolean =
-        tag in listOf("manhua", "маньхуа", "cn", "hk", "zh-Hans", "zh-Hant") || tag.startsWith("chinese")
+        tag in listOf("manhua", "маньхуа", "cn", "hk", "zh-hans", "zh-hant") || tag.startsWith("chinese")
 
     fun isLongStrip(): Boolean {
         val currentTags =

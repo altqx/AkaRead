@@ -15,6 +15,7 @@ import app.akaread.ui.main.compose.mainShellState
 import app.akaread.ui.migration.manga.process.MigrationListController
 import app.akaread.ui.source.globalsearch.GlobalSearchCardAdapter
 import app.akaread.ui.source.globalsearch.GlobalSearchController
+import app.akaread.ui.source.globalsearch.GlobalSearchPresenter
 import app.akaread.util.view.activityBinding
 import app.akaread.util.view.setOnQueryTextChangeListener
 
@@ -49,7 +50,9 @@ class SearchController(
         bundle.getLongArray(SOURCES) ?: LongArray(0),
     )
 
-    override val presenter = SearchPresenter(initialQuery, manga!!, sources = sources)
+    override val presenter: GlobalSearchPresenter =
+        manga?.let { SearchPresenter(initialQuery, it, sources = sources) }
+            ?: GlobalSearchPresenter(initialQuery, sourcesToUse = sources)
 
     // picking a migration target isnt a browse search, keep it out of the history
     override val supportsSearchHistory: Boolean = false

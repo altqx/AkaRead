@@ -169,7 +169,6 @@ import app.akaread.util.system.hasSideNavBar
 import app.akaread.util.system.isBottomTappable
 import app.akaread.util.system.isLTR
 import app.akaread.util.system.isTablet
-import app.akaread.util.system.launchIO
 import app.akaread.util.system.launchNonCancellable
 import app.akaread.util.system.launchUI
 import app.akaread.util.system.materialAlertDialog
@@ -186,6 +185,7 @@ import app.akaread.util.view.isCollapsed
 import app.akaread.util.view.isExpanded
 import app.akaread.util.view.popupMenu
 import app.akaread.util.view.snack
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.android.awaitFrame
@@ -275,6 +275,7 @@ class ReaderActivity :
     private var intentPageNumber: Int? = null
 
     var isLoading = false
+    private var clearLoadingJob: Job? = null
 
     private var lastShiftDoubleState: Boolean? = null
     private var indexPageToShift: Int? = null
@@ -3352,13 +3353,16 @@ class ReaderActivity :
             composeChromeState.isNextLoading = false
             binding.chaptersSheet.root.resetChapter()
         }
+        clearLoadingJob?.cancel()
         if (show) {
+            clearLoadingJob = null
             isLoading = true
         } else {
-            scope.launchIO {
-                delay(100.milliseconds)
-                isLoading = false
-            }
+            clearLoadingJob =
+                scope.launchUI {
+                    delay(100.milliseconds)
+                    isLoading = false
+                }
         }
     }
 
@@ -3850,35 +3854,54 @@ class ReaderActivity :
         if (errors.isEmpty()) return
         snackbar?.dismiss()
         val errorText =
-            if (errors.size > 1) {
+            if (errors.size > 1 || errors.first().second.isNullOrBlank()) {
                 getString(R.string.failed_to_update_, errors.joinToString(", ") { getString(it.first.nameRes()) })
             } else {
                 val (service, errorMessage) = errors.first()
                 buildSpannedString {
-                    if (errorMessage != null) {
-                        val icon =
-                            contextCompatDrawable(service.getLogo())
-                                ?.mutate()
-                                ?.run {
-                                    (this as? BitmapDrawable)?.run {
-                                        val newBitmap =
-                                            createBitmap(
-                                                intrinsicWidth,
-                                                intrinsicHeight,
-                                                bitmap.config!!,
-                                            )
-                                        val canvas = Canvas(newBitmap)
-                                        val bgColor = ColorUtils.setAlphaComponent(service.getLogoColor(), 255)
-                                        canvas.drawColor(bgColor)
-                                        canvas.drawBitmap(bitmap, 0f, 0f, null)
-                                        newBitmap.toDrawable(resources)
-                                    } ?: this
-                                }?.apply {
-                                    val size =
-                                        resources.getDimension(com.google.android.material.R.dimen.design_snackbar_text_size)
-                                    val dRatio = intrinsicWidth / intrinsicHeight.toFloat()
-                                    setBounds(0, 0, (size * dRatio).roundToInt(), size.roundToInt())
-                                } ?: return
+                    val icon =
+                        contextCompatDrawable(service.getLogo())
+                            ?.mutate()
+                            ?.run {
+                                (this as? BitmapDrawable)?.takeIf { intrinsicWidth > 0 && intrinsicHeight > 0 }?.run {
+                                    val targetConfig =
+                                        bitmap.config?.takeIf {
+                                            Build.VERSION.SDK_INT < Build.VERSION_CODES.O || it != Bitmap.Config.HARDWARE
+                                        } ?: Bitmap.Config.ARGB_8888
+                                    val newBitmap =
+                                        createBitmap(
+                                            intrinsicWidth,
+                                            intrinsicHeight,
+                                            targetConfig,
+                                        )
+                                    val canvas = Canvas(newBitmap)
+                                    val bgColor = ColorUtils.setAlphaComponent(service.getLogoColor(), 255)
+                                    canvas.drawColor(bgColor)
+                                    val sourceBitmap =
+                                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && bitmap.config == Bitmap.Config.HARDWARE) {
+                                            bitmap.copy(Bitmap.Config.ARGB_8888, false)
+                                        } else {
+                                            bitmap
+                                        }
+                                    if (sourceBitmap != null) {
+                                        try {
+                                            canvas.drawBitmap(sourceBitmap, 0f, 0f, null)
+                                        } finally {
+                                            if (sourceBitmap !== bitmap) {
+                                                sourceBitmap.recycle()
+                                            }
+                                        }
+                                    }
+                                    newBitmap.toDrawable(resources)
+                                } ?: this
+                            }?.takeIf { it.intrinsicWidth > 0 && it.intrinsicHeight > 0 }
+                            ?.apply {
+                                val size =
+                                    resources.getDimension(com.google.android.material.R.dimen.design_snackbar_text_size)
+                                val dRatio = intrinsicWidth / intrinsicHeight.toFloat()
+                                setBounds(0, 0, (size * dRatio).roundToInt(), size.roundToInt())
+                            }
+                    if (icon != null) {
                         val alignment =
                             if (Build.VERSION.SDK_INT >=
                                 Build.VERSION_CODES.Q
@@ -3889,6 +3912,8 @@ class ReaderActivity :
                             }
                         inSpans(ImageSpan(icon, alignment)) { append("image") }
                         append(" - $errorMessage")
+                    } else {
+                        append("${getString(service.nameRes())} - $errorMessage")
                     }
                 }
             }
@@ -3956,8 +3981,13 @@ class ReaderActivity :
         setMenuVisibility(visible = false, animate = true)
         scope.launch(Dispatchers.IO) {
             try {
-                intentPageNumber = viewModel.intentPageNumber(uri)
+                val pageNumber = viewModel.intentPageNumber(uri)
+                withContext(Dispatchers.Main) {
+                    intentPageNumber = pageNumber
+                }
                 viewModel.loadChapterURL(uri)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
                     setInitialChapterError(e)
@@ -4794,6 +4824,9 @@ class ReaderActivity :
                 cancelPendingLoupeActivation()
                 loupeDownX = ev.x
                 loupeDownY = ev.y
+                val downTime = ev.downTime
+                val downMetaState = ev.metaState
+                val downSource = ev.source
                 val runnable =
                     Runnable {
                         loupePendingActivation = null
@@ -4802,9 +4835,23 @@ class ReaderActivity :
                         if (placement != null) {
                             binding.magnifyingLoupeOverlay.updateSnapshot(snapshot)
                             binding.magnifyingLoupeOverlay.updatePlacement(placement)
-                            val cancelEvent = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
-                            super.dispatchTouchEvent(cancelEvent)
-                            cancelEvent.recycle()
+                            val cancelEvent =
+                                MotionEvent
+                                    .obtain(
+                                        downTime,
+                                        SystemClock.uptimeMillis(),
+                                        MotionEvent.ACTION_CANCEL,
+                                        loupeDownX,
+                                        loupeDownY,
+                                        downMetaState,
+                                    ).apply {
+                                        source = downSource
+                                    }
+                            try {
+                                super.dispatchTouchEvent(cancelEvent)
+                            } finally {
+                                cancelEvent.recycle()
+                            }
                             reEnableBackPressedCallBack()
                         } else if (!snapshot.isRecycled) {
                             snapshot.recycle()

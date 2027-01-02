@@ -443,9 +443,10 @@ fun EditMangaDialogContent(
                                         tags.clear()
                                         tags.addAll(originalTags)
                                         seriesTypePosition = originalSeriesTypePosition
-                                        resetsReadingModeVisible = false
+                                        resetsReadingModeVisible = originalSeriesTypePosition != initialSeriesTypePosition
                                     } else {
                                         tags.clear()
+                                        applySeriesTypeForTags(emptyList())
                                     }
                                 },
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),

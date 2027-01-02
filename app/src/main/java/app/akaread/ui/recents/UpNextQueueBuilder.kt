@@ -147,29 +147,25 @@ object UpNextQueueBuilder {
                 val chapters = chaptersBySeriesId[seriesId].orEmpty()
                 if (chapters.isEmpty()) continue
                 val excludedScanlators = ChapterUtil.getExcludedScanlators(series.filtered_scanlators)
-                val unreadCount =
+                val visibleChapters =
                     if (excludedScanlators.isEmpty()) {
-                        chapters.count { !it.read }
+                        chapters
                     } else {
-                        chapters.count { !it.read && !ChapterUtil.isChapterExcluded(it.scanlator.orEmpty(), excludedScanlators) }
+                        chapters.filterNot { ChapterUtil.isChapterExcluded(it.scanlator, excludedScanlators) }
                     }
+                val unreadCount = visibleChapters.count { !it.read }
                 if (unreadCount <= 0) continue
                 series.unread = unreadCount
-                series.read =
-                    if (excludedScanlators.isEmpty()) {
-                        chapters.count { it.read }
-                    } else {
-                        chapters.count { it.read && !ChapterUtil.isChapterExcluded(it.scanlator.orEmpty(), excludedScanlators) }
-                    }
+                series.read = visibleChapters.count { it.read }
                 val candidate =
                     UpNextCandidate(
                         series = series,
                         categoryIds = categoriesBySeriesId[seriesId] ?: setOf(0),
-                        chapters = chapters,
+                        chapters = visibleChapters,
                         lastReadTimestampMs = lastReadBySeriesId[seriesId] ?: 0L,
                         inLibrary = series.favorite,
                     )
-                val entry = scoreCandidate(candidate, nowMillis) ?: continue
+                val entry = scoreCandidate(candidate, nowMillis, chaptersAlreadyFiltered = true) ?: continue
                 entriesByTier[entry.reason.priorityTier].add(entry)
             }
         }
@@ -772,10 +768,21 @@ object UpNextQueueBuilder {
     private fun scoreCandidate(
         candidate: UpNextCandidate,
         nowMillis: Long,
+        chaptersAlreadyFiltered: Boolean = false,
     ): UpNextEntry? {
         val series = candidate.series
         val seriesId = series.id ?: return null
-        val chapters = candidate.chapters
+        val chapters =
+            if (chaptersAlreadyFiltered) {
+                candidate.chapters
+            } else {
+                val excludedScanlators = ChapterUtil.getExcludedScanlators(series.filtered_scanlators)
+                if (excludedScanlators.isEmpty()) {
+                    candidate.chapters
+                } else {
+                    candidate.chapters.filterNot { ChapterUtil.isChapterExcluded(it.scanlator, excludedScanlators) }
+                }
+            }
         val unreadChapters = chapters.filter { !it.read }
         if (unreadChapters.isEmpty()) return null
 

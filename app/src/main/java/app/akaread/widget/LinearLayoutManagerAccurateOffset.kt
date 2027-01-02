@@ -68,8 +68,7 @@ class LinearLayoutManagerAccurateOffset(
         if (childCount == 0) return 0
         val firstChild = getChildAt(0) ?: return 0
         val firstChildPosition =
-            (0 to childCount)
-                .toList()
+            (0 until childCount)
                 .mapNotNull { getChildAt(it) }
                 .mapNotNull { pos -> getPosition(pos).takeIf { it != RecyclerView.NO_POSITION } }
                 .minOrNull() ?: 0

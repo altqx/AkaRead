@@ -882,11 +882,11 @@ class MangaDetailsController :
                             deletedChapters.size,
                             deletedChapters.size,
                             if (deletedChapters.size > 5) {
-                                "${chapterNames.take(5 - 1).joinToString(", ")}, " +
+                                "${chapterNames.take(4).joinToString(", ")}, " +
                                     context.resources.getQuantityString(
                                         R.plurals.notification_and_n_more,
-                                        (chapterNames.size - (4 - 1)),
-                                        (chapterNames.size - (4 - 1)),
+                                        chapterNames.size - 4,
+                                        chapterNames.size - 4,
                                     )
                             } else {
                                 chapterNames.joinToString(", ")

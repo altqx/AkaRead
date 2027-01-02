@@ -101,7 +101,7 @@ class LibraryHeaderHolder(
                                     .animate()
                                     .setDuration(150L)
                                     .translationX(0f)
-                            anim.withEndAction { rearView.isVisible = true }
+                            anim.withEndAction { rearView.isVisible = false }
                             anim.start()
                             if (headerGestureDetector.vibrated) {
                                 addCategoryToUpdate()

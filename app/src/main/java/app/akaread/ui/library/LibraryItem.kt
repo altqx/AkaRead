@@ -285,14 +285,18 @@ class LibraryItem(
     }
 
     override fun equals(other: Any?): Boolean {
+        if (this === other) return true
         if (other is LibraryItem) {
-            return manga.id == other.manga.id && manga.category == other.manga.category
+            return manga.id == other.manga.id &&
+                manga.category == other.manga.category &&
+                header == other.header
         }
         return false
     }
 
     override fun hashCode(): Int {
-        var result = manga.id!!.hashCode()
+        var result = manga.id?.hashCode() ?: 0
+        result = 31 * result + manga.category
         result = 31 * result + (header?.hashCode() ?: 0)
         return result
     }

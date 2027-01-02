@@ -10,6 +10,7 @@ import app.akaread.data.track.extractTrackSearchId
 import app.akaread.data.track.model.TrackSearch
 import app.akaread.data.track.updateNewTrackInfo
 import app.akaread.di.fromAppGraph
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import timber.log.Timber
 
@@ -101,7 +102,7 @@ class Hikka(
         return if (readContent != null) {
             track.score = readContent.score.toFloat()
             track.last_chapter_read = readContent.chapters.toFloat()
-            track.status = toTrackStatus(readContent.status)
+            track.status = toTrackStatus(readContent.status, readContent.rereads)
             track.started_reading_date = (readContent.startDate ?: 0L) * 1000
             track.finished_reading_date = (readContent.endDate ?: 0L) * 1000
             update(track)
@@ -116,6 +117,8 @@ class Hikka(
         try {
             api.deleteUserManga(track)
             true
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Timber.w(e)
             false
@@ -139,7 +142,7 @@ class Hikka(
 
         track.score = readContent.score.toFloat()
         track.last_chapter_read = readContent.chapters.toFloat()
-        track.status = toTrackStatus(readContent.status)
+        track.status = toTrackStatus(readContent.status, readContent.rereads)
         track.started_reading_date = (readContent.startDate ?: 0L) * 1000
         track.finished_reading_date = (readContent.endDate ?: 0L) * 1000
 

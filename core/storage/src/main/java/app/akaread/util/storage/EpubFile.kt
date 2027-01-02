@@ -14,8 +14,10 @@ import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
-import java.text.ParseException
-import java.text.SimpleDateFormat
+import java.time.OffsetDateTime
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeFormatterBuilder
+import java.time.format.DateTimeParseException
 import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -108,14 +110,7 @@ class EpubFile(
         }
 
         if (date != null) {
-            val dateFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssZ", Locale.getDefault())
-            try {
-                val parsedDate = dateFormat.parse(date.text())
-                if (parsedDate != null) {
-                    chapter.date_upload = parsedDate.time
-                }
-            } catch (_: ParseException) {
-            }
+            parseEpubDateMillis(date.text())?.let { chapter.date_upload = it }
         }
     }
 
@@ -231,6 +226,11 @@ class EpubFile(
     }
 
     companion object {
+        private val COMPACT_OFFSET_DATE_TIME: DateTimeFormatter =
+            DateTimeFormatterBuilder()
+                .append(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+                .appendPattern("Z")
+                .toFormatter(Locale.ROOT)
         private val ENCODING_OR_CHARSET_REGEX =
             Regex("""(?:encoding|charset)\s*=\s*["']?([A-Za-z0-9._-]+)""", RegexOption.IGNORE_CASE)
         private val IMAGE_TAG_REGEX =
@@ -243,6 +243,20 @@ class EpubFile(
         private val UNSAFE_RAW_TAG_REGEX =
             Regex("""<(?:script|noscript|template|textarea|xmp)(?=[\s/>])""", RegexOption.IGNORE_CASE)
         private val UTF8_ENCODING_NAMES = setOf("utf-8", "utf8", "us-ascii", "ascii")
+
+        internal fun parseEpubDateMillis(raw: String): Long? {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty()) return null
+            return try {
+                OffsetDateTime.parse(trimmed).toInstant().toEpochMilli()
+            } catch (_: DateTimeParseException) {
+                try {
+                    OffsetDateTime.parse(trimmed, COMPACT_OFFSET_DATE_TIME).toInstant().toEpochMilli()
+                } catch (_: DateTimeParseException) {
+                    null
+                }
+            }
+        }
 
         internal fun extractImageHrefsFast(bytes: ByteArray): List<String>? {
             if (bytes.isEmpty()) return emptyList()

@@ -102,13 +102,14 @@ fun controllerToNavKey(controller: Controller): AkaNavKey? =
         is FilteredLibraryController ->
             AkaNavKey.FilteredLibrary(
                 title = controller.getTitle().orEmpty(),
+                queryText = controller.queryText,
                 filterStatus = controller.filterStatus.map { it.toLong() },
                 filterSources = controller.filterSources.toList(),
                 filterMangaType = controller.filterMangaType.map { it.toLong() },
                 filterLanguages = controller.filterLanguages.toList(),
                 filterCategories = controller.filterCategories.map { it.toLong() },
                 filterTags = controller.filterTags.toList(),
-                filterTracked = controller.filterTracked != 0,
+                filterTracked = controller.filterTracked,
                 filterTrackingScore = controller.filterTrackingScore,
                 filterStartYear = controller.filterStartYear,
             )
@@ -217,7 +218,7 @@ fun navKeyToController(key: AkaNavKey): Controller =
                 filterLanguages = key.filterLanguages.toTypedArray(),
                 filterCategories = key.filterCategories.map { it.toInt() }.toTypedArray(),
                 filterTags = key.filterTags.toTypedArray(),
-                filterTracked = if (key.filterTracked) 1 else 0,
+                filterTracked = key.filterTracked,
                 filterTrackingScore = key.filterTrackingScore,
                 filterStartYear = key.filterStartYear,
             )

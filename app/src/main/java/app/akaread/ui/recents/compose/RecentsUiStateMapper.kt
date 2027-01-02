@@ -246,10 +246,11 @@ class RecentsUiStateMapper(
         fun patchItem(item: RecentChapterUiState): RecentChapterUiState {
             if (item.mangaId == mangaId && item.id == chapterId) {
                 changed = true
+                val isRestricted = item.contentAccess.isRestricted()
                 return item.copy(
-                    downloadState = mapping.state,
+                    downloadState = if (isRestricted) null else mapping.state,
                     downloadProgress = mapping.progress,
-                    showDownloadButton = mapping.state != null,
+                    showDownloadButton = mapping.state != null && !isRestricted,
                 )
             }
             if (item.extraChapters.isEmpty()) return item
@@ -313,9 +314,7 @@ class RecentsUiStateMapper(
         val chapter = item.chapter
         val chapterName = chapter.preferredChapterName(context, manga, preferences)
         val contentAccess = mapContentAccess(chapter.contentAccess, nowInstant)
-        val isRestricted =
-            contentAccess is ChapterAccessUiState.Locked ||
-                contentAccess is ChapterAccessUiState.Scheduled
+        val isRestricted = contentAccess.isRestricted()
         val mapping =
             downloadMapping(
                 status = item.status,
@@ -384,9 +383,7 @@ class RecentsUiStateMapper(
     ): RecentChapterUiState {
         val manga = item.mch.manga
         val contentAccess = mapContentAccess(extra.contentAccess, nowInstant)
-        val isRestricted =
-            contentAccess is ChapterAccessUiState.Locked ||
-                contentAccess is ChapterAccessUiState.Scheduled
+        val isRestricted = contentAccess.isRestricted()
         val info = item.downloadInfo.find { it.chapterId == extra.id }
         val mapping =
             if (info == null) {
@@ -427,6 +424,9 @@ class RecentsUiStateMapper(
             contentAccess = contentAccess,
         )
     }
+
+    private fun ChapterAccessUiState.isRestricted(): Boolean =
+        this is ChapterAccessUiState.Locked || this is ChapterAccessUiState.Scheduled
 
     private fun mapContentAccess(
         access: SChapter.ContentAccess,

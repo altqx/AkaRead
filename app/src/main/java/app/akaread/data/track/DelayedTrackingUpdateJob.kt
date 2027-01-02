@@ -11,6 +11,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.akaread.data.database.models.Track
 import app.akaread.di.AppGraph
+import app.akaread.util.chapter.delayedTrackingLock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -38,8 +39,15 @@ class DelayedTrackingUpdateJob(
         val hasFailures =
             withContext(Dispatchers.IO) {
                 processDelayedTrackings(
-                    readPending = { preferences.trackingsToAddOnline().get() },
-                    writePending = { preferences.trackingsToAddOnline().set(it) },
+                    readPending = { synchronized(delayedTrackingLock) { preferences.trackingsToAddOnline().get() } },
+                    writePending = { synchronized(delayedTrackingLock) { preferences.trackingsToAddOnline().set(it) } },
+                    reconcilePending = { completedOrInvalid ->
+                        synchronized(delayedTrackingLock) {
+                            preferences.trackingsToAddOnline().set(
+                                reconcileDelayedTrackings(preferences.trackingsToAddOnline().get(), completedOrInvalid),
+                            )
+                        }
+                    },
                     processEntry = { entry ->
                         val trackList =
                             (
@@ -150,6 +158,7 @@ internal suspend fun processDelayedTrackings(
     writePending: (Set<String>) -> Unit,
     processEntry: suspend (DelayedTrackingEntry) -> DelayedTrackingOutcome,
     perTrackerConcurrency: Int = DEFAULT_PER_TRACKER_CONCURRENCY,
+    reconcilePending: ((Set<String>) -> Unit)? = null,
 ): Boolean {
     val snapshot = readPending()
     if (snapshot.isEmpty()) return false
@@ -226,7 +235,11 @@ internal suspend fun processDelayedTrackings(
         }
     } finally {
         if (completedOrInvalid.isNotEmpty()) {
-            writePending(reconcileDelayedTrackings(readPending(), completedOrInvalid))
+            if (reconcilePending != null) {
+                reconcilePending(completedOrInvalid)
+            } else {
+                writePending(reconcileDelayedTrackings(readPending(), completedOrInvalid))
+            }
         }
     }
     return hasFailures.get()

@@ -10,6 +10,7 @@ ALL_MODULE_TASKS=(
   ":core:database:testDebugUnitTest"
   ":core:navigation:testDebugUnitTest"
   ":domain:chapter:testDebugUnitTest"
+  ":extension-abi:testDebugUnitTest"
 )
 
 emit_outputs() {
@@ -79,6 +80,7 @@ t_core_storage=false
 t_core_database=false
 t_core_navigation=false
 t_domain_chapter=false
+t_extension_abi=false
 run_app=false
 
 while IFS= read -r file; do
@@ -109,6 +111,7 @@ while IFS= read -r file; do
       run_app=true
       ;;
     extension-abi/*)
+      t_extension_abi=true
       t_core_network=true
       t_core_storage=true
       t_domain_chapter=true
@@ -166,6 +169,7 @@ if [[ "$t_core_storage" == "true" ]]; then tasks+=(":core:storage:testDebugUnitT
 if [[ "$t_core_database" == "true" ]]; then tasks+=(":core:database:testDebugUnitTest"); fi
 if [[ "$t_core_navigation" == "true" ]]; then tasks+=(":core:navigation:testDebugUnitTest"); fi
 if [[ "$t_domain_chapter" == "true" ]]; then tasks+=(":domain:chapter:testDebugUnitTest"); fi
+if [[ "$t_extension_abi" == "true" ]]; then tasks+=(":extension-abi:testDebugUnitTest"); fi
 
 if [[ "${#tasks[@]}" -gt 0 ]]; then
   IFS=' '

@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess  # nosec B404
 import sys
+import tempfile
 import urllib.parse
 import urllib.request
 from collections import defaultdict
@@ -71,13 +72,46 @@ def find_dexdump(sdk_root):
 
 
 def _download_https_file(url, dest_path):
-    """Download an HTTPS URL to a local file after verifying its scheme."""
+    """Atomically download an HTTPS URL to a local file after verifying its scheme."""
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme != "https" or not parsed.netloc:
         raise ValueError(f"Refusing non-HTTPS URL: {url}")
-    with open(dest_path, "wb") as out_file, \
-            urllib.request.urlopen(url, timeout=60) as response:  # nosec B310
-        shutil.copyfileobj(response, out_file)
+    dest_dir = os.path.dirname(os.path.abspath(dest_path))
+    os.makedirs(dest_dir, exist_ok=True)
+    tmp_path = None
+    try:
+        with urllib.request.urlopen(url, timeout=60) as response:  # nosec B310
+            content_length = response.headers.get("Content-Length")
+            expected_size = (
+                int(content_length)
+                if content_length and content_length.isdigit()
+                else None
+            )
+            with tempfile.NamedTemporaryFile(
+                mode="wb",
+                dir=dest_dir,
+                prefix=f".{os.path.basename(dest_path)}.",
+                suffix=".tmp",
+                delete=False,
+            ) as tmp_file:
+                tmp_path = tmp_file.name
+                shutil.copyfileobj(response, tmp_file)
+                tmp_file.flush()
+                actual_size = tmp_file.tell()
+            if expected_size is not None and actual_size != expected_size:
+                raise IOError(
+                    f"Truncated download for {url}: got {actual_size} of {expected_size} bytes"
+                )
+            if actual_size == 0:
+                raise IOError(f"Empty response for {url}")
+        os.replace(tmp_path, dest_path)
+    except BaseException:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+        raise
 
 
 def download_keiyoushi_apks(cache_dir, packages):
@@ -102,7 +136,7 @@ def download_keiyoushi_apks(cache_dir, packages):
             continue
         url = entry["resources"]["apkUrl"]
         dest = os.path.join(apk_dir, os.path.basename(url))
-        if not os.path.exists(dest):
+        if not os.path.isfile(dest) or os.path.getsize(dest) == 0:
             _download_https_file(url, dest)
         paths.append(dest)
     return paths
@@ -264,13 +298,50 @@ def verify_extension_apk(dexdump, apk, app_defs):
     return True
 
 
+def _read_local_properties_sdk_dir():
+    """Return sdk.dir from the repository's local.properties if present."""
+    repo_root = os.path.dirname(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    )
+    props_path = os.path.join(repo_root, "local.properties")
+    if not os.path.isfile(props_path):
+        return None
+    with open(props_path, encoding="utf-8") as props_file:
+        for raw_line in props_file:
+            line = raw_line.strip()
+            if not line or line.startswith(("#", "!")):
+                continue
+            key, sep, value = line.partition("=")
+            if sep and key.strip() == "sdk.dir":
+                unescaped = value.strip().replace(r"\:", ":").replace(r"\\", "\\")
+                return unescaped or None
+    return None
+
+
+def _default_sdk_root():
+    """Resolve the default Android SDK directory from env, local.properties, or home."""
+    for env_var in ("ANDROID_SDK_ROOT", "ANDROID_HOME"):
+        val = os.environ.get(env_var)
+        if val:
+            return val
+    local_sdk = _read_local_properties_sdk_dir()
+    if local_sdk and os.path.isdir(local_sdk):
+        return local_sdk
+    home = os.path.expanduser("~")
+    candidates = [
+        os.path.join(home, "Android", "Sdk"),
+        os.path.join(home, "Library", "Android", "sdk"),
+        os.path.join(home, ".cache", "akaread-test", "sdk"),
+    ]
+    for candidate in candidates:
+        if os.path.isdir(candidate):
+            return candidate
+    return local_sdk or candidates[0]
+
+
 def add_common_cli_args(parser):
     """Register shared APK, SDK, cache, and extension-directory CLI arguments."""
-    default_sdk = (
-        os.environ.get("ANDROID_SDK_ROOT")
-        or os.environ.get("ANDROID_HOME")
-        or "/home/altq/.cache/akaread-test/sdk"
-    )
+    default_sdk = _default_sdk_root()
     parser.add_argument(
         "--app-apk",
         default="app/build/outputs/apk/dev/debug/app-dev-x86_64-debug.apk",

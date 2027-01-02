@@ -11,7 +11,6 @@ import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.coroutines.CancellationException
 import rx.Observable
 import timber.log.Timber
-import java.util.concurrent.ConcurrentHashMap
 
 class MergedSource(
     private val sourceManager: SourceManager,
@@ -23,7 +22,11 @@ class MergedSource(
 
     override val lang: String = "all"
 
-    private val chapterSourceMap = ConcurrentHashMap<String, Long>()
+    private val chapterSourceMap =
+        object : LinkedHashMap<String, Long>(256, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean =
+                size > MAX_CHAPTER_SOURCE_CACHE_SIZE
+        }
 
     fun resolveSource(sourceId: Long): Source? = sourceManager.get(sourceId)
 
@@ -33,7 +36,7 @@ class MergedSource(
     ): Source? {
         val mappedId =
             mergedEntries.firstOrNull { it.chapter.url == chapter.url }?.sourceId
-                ?: chapterSourceMap[chapter.url]
+                ?: synchronized(chapterSourceMap) { chapterSourceMap[chapter.url] }
                 ?: return null
         return sourceManager.get(mappedId)
     }
@@ -71,7 +74,6 @@ class MergedSource(
             val priorityIndex = config.settings.priorityIndexOf(target.sourceId, index)
             fetched.forEach { sChapter ->
                 val chapter = ChapterImpl().apply { copyFrom(sChapter) }
-                chapterSourceMap[chapter.url] = target.sourceId
                 collected +=
                     MergedChapterEntry(
                         chapter = chapter,
@@ -82,11 +84,20 @@ class MergedSource(
             }
         }
 
-        return MergedChapterMerger.merge(
-            chaptersBySource = collected,
-            settings = config.settings,
-            scanlatorConfig = scanlatorConfig,
-        )
+        val merged =
+            MergedChapterMerger.merge(
+                chaptersBySource = collected,
+                settings = config.settings,
+                scanlatorConfig = scanlatorConfig,
+            )
+        val batchSources = LinkedHashMap<String, Long>(merged.size)
+        merged.forEach { entry ->
+            batchSources.putIfAbsent(entry.chapter.url, entry.sourceId)
+        }
+        synchronized(chapterSourceMap) {
+            chapterSourceMap.putAll(batchSources)
+        }
+        return merged
     }
 
     override suspend fun getMangaDetails(manga: SManga): SManga {
@@ -147,5 +158,6 @@ class MergedSource(
 
     companion object {
         const val ID: Long = 6969L
+        private const val MAX_CHAPTER_SOURCE_CACHE_SIZE = 10_000
     }
 }

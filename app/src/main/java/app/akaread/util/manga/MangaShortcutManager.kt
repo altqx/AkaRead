@@ -68,9 +68,9 @@ class MangaShortcutManager(
                         if (preferences.showSourcesInShortcuts()) {
                             preferences.lastUsedSources().get().mapNotNull {
                                 val splitS = it.split(":")
-                                splitS.first().toLongOrNull()?.let { id ->
-                                    sourceManager.getOrStub(id) to splitS[1].toLong()
-                                }
+                                val id = splitS.getOrNull(0)?.toLongOrNull() ?: return@mapNotNull null
+                                val timestamp = splitS.getOrNull(1)?.toLongOrNull() ?: return@mapNotNull null
+                                sourceManager.getOrStub(id) to timestamp
                             }
                         } else {
                             emptyList()

@@ -1,5 +1,7 @@
 package app.akaread.ui.reader.cast
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -35,7 +37,7 @@ class LocalCastHttpServer(
     val sessionToken: String = generateSessionToken(),
 ) : Closeable {
     private val json = Json { encodeDefaults = true }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> })
     private val connectionSlots = Semaphore(MAX_CONCURRENT_CONNECTIONS)
 
     @Volatile
@@ -67,8 +69,10 @@ class LocalCastHttpServer(
                             break
                         }
                     scope.launch {
-                        connectionSlots.withPermit {
-                            handleClient(client)
+                        client.use { accepted ->
+                            connectionSlots.withPermit {
+                                handleClient(accepted)
+                            }
                         }
                     }
                 }
@@ -84,8 +88,8 @@ class LocalCastHttpServer(
         scope.cancel()
     }
 
-    private suspend fun handleClient(socket: Socket) {
-        socket.use { client ->
+    private suspend fun handleClient(client: Socket) {
+        try {
             client.soTimeout = SOCKET_READ_TIMEOUT_MS
             val input = BufferedInputStream(client.getInputStream())
             val output = BufferedOutputStream(client.getOutputStream())
@@ -208,6 +212,10 @@ class LocalCastHttpServer(
                     writeResponse(output, 404, "Not Found", "text/plain; charset=utf-8", "Not Found".toByteArray())
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: IOException) {
+            return
         }
     }
 

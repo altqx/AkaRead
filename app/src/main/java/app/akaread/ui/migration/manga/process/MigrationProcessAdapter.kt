@@ -410,8 +410,11 @@ class MigrationProcessAdapter(
             }
 
             if (MigrationFlags.hasCustomMangaInfo(flags)) {
-                if (coverCache.getCustomCoverFile(prevManga).exists()) {
-                    coverCache.setCustomCoverToCache(manga, coverCache.getCustomCoverFile(prevManga).inputStream())
+                val customCoverFile = coverCache.getCustomCoverFile(prevManga)
+                if (customCoverFile.exists()) {
+                    customCoverFile.inputStream().use { inputStream ->
+                        coverCache.setCustomCoverToCache(manga, inputStream)
+                    }
                 }
                 customMangaManager.getManga(prevManga)?.let { customManga ->
                     customManga.id = manga.id!!

@@ -9,6 +9,8 @@ import app.akaread.data.track.TrackService
 import app.akaread.data.track.model.TrackSearch
 import app.akaread.data.track.updateNewTrackInfo
 import app.akaread.di.fromAppGraph
+import eu.kanade.tachiyomi.network.HttpException
+import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.json.Json
 import okhttp3.Dns
 import okhttp3.OkHttpClient
@@ -160,7 +162,13 @@ class Yamtrack(
             return add(track)
         }
         val remote =
-            runCatching { api.getMedia(target.source, target.mediaId) }.getOrNull()
+            try {
+                api.getMedia(target.source, target.mediaId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: HttpException) {
+                if (e.code == 404) null else throw e
+            }
         return if (remote != null && remote.tracked) {
             applyCompleteMedia(track, remote)
             update(track)

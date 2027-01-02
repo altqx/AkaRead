@@ -39,10 +39,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -71,6 +74,7 @@ import app.akaread.ui.main.compose.rememberBlurBarsEnabled
 import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.view.expand
 import app.akaread.widget.revealBottomSheetFromBottom
+import kotlin.math.roundToInt
 
 class MaterialMenuSheet(
     private val activity: Activity,
@@ -259,14 +263,30 @@ private fun MaterialMenuSheetContent(
         maxHeightPx
             ?.let { with(density) { it.toDp() }.coerceAtMost(screenMaxHeight) }
             ?: screenMaxHeight
+    val useColumn = items.size <= 32
     val listState = rememberLazyListState()
-
-    LaunchedEffect(initialSelectedId, items.size) {
-        if (initialSelectedId != null) {
-            val index = items.indexOfFirst { it.id == initialSelectedId }
-            if (index > 2) {
-                listState.scrollToItem((index - 2).coerceAtLeast(0))
+    val scrollState = rememberScrollState()
+    val targetIndex =
+        remember(initialSelectedId, items) {
+            if (initialSelectedId == null) {
+                -1
+            } else {
+                val index = items.indexOfFirst { it.id == initialSelectedId }
+                if (index > 2) (index - 2).coerceAtLeast(0) else -1
             }
+        }
+    var targetOffsetPx by remember(initialSelectedId, items.size) { mutableStateOf<Int?>(null) }
+    var scrolledToInitial by remember(initialSelectedId, items.size) { mutableStateOf(false) }
+
+    LaunchedEffect(useColumn, targetIndex, targetOffsetPx) {
+        if (targetIndex < 0 || scrolledToInitial) return@LaunchedEffect
+        if (useColumn) {
+            val offset = targetOffsetPx ?: return@LaunchedEffect
+            scrollState.scrollTo(offset)
+            scrolledToInitial = true
+        } else {
+            listState.scrollToItem(targetIndex)
+            scrolledToInitial = true
         }
     }
 
@@ -301,12 +321,12 @@ private fun MaterialMenuSheetContent(
         }
 
         SheetCardGroup(modifier = Modifier.heightIn(max = listMaxHeight)) {
-            if (items.size <= 32) {
+            if (useColumn) {
                 Column(
                     modifier =
                         Modifier
                             .fillMaxWidth()
-                            .verticalScroll(rememberScrollState())
+                            .verticalScroll(scrollState)
                             .padding(vertical = 6.dp),
                 ) {
                     items.forEachIndexed { index, item ->
@@ -320,6 +340,14 @@ private fun MaterialMenuSheetContent(
                             isSelected = isSelected,
                             endDrawableRes = endDrawables[item.id] ?: item.endDrawableRes,
                             onClick = { onItemClick(item.id) },
+                            modifier =
+                                if (index == targetIndex) {
+                                    Modifier.onGloballyPositioned { coordinates ->
+                                        targetOffsetPx = coordinates.positionInParent().y.roundToInt()
+                                    }
+                                } else {
+                                    Modifier
+                                },
                         )
                     }
                 }
@@ -356,6 +384,7 @@ private fun MaterialMenuRow(
     isSelected: Boolean,
     @DrawableRes endDrawableRes: Int,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val label = item.text ?: if (item.textRes != 0) stringResource(item.textRes) else ""
     val rowBg =
@@ -374,7 +403,7 @@ private fun MaterialMenuRow(
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
                 .heightIn(min = 50.dp)
                 .padding(horizontal = 8.dp, vertical = 2.dp)

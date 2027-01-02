@@ -18,16 +18,19 @@ data class GithubRelease(
     @SerialName("body") val info: String,
     @SerialName("html_url") val releaseLink: String,
     @SerialName("prerelease") val preRelease: Boolean?,
-    @SerialName("assets") private val assets: List<Assets>,
+    @SerialName("assets") private val assets: List<Assets> = emptyList(),
 ) {
     /**
      * Get download link of latest release from the assets.
-     * @return download link of latest release.
+     * @return download link of latest release, or an empty string if the release has no assets.
      */
     val downloadLink: String
+        get() = downloadLinkOrNull.orEmpty()
+
+    internal val downloadLinkOrNull: String?
         get() {
             val apkVariant =
-                when (Build.SUPPORTED_ABIS[0]) {
+                when (Build.SUPPORTED_ABIS.firstOrNull()) {
                     "arm64-v8a" -> "-arm64-v8a"
                     "armeabi-v7a" -> "-armeabi-v7a"
                     "x86" -> "-x86"
@@ -36,7 +39,7 @@ data class GithubRelease(
                 }
 
             return assets.find { it.downloadLink.contains("AkaRead$apkVariant-") }?.downloadLink
-                ?: assets[0].downloadLink
+                ?: assets.firstOrNull()?.downloadLink
         }
 
     /**

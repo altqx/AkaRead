@@ -73,6 +73,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -90,6 +91,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.io.File
 import java.lang.ref.WeakReference
@@ -202,11 +204,14 @@ class LibraryUpdateJob(
                     val ignoreRestrictions = inputData.getBoolean(KEY_IGNORE_RESTRICTIONS, false)
                     val categoryId = inputData.getInt(KEY_CATEGORY, -1)
 
-                    val extraMangaSnapshot =
-                        synchronized(extraMangaLock) {
-                            extraManga.also { extraManga = emptyList() }
+                    val savedMangasSet =
+                        inputData.getLongArray(KEY_MANGAS)?.let { initialIds ->
+                            val extraMangaSnapshot =
+                                synchronized(extraMangaLock) {
+                                    extraManga.also { extraManga = emptyList() }
+                                }
+                            initialIds.asList().plus(extraMangaSnapshot).toHashSet()
                         }
-                    val savedMangasSet = inputData.getLongArray(KEY_MANGAS)?.asList()?.plus(extraMangaSnapshot)?.toHashSet()
 
                     if (target == Target.CHAPTERS && savedMangasSet == null && categoryId == -1) {
                         preferences.libraryUpdateLastTimestamp().set(Date().time)
@@ -231,17 +236,17 @@ class LibraryUpdateJob(
 
                     launchTarget(target, mangaList, isAutoUpdate = isAutoUpdate, ignoreRestrictions = ignoreRestrictions)
                     Result.success()
-                } catch (e: Exception) {
-                    if (e is CancellationException) {
-                        if (wasStoppedByDataSyncTimeout()) {
-                            Timber.w("LibraryUpdateJob stopped due to dataSync foreground service timeout")
-                        }
-                        finishUpdates(true)
-                        Result.success()
-                    } else {
-                        Timber.e(e)
-                        Result.failure()
+                } catch (e: CancellationException) {
+                    if (wasStoppedByDataSyncTimeout()) {
+                        Timber.w("LibraryUpdateJob stopped due to dataSync foreground service timeout")
                     }
+                    withContext(NonCancellable) {
+                        finishUpdates(true)
+                    }
+                    throw e
+                } catch (e: Exception) {
+                    Timber.e(e)
+                    Result.failure()
                 }
             }
         } finally {
@@ -968,6 +973,7 @@ class LibraryUpdateJob(
         // We don't want to start downloading while the library is updating, because websites
         // may don't like it and they could ban the user.
         downloadManager.downloadChapters(manga, chapters, false)
+        hasDownloads.set(true)
     }
 
     private fun filterMangaToUpdate(
@@ -1320,6 +1326,10 @@ class LibraryUpdateJob(
                 )
                 synchronized(extraMangaLock) {
                     extraManga = mangaIds.drop(1)
+                }
+            } else {
+                synchronized(extraMangaLock) {
+                    extraManga = emptyList()
                 }
             }
             val inputData = builder.build()

@@ -211,7 +211,13 @@ class ArchiveReader private constructor(
             if (closed) throw IOException("ArchiveEntryCursor closed")
             var stream = currentStream
             if (stream != null) {
-                val found = advanceToEntry(stream, entryName)
+                val found =
+                    try {
+                        advanceToEntry(stream, entryName)
+                    } catch (e: Throwable) {
+                        closeCurrentStream()
+                        throw e
+                    }
                 if (found) {
                     return NonClosingEntryInputStream(stream)
                 }
@@ -410,8 +416,12 @@ internal class SeekableZipArchive private constructor(
         }
         val localNameLen = readUShortLE(lfh, 26)
         val localExtraLen = readUShortLE(lfh, 28)
-        val dataOffset = meta.localHeaderOffset + LFH_FIXED_SIZE + localNameLen + localExtraLen
-        if (dataOffset < 0L || meta.compressedSize < 0L || dataOffset + meta.compressedSize > fileSize) {
+        val headerSize = LFH_FIXED_SIZE.toLong() + localNameLen + localExtraLen
+        if (!isRangeWithin(meta.localHeaderOffset, headerSize, fileSize)) {
+            throw IOException("ZIP entry header out of bounds: $entryName")
+        }
+        val dataOffset = meta.localHeaderOffset + headerSize
+        if (!isRangeWithin(dataOffset, meta.compressedSize, fileSize)) {
             throw IOException("ZIP entry data out of bounds: $entryName")
         }
 
@@ -607,13 +617,13 @@ internal class SeekableZipArchive private constructor(
             }
 
             if (expectedEntries < 0L || expectedEntries > MAX_ENTRY_COUNT) return null
-            if (cdOffset < 0L || cdSize < 0L || cdSize > MAX_CENTRAL_DIR_BYTES) return null
-            if (cdOffset + cdSize > eocd.eocdOffset) return null
+            if (cdSize < 0L || cdSize > MAX_CENTRAL_DIR_BYTES) return null
+            if (!isRangeWithin(cdOffset, cdSize, eocd.eocdOffset)) return null
 
             val cdBytes: ByteArray
             val cdStartInBuf: Int
             val cdEndInBuf: Int
-            if (cdOffset >= fastStart && cdOffset + cdSize <= fileSize) {
+            if (cdOffset >= fastStart && isRangeWithin(cdOffset, cdSize, fileSize)) {
                 cdBytes = fastBuf
                 cdStartInBuf = (cdOffset - fastStart).toInt()
                 cdEndInBuf = cdStartInBuf + cdSize.toInt()
@@ -701,8 +711,8 @@ internal class SeekableZipArchive private constructor(
                     extraPos = dataStart + dataSize
                 }
 
-                if (compressedSize < 0L || uncompressedSize < 0L || localHeaderOffset < 0L) return null
-                if (localHeaderOffset + LFH_FIXED_SIZE > cdOffset) return null
+                if (compressedSize < 0L || uncompressedSize < 0L) return null
+                if (!isRangeWithin(localHeaderOffset, LFH_FIXED_SIZE.toLong(), cdOffset)) return null
 
                 val name =
                     if (unicodePath != null) {
@@ -846,7 +856,7 @@ internal class SeekableZipArchive private constructor(
             if (readUIntLE(locator, 4) != 0L || readUIntLE(locator, 16) != 1L) return null
 
             val z64Offset = readLongLE(locator, 8)
-            if (z64Offset < 0L || z64Offset + ZIP64_EOCD_MIN_SIZE > locatorOffset) return null
+            if (!isRangeWithin(z64Offset, ZIP64_EOCD_MIN_SIZE.toLong(), locatorOffset)) return null
 
             val z64 = ByteArray(ZIP64_EOCD_MIN_SIZE)
             if (!tryReadFully(channel, z64Offset, z64)) return null
@@ -859,6 +869,12 @@ internal class SeekableZipArchive private constructor(
                 cdOffset = readLongLE(z64, 48),
             )
         }
+
+        private fun isRangeWithin(
+            offset: Long,
+            length: Long,
+            limit: Long,
+        ): Boolean = offset >= 0L && length >= 0L && offset <= limit && length <= limit - offset
 
         private fun tryReadFully(
             channel: FileChannel,

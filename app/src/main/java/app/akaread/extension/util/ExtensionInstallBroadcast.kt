@@ -269,7 +269,8 @@ class ExtensionInstallActivity : Activity() {
     }
 
     private fun checkLegacyInstallationResult(resultCode: Int) {
-        val downloadId = intent.extras?.getLong(ExtensionInstaller.EXTRA_DOWNLOAD_ID) ?: return
+        val downloadId = intent.extras?.getLong(ExtensionInstaller.EXTRA_DOWNLOAD_ID, -1L) ?: -1L
+        if (downloadId < 0L) return
         val extensionManager: ExtensionManager by fromAppGraph { it.extensionManager }
         when (resultCode) {
             RESULT_OK -> extensionManager.setInstallationResult(downloadId, true)

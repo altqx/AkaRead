@@ -94,6 +94,7 @@ abstract class PagerViewer(
      * Currently active item. It can be a chapter page or a chapter transition.
      */
     private var currentPage: Any? = null
+    private var currentJoinedItem: Pair<Any, Any?>? = null
 
     /**
      * Viewer chapters to set when the pager enters idle mode. Otherwise, if the view was settling
@@ -377,7 +378,7 @@ abstract class PagerViewer(
      */
     fun onPageChange(position: Int) {
         val page = adapter.joinedItems.getOrNull(position)
-        if (page != null && currentPage != page) {
+        if (page != null && currentJoinedItem != page) {
             val pageF = page.first
             val allowPreload = checkAllowPreload(pageF as? ReaderPage)
             val forward =
@@ -398,6 +399,7 @@ abstract class PagerViewer(
                         (currentPage as ChapterTransition).to == pageF.chapter
                     else -> true
                 }
+            currentJoinedItem = page
             currentPage = pageF
             when (pageF) {
                 is ReaderPage -> {

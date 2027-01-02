@@ -107,7 +107,7 @@ class TriStateListPreference
             val excludedSet =
                 excludeKey
                     ?.let {
-                        sharedPreferences?.getStringSet(it, defValue) ?: defValue
+                        sharedPreferences?.getStringSet(it, exlDefValue) ?: exlDefValue
                     }.orEmpty()
             val allValue =
                 intArrayOf(

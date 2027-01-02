@@ -1024,6 +1024,7 @@ open class LibraryController(
         showAllCategoriesView?.let {
             (activityBinding?.searchToolbar?.searchView as? MiniSearchView)?.removeSearchModifierIcon(it)
         }
+        showAllCategoriesView = null
         activityBinding?.toolbarFilterButton?.let {
             it.isGone = true
             it.setOnClickListener(null)
