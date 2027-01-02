@@ -50,6 +50,7 @@ data class AkaThemePalette(
     val onSurfaceVariant: String? = null,
     val outline: String? = null,
     val outlineVariant: String? = null,
+    val readerBackground: String? = null,
 ) {
     fun validate(variantName: String) {
         validateHex(background, "$variantName.background")
@@ -76,6 +77,7 @@ data class AkaThemePalette(
         validateOptionalHex(onSurfaceVariant, "$variantName.onSurfaceVariant")
         validateOptionalHex(outline, "$variantName.outline")
         validateOptionalHex(outlineVariant, "$variantName.outlineVariant")
+        validateOptionalHex(readerBackground, "$variantName.readerBackground")
     }
 
     fun toColorScheme(isDark: Boolean): ColorScheme {
