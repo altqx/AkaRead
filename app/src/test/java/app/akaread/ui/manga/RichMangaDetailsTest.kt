@@ -285,4 +285,12 @@ class RichMangaDetailsTest {
         assertFalse(selection.isSelected(1L))
         assertFalse(selection.isSelected(2L))
     }
+
+    @Test
+    fun favoriteButtonSwapsCategoryEditAndRemoveOnlyWhenInLibrary() {
+        assertFalse(shouldOpenCategoriesOnFavoritePress(isFavorite = false, longPress = false))
+        assertTrue(shouldOpenCategoriesOnFavoritePress(isFavorite = false, longPress = true))
+        assertTrue(shouldOpenCategoriesOnFavoritePress(isFavorite = true, longPress = false))
+        assertFalse(shouldOpenCategoriesOnFavoritePress(isFavorite = true, longPress = true))
+    }
 }

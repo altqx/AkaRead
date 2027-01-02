@@ -276,6 +276,8 @@ class PreferencesHelper(
 
     fun readerMicroStatusBatteryThreshold() = flowPrefs.getInt(Keys.readerMicroStatusBatteryThreshold, 25)
 
+    fun readerBackToPreviousPage() = flowPrefs.getBoolean(Keys.readerBackToPreviousPage, false)
+
     fun cropBorders() = flowPrefs.getBoolean(Keys.cropBorders, false)
 
     fun cropBordersWebtoon() = flowPrefs.getBoolean(Keys.cropBordersWebtoon, false)

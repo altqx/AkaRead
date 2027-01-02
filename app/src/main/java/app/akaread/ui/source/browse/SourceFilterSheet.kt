@@ -3,8 +3,8 @@ package app.akaread.ui.source.browse
 import android.app.Activity
 import android.os.Bundle
 import android.view.LayoutInflater
-import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -14,6 +14,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat.Type.ime
 import androidx.core.view.WindowInsetsCompat.Type.systemBars
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePaddingRelative
@@ -26,19 +28,20 @@ import app.akaread.ui.main.MainActivity
 import app.akaread.ui.source.browse.compose.SourceFilterSheetContent
 import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.system.dpToPx
-import app.akaread.util.view.checkHeightThen
-import app.akaread.util.view.collapse
 import app.akaread.util.view.doOnApplyWindowInsetsCompat
-import app.akaread.widget.StickyFooterBottomSheetDialog
+import app.akaread.util.view.expand
+import app.akaread.widget.E2EBottomSheetDialog
 
 class SourceFilterSheet(
     val activity: Activity,
-) : StickyFooterBottomSheetDialog<SourceFilterSheetBinding>(activity) {
+) : E2EBottomSheetDialog<SourceFilterSheetBinding>(activity) {
     private var filterChanged = true
 
     private var filterItems by mutableStateOf<List<IFlexible<*>>>(emptyList())
 
     private var hasSavedSearches by mutableStateOf(false)
+
+    private val headerHeight: Int
 
     var onSearchClicked = {}
     var onResetClicked = {}
@@ -47,38 +50,28 @@ class SourceFilterSheet(
 
     override fun createBinding(inflater: LayoutInflater) = SourceFilterSheetBinding.inflate(inflater)
 
-    override val stickyFooterView: View
-        get() = binding.titleLayout
-
     init {
         binding.searchBtn.setOnClickListener { dismiss() }
         binding.resetBtn.setOnClickListener { onResetClicked() }
         binding.saveBtn.setOnClickListener { onSaveClicked() }
 
-        sheetBehavior.peekHeight = 450.dpToPx
-        sheetBehavior.collapse()
-
-        binding.titleLayout.checkHeightThen {
-            val insetTop = (activity as? MainActivity)?.cachedSystemInsets?.top ?: 0
-            setCardViewMax(insetTop)
-        }
-
-        binding.cardView.doOnApplyWindowInsetsCompat { _, insets, _ ->
-            setCardViewMax(insets.getInsets(systemBars()).top)
-        }
+        sheetBehavior.skipCollapsed = true
 
         val attrsArray = intArrayOf(android.R.attr.actionBarSize)
         val array = context.obtainStyledAttributes(attrsArray)
-        val headerHeight = array.getDimensionPixelSize(0, 0)
+        headerHeight = array.getDimensionPixelSize(0, 0)
         array.recycle()
+
+        val initialInsets = (activity as? MainActivity)?.cachedSystemInsets
+        applyInsets(
+            topInset = initialInsets?.top ?: 0,
+            bottomInset = initialInsets?.bottom ?: 0,
+        )
+
         binding.root.doOnApplyWindowInsetsCompat { _, insets, _ ->
-            binding.titleLayout.updatePaddingRelative(
-                bottom = insets.getInsets(systemBars()).bottom,
-            )
-            binding.titleLayout.updateLayoutParams<ConstraintLayout.LayoutParams> {
-                height = headerHeight + binding.titleLayout.paddingBottom
-            }
-            setCardViewMax(insets.getInsets(systemBars()).top)
+            val sysBars = insets.getInsets(systemBars())
+            val bottom = insets.getInsets(systemBars() or ime()).bottom
+            applyInsets(topInset = sysBars.top, bottomInset = bottom)
         }
 
         val composeView = ComposeView(activity)
@@ -88,6 +81,7 @@ class SourceFilterSheet(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
             )
+        ViewCompat.setNestedScrollingEnabled(composeView, true)
         (activity as? ComponentActivity)?.let { componentActivity ->
             binding.root.setViewTreeLifecycleOwner(componentActivity)
             binding.root.setViewTreeViewModelStoreOwner(componentActivity)
@@ -107,17 +101,37 @@ class SourceFilterSheet(
                             dismiss(triggerSearch = false)
                             onSavedSearchesClicked()
                         },
+                        onCanScrollBackwardChange = { canScrollBackward ->
+                            sheetBehavior.isDraggable = !canScrollBackward
+                        },
                     )
                 }
             }
         }
     }
 
-    fun setCardViewMax(topInset: Int) {
+    private fun applyInsets(
+        topInset: Int,
+        bottomInset: Int,
+    ) {
+        binding.titleLayout.updatePaddingRelative(bottom = bottomInset)
+        val footerHeight = headerHeight + bottomInset
+        if (binding.titleLayout.layoutParams.height != footerHeight) {
+            binding.titleLayout.updateLayoutParams<ConstraintLayout.LayoutParams> {
+                height = footerHeight
+            }
+        }
+        setCardViewMax(topInset, footerHeight)
+    }
+
+    fun setCardViewMax(
+        topInset: Int,
+        footerHeight: Int = binding.titleLayout.height.takeIf { it > 0 } ?: headerHeight,
+    ) {
         val fullHeight = activity.window.decorView.height
         if (fullHeight <= 0) return
         val newHeight =
-            (fullHeight - topInset - binding.titleLayout.height - 75.dpToPx).coerceAtLeast(0)
+            (fullHeight - topInset - footerHeight - 48.dpToPx).coerceAtLeast(0)
         if ((binding.cardView.layoutParams as ConstraintLayout.LayoutParams).matchConstraintMaxHeight != newHeight) {
             binding.cardView.updateLayoutParams<ConstraintLayout.LayoutParams> {
                 matchConstraintMaxHeight = newHeight
@@ -127,26 +141,21 @@ class SourceFilterSheet(
 
     override fun onStart() {
         super.onStart()
-        sheetBehavior.collapse()
-        updateStickyFooterPosition()
+        sheetBehavior.skipCollapsed = true
+        sheetBehavior.expand()
         binding.root.post {
-            updateStickyFooterPosition()
+            val sysInsets = (activity as? MainActivity)?.cachedSystemInsets
+            applyInsets(
+                topInset = sysInsets?.top ?: 0,
+                bottomInset = binding.titleLayout.paddingBottom.takeIf { it > 0 } ?: (sysInsets?.bottom ?: 0),
+            )
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val attrsArray = intArrayOf(android.R.attr.actionBarSize)
-        val array = context.obtainStyledAttributes(attrsArray)
-        val headerHeight = array.getDimensionPixelSize(0, 0)
-        binding.titleLayout.updatePaddingRelative(
-            bottom = (activity as? MainActivity)?.cachedSystemInsets?.bottom ?: 0,
-        )
-
-        binding.titleLayout.updateLayoutParams<ConstraintLayout.LayoutParams> {
-            height = headerHeight + binding.titleLayout.paddingBottom
-        }
-        array.recycle()
+        @Suppress("DEPRECATION")
+        window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
 
     override fun dismiss() = dismiss(triggerSearch = true)

@@ -245,6 +245,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
 
     /** Set while [syncRecentsNavSelection] moves the checked item, so it isn't taken as a tap. */
     private var isSyncingNavSelection = false
+    private var suppressActionViewCollapseCallback = false
 
     private val sideNavToggleButton: MaterialButton?
         get() = binding.sideNav?.headerView?.findViewById(R.id.side_nav_toggle_btn)
@@ -831,9 +832,12 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                     controller?.mainRecyclerView?.requestApplyInsets()
                     setupSearchTBMenu(binding.toolbar.menu, true)
                     requestShellSync()
+                    val suppressCallback = suppressActionViewCollapseCallback
                     lifecycleScope.launchUI {
-                        (controller as? BaseController<*>)?.onActionViewCollapse(item)
-                        (controller as? SettingsController)?.onActionViewCollapse(item)
+                        if (!suppressCallback) {
+                            (controller as? BaseController<*>)?.onActionViewCollapse(item)
+                            (controller as? SettingsController)?.onActionViewCollapse(item)
+                        }
                         reEnableBackPressedCallBack()
                         requestShellSync()
                     }
@@ -2358,12 +2362,17 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         if (isBindingInitialized) {
             if (leavingSearch) {
                 from.removeQueryListener()
-                if (binding.searchToolbar.searchItem?.isActionViewExpanded == true) {
-                    binding.searchToolbar.searchItem?.collapseActionView()
-                }
-                val toolbarSearch = binding.toolbar.menu.findItem(R.id.action_search)
-                if (toolbarSearch?.isActionViewExpanded == true) {
-                    toolbarSearch.collapseActionView()
+                suppressActionViewCollapseCallback = true
+                try {
+                    if (binding.searchToolbar.searchItem?.isActionViewExpanded == true) {
+                        binding.searchToolbar.searchItem?.collapseActionView()
+                    }
+                    val toolbarSearch = binding.toolbar.menu.findItem(R.id.action_search)
+                    if (toolbarSearch?.isActionViewExpanded == true) {
+                        toolbarSearch.collapseActionView()
+                    }
+                } finally {
+                    suppressActionViewCollapseCallback = false
                 }
             }
             if (isControllerSwitch) {

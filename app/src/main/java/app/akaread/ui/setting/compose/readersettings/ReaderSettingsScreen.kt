@@ -306,6 +306,8 @@ fun ReaderSettingsScreen(
     val readWithVolumeKeys by readWithVolumeKeysPref.collectAsState()
     val readWithVolumeKeysInvertedPref = remember { preferences.readWithVolumeKeysInverted() }
     val readWithVolumeKeysInverted by readWithVolumeKeysInvertedPref.collectAsState()
+    val readerBackToPreviousPagePref = remember { preferences.readerBackToPreviousPage() }
+    val readerBackToPreviousPage by readerBackToPreviousPagePref.collectAsState()
     val readerVerticalSeekbarModesPref = remember { preferences.readerVerticalSeekbarModes() }
     val readerVerticalSeekbarModes by readerVerticalSeekbarModesPref.collectAsState()
     val readerVerticalSeekbarHeightPercentPref = remember { preferences.readerVerticalSeekbarHeightPercent() }
@@ -552,6 +554,7 @@ fun ReaderSettingsScreen(
                 put("category_navigation", nextIdx)
                 put(Keys.readWithVolumeKeys, nextIdx)
                 put(Keys.readWithVolumeKeysInverted, nextIdx)
+                put(Keys.readerBackToPreviousPage, nextIdx)
                 put(Keys.readerKeymapJson, nextIdx)
                 put(Keys.readerVerticalSeekbarModes, nextIdx)
                 put(Keys.readerVerticalSeekbarHeightPercent, nextIdx)
@@ -1591,6 +1594,16 @@ fun ReaderSettingsScreen(
                             highlighted = highlightedKey == Keys.readWithVolumeKeysInverted,
                         )
                     }
+                }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = stringResource(R.string.pref_reader_back_to_previous_page),
+                        summary = stringResource(R.string.pref_reader_back_to_previous_page_summary),
+                        checked = readerBackToPreviousPage,
+                        onCheckedChange = { readerBackToPreviousPagePref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.readerBackToPreviousPage,
+                    )
                 }
                 item { shapes ->
                     val bindingCount = decodedKeymap.totalBindingCount()

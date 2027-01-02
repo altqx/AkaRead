@@ -438,6 +438,8 @@ object PreferenceKeys {
 
     const val readerVerticalSeekbarHeightPercent = "reader_vertical_seekbar_height_percent"
 
+    const val readerBackToPreviousPage = "reader_back_to_previous_page"
+
     const val separateBackupsDirectory = "pref_backups_location"
 
     const val backupEncryptionEnabled = "pref_backup_encryption_enabled"

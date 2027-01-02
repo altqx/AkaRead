@@ -480,11 +480,13 @@ class ReaderActivity :
                         reEnableBackPressedCallBack()
                         return
                     }
-                    val backTarget = backJumpStack.pop()
-                    if (backTarget != null) {
-                        navigateToBackJumpPoint(backTarget)
-                        reEnableBackPressedCallBack()
-                        return
+                    if (preferences.readerBackToPreviousPage().get()) {
+                        val backTarget = backJumpStack.pop()
+                        if (backTarget != null) {
+                            navigateToBackJumpPoint(backTarget)
+                            reEnableBackPressedCallBack()
+                            return
+                        }
                     }
                     reEnableBackPressedCallBack()
                 }
@@ -578,6 +580,14 @@ class ReaderActivity :
             .asImmediateFlowIn(lifecycleScope) {
                 SecureActivityDelegate.setSecure(this, viewModel.manga?.source)
                 viewModel.onIncognitoModeChanged()
+            }
+        preferences
+            .readerBackToPreviousPage()
+            .asImmediateFlowIn(lifecycleScope) { enabled ->
+                if (!enabled) {
+                    backJumpStack.clear()
+                }
+                reEnableBackPressedCallBack()
             }
         reEnableBackPressedCallBack()
 
@@ -1053,7 +1063,7 @@ class ReaderActivity :
             loupeController.isActive ||
             binding.chaptersSheet.chaptersBottomSheet.sheetBehavior
                 .isExpanded() ||
-            backJumpStack.isNotEmpty
+            (preferences.readerBackToPreviousPage().get() && backJumpStack.isNotEmpty)
     }
 
     override fun finishAfterTransition() {
@@ -4362,7 +4372,7 @@ class ReaderActivity :
         targetChapterId: Long,
         targetPageIndex: Int,
     ) {
-        if (isNavigatingBackJump) return
+        if (!preferences.readerBackToPreviousPage().get() || isNavigatingBackJump) return
         val fromChapterId = currentChapterIdForJump ?: return
         val fromPoint = ReaderJumpPoint(fromChapterId, currentPageIndexForJump)
         val toPoint = ReaderJumpPoint(targetChapterId, targetPageIndex)
@@ -4431,7 +4441,7 @@ class ReaderActivity :
             hideMenu()
             return true
         }
-        if (backJumpStack.isNotEmpty) {
+        if (preferences.readerBackToPreviousPage().get() && backJumpStack.isNotEmpty) {
             val target = backJumpStack.pop()
             if (target != null) {
                 navigateToBackJumpPoint(target)

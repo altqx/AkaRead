@@ -18,6 +18,9 @@ abstract class StickyFooterBottomSheetDialog<VB : ViewBinding>(
 ) : E2EBottomSheetDialog<VB>(activity) {
     protected abstract val stickyFooterView: View
 
+    private var currentSlideOffset = 0f
+    private val globalLayoutListener = ViewTreeObserver.OnGlobalLayoutListener { updateStickyFooterPosition() }
+
     init {
         updateStickyFooterPosition()
         setOnShowListener { updateStickyFooterPosition() }
@@ -26,7 +29,10 @@ abstract class StickyFooterBottomSheetDialog<VB : ViewBinding>(
                 override fun onSlide(
                     bottomSheet: View,
                     slideOffset: Float,
-                ) = updateStickyFooterPosition()
+                ) {
+                    currentSlideOffset = slideOffset
+                    updateStickyFooterPosition()
+                }
 
                 override fun onStateChanged(
                     bottomSheet: View,
@@ -34,14 +40,23 @@ abstract class StickyFooterBottomSheetDialog<VB : ViewBinding>(
                 ) = updateStickyFooterPosition()
             },
         )
-        val globalLayoutListener = ViewTreeObserver.OnGlobalLayoutListener { updateStickyFooterPosition() }
+    }
+
+    override fun onStart() {
+        super.onStart()
         stickyFooterView.viewTreeObserver.addOnGlobalLayoutListener(globalLayoutListener)
-        setOnDismissListener {
-            stickyFooterView.viewTreeObserver.removeOnGlobalLayoutListener(globalLayoutListener)
-        }
+    }
+
+    override fun onStop() {
+        stickyFooterView.viewTreeObserver.removeOnGlobalLayoutListener(globalLayoutListener)
+        super.onStop()
     }
 
     protected fun updateStickyFooterPosition() {
+        if (currentSlideOffset < 0f && sheetBehavior.skipCollapsed) {
+            stickyFooterView.translationY = 0f
+            return
+        }
         val footerLoc = IntArray(2)
         stickyFooterView.getLocationOnScreen(footerLoc)
         val naturalBottom = footerLoc[1] - stickyFooterView.translationY + stickyFooterView.height
@@ -50,6 +65,7 @@ abstract class StickyFooterBottomSheetDialog<VB : ViewBinding>(
         activity.window.decorView.getLocationOnScreen(decorLoc)
         val decorBottom = decorLoc[1] + activity.window.decorView.height
 
-        stickyFooterView.translationY = decorBottom - naturalBottom
+        val targetTranslation = decorBottom - naturalBottom
+        stickyFooterView.translationY = if (currentSlideOffset < 0f) targetTranslation.coerceAtLeast(0f) else targetTranslation
     }
 }

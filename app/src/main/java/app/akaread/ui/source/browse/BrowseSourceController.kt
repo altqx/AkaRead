@@ -2,14 +2,11 @@ package app.akaread.ui.source.browse
 
 import android.content.Context
 import android.os.Bundle
-import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
-import android.widget.FrameLayout
-import androidx.appcompat.widget.PopupMenu
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -170,6 +167,7 @@ open class BrowseSourceController(
 
     private var filterSheet: SourceFilterSheet? = null
     private var lastPosition: Int = -1
+    private var suppressCollapseBack = false
 
     private val isBehindGlobalSearch: Boolean
         get() = previousController is GlobalSearchController
@@ -242,7 +240,7 @@ open class BrowseSourceController(
                         listState = listState,
                         gridState = gridState,
                         onMangaClick = { index, item -> findMangaItem(index, item)?.let { handleMangaClick(it) } },
-                        onMangaLongClick = { index, item, x, y -> findMangaItem(index, item)?.let { handleMangaLongClick(it, x, y) } },
+                        onMangaToggleFavorite = { index, item -> findMangaItem(index, item)?.let { handleMangaToggleFavorite(it) } },
                         onPopularClick = ::onPopularClick,
                         onLatestClick = ::onLatestClick,
                         onFilterClick = ::onFilterClick,
@@ -336,7 +334,7 @@ open class BrowseSourceController(
             searchView?.setQuery(presenter.query, true)
             searchView?.clearFocus()
         } else if (activityBinding?.searchToolbar?.isSearchExpanded == true) {
-            searchItem?.collapseActionView()
+            collapseSearchBarSilently()
             searchView?.setQuery("", true)
         }
         setOnQueryTextChangeListener(
@@ -366,10 +364,23 @@ open class BrowseSourceController(
         }
     }
 
+    private fun collapseSearchBarSilently() {
+        val searchItem = activityBinding?.searchToolbar?.searchItem ?: return
+        if (!searchItem.isActionViewExpanded) return
+        suppressCollapseBack = true
+        if (!searchItem.collapseActionView()) {
+            suppressCollapseBack = false
+        }
+    }
+
     override fun onActionViewExpand(item: MenuItem?) = searchHistory.setVisible(presenter.query.isBlank())
 
     override fun onActionViewCollapse(item: MenuItem?) {
         searchHistory.setVisible(false)
+        if (suppressCollapseBack) {
+            suppressCollapseBack = false
+            return
+        }
         if (isBehindGlobalSearch) {
             router.popController(this)
         } else {
@@ -448,42 +459,9 @@ open class BrowseSourceController(
                 .isNotEmpty(),
         )
         sheet.setFilters(presenter.filterItems)
-        presenter.filtersChanged = false
-        val oldFilters = mutableListOf<Any?>()
-        for (i in presenter.sourceFilters) {
-            if (i is Filter.Group<*>) {
-                val subFilters = mutableListOf<Any?>()
-                for (j in i.state) {
-                    subFilters.add((j as Filter<*>).state)
-                }
-                oldFilters.add(subFilters)
-            } else {
-                oldFilters.add(i.state)
-            }
-        }
+        val oldFilters = snapshotFilterStates(presenter.sourceFilters)
         sheet.onSearchClicked = {
-            var matches = true
-            for (i in presenter.sourceFilters.indices) {
-                val filter = oldFilters.getOrNull(i)
-                if (filter is List<*>) {
-                    for (j in filter.indices) {
-                        if (filter[j] !=
-                            (
-                                (presenter.sourceFilters[i] as Filter.Group<*>).state[j] as
-                                    Filter<*>
-                            ).state
-                        ) {
-                            matches = false
-                            break
-                        }
-                    }
-                } else if (filter != presenter.sourceFilters[i].state) {
-                    matches = false
-                    break
-                }
-                if (!matches) break
-            }
-            if (!matches) {
+            if (!filterStatesMatch(oldFilters, presenter.sourceFilters)) {
                 val allDefault = presenter.filtersMatchDefault()
                 if (!allDefault) {
                     val diff = presenter.sourceFilters.diffFromDefault(safeGetFilterList())
@@ -500,7 +478,6 @@ open class BrowseSourceController(
         }
 
         sheet.onResetClicked = {
-            presenter.appliedFilters = FilterList()
             val newFilters = safeGetFilterList()
             presenter.sourceFilters = newFilters
             sheet.setFilters(presenter.filterItems)
@@ -797,8 +774,7 @@ open class BrowseSourceController(
         showProgressBar()
         clearDisplayItems()
 
-        val searchItem = activityBinding?.searchToolbar?.searchItem
-        searchItem?.collapseActionView()
+        collapseSearchBarSilently()
 
         presenter.appliedFilters = FilterList()
         val newFilters = safeGetFilterList()
@@ -906,47 +882,10 @@ open class BrowseSourceController(
         lastPosition = displayItems.indexOf(item)
     }
 
-    private fun handleMangaLongClick(
-        item: BrowseSourceItem,
-        x: Float,
-        y: Float,
-    ) {
+    private fun handleMangaToggleFavorite(item: BrowseSourceItem) {
         val manga = item.manga
         val position = displayItems.indexOf(item)
-        if (manga.favorite) {
-            showRemoveFromLibraryPopup(manga, position, x, y)
-        } else {
-            addOrRemoveFromFavorites(manga, position)
-        }
-    }
-
-    private fun showRemoveFromLibraryPopup(
-        manga: Manga,
-        position: Int,
-        x: Float,
-        y: Float,
-    ) {
-        if (!isBindingInitialized) return
-        val container = binding.container
-        val location = IntArray(2)
-        container.getLocationInWindow(location)
-        val anchor =
-            View(container.context).apply {
-                layoutParams =
-                    FrameLayout.LayoutParams(1, 1).also {
-                        it.leftMargin = (x - location[0]).toInt().coerceAtLeast(0)
-                        it.topMargin = (y - location[1]).toInt().coerceAtLeast(0)
-                    }
-            }
-        container.addView(anchor)
-        val popup = PopupMenu(anchor.context, anchor, Gravity.NO_GRAVITY)
-        popup.menu.add(0, R.id.action_remove_from_library, 0, R.string.remove_from_library)
-        popup.setOnMenuItemClickListener {
-            addOrRemoveFromFavorites(manga, position)
-            true
-        }
-        popup.setOnDismissListener { container.removeView(anchor) }
-        popup.show()
+        addOrRemoveFromFavorites(manga, position)
     }
 
     private fun addOrRemoveFromFavorites(
@@ -986,4 +925,33 @@ open class BrowseSourceController(
 
         const val SMART_SEARCH_CONFIG_KEY = "smartSearchConfig"
     }
+}
+
+internal fun snapshotFilterStates(filters: FilterList): List<Any?> =
+    filters.map { filter ->
+        if (filter is Filter.Group<*>) {
+            filter.state.map { (it as? Filter<*>)?.state }
+        } else {
+            filter.state
+        }
+    }
+
+internal fun filterStatesMatch(
+    snapshot: List<Any?>,
+    filters: FilterList,
+): Boolean {
+    if (snapshot.size != filters.size) return false
+    for (i in filters.indices) {
+        val expected = snapshot[i]
+        val current = filters[i]
+        if (expected is List<*>) {
+            if (current !is Filter.Group<*> || expected.size != current.state.size) return false
+            for (j in expected.indices) {
+                if (expected[j] != (current.state[j] as? Filter<*>)?.state) return false
+            }
+        } else if (expected != current.state) {
+            return false
+        }
+    }
+    return true
 }

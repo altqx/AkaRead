@@ -2354,10 +2354,15 @@ class MangaDetailsController :
 
     override fun favoriteManga(longPress: Boolean) {
         if (needsToBeUnlocked()) return
-        if (longPress) {
-            blockFavoriteButtonDrag = true
+        if (shouldOpenCategoriesOnFavoritePress(presenter.manga.favorite, longPress)) {
+            if (longPress) {
+                blockFavoriteButtonDrag = true
+            }
             showCategoriesSheet()
         } else {
+            if (longPress) {
+                blockFavoriteButtonDrag = true
+            }
             toggleMangaFavorite()
         }
     }
@@ -2891,3 +2896,8 @@ class MangaDetailsController :
         }
     }
 }
+
+internal fun shouldOpenCategoriesOnFavoritePress(
+    isFavorite: Boolean,
+    longPress: Boolean,
+): Boolean = if (isFavorite) !longPress else longPress

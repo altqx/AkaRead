@@ -3,7 +3,11 @@ package app.akaread.ui.source.browse
 import app.akaread.data.database.models.MangaImpl
 import app.akaread.ui.source.browse.compose.BrowseMangaUi
 import app.akaread.ui.source.browse.compose.buildUniqueBrowseItemKeys
+import eu.kanade.tachiyomi.source.model.Filter
+import eu.kanade.tachiyomi.source.model.FilterList
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BrowseSourceKeyDeduplicationTest {
@@ -65,5 +69,45 @@ class BrowseSourceKeyDeduplicationTest {
 
         val dedupedAgainstExisting = deduplicateBrowseItems(dedupedPage1, page2, ::browseMangaDedupKey)
         assertEquals(listOf("C", "Unsaved 2"), dedupedAgainstExisting.map { it.title })
+    }
+
+    @Test
+    fun `snapshotFilterStates and filterStatesMatch detect flat, group, sort, and reset mutations`() {
+        class TestText(name: String, state: String = "") : Filter.Text(name, state)
+        class TestTriState(name: String, state: Int = STATE_IGNORE) : Filter.TriState(name, state)
+        class TestGroup(name: String, children: List<TestTriState>) : Filter.Group<TestTriState>(name, children)
+        class TestSort(name: String, values: Array<String>, state: Selection? = null) : Filter.Sort(name, values, state)
+
+        val text = TestText("Author", "Oda")
+        val action = TestTriState("Action", Filter.TriState.STATE_INCLUDE)
+        val comedy = TestTriState("Comedy", Filter.TriState.STATE_IGNORE)
+        val genres = TestGroup("Genres", listOf(action, comedy))
+        val sort = TestSort("Sort", arrayOf("Latest", "Popular"), Filter.Sort.Selection(0, false))
+        val filters = FilterList(text, genres, sort)
+
+        val snapshot = snapshotFilterStates(filters)
+        assertTrue(filterStatesMatch(snapshot, filters))
+
+        comedy.state = Filter.TriState.STATE_EXCLUDE
+        assertFalse(filterStatesMatch(snapshot, filters))
+        comedy.state = Filter.TriState.STATE_IGNORE
+        assertTrue(filterStatesMatch(snapshot, filters))
+
+        text.state = ""
+        assertFalse(filterStatesMatch(snapshot, filters))
+        text.state = "Oda"
+        assertTrue(filterStatesMatch(snapshot, filters))
+
+        sort.state = Filter.Sort.Selection(1, true)
+        assertFalse(filterStatesMatch(snapshot, filters))
+
+        val resetFilters =
+            FilterList(
+                TestText("Author", ""),
+                TestGroup("Genres", listOf(TestTriState("Action"), TestTriState("Comedy"))),
+                TestSort("Sort", arrayOf("Latest", "Popular"), Filter.Sort.Selection(0, false)),
+            )
+        assertFalse(filterStatesMatch(snapshot, resetFilters))
+        assertFalse(filterStatesMatch(snapshot, FilterList()))
     }
 }

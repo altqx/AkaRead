@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -59,13 +60,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -76,6 +77,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.rememberHazeState
 import app.akaread.R
+import app.akaread.presentation.core.components.AkaDropdownMenu
+import app.akaread.presentation.core.components.AkaDropdownMenuItem
 import app.akaread.presentation.core.components.EmptyScreen
 import app.akaread.presentation.core.components.MangaCover
 import app.akaread.presentation.library.FastGridScrollbar
@@ -95,11 +98,6 @@ import kotlin.math.roundToInt
 
 private const val LOAD_MORE_THRESHOLD = 4
 
-private class ItemRootPosition(
-    var x: Float = 0f,
-    var y: Float = 0f,
-)
-
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun BrowseSourceScreen(
@@ -111,7 +109,7 @@ fun BrowseSourceScreen(
     gridState: LazyGridState = rememberLazyGridState(),
     modifier: Modifier = Modifier,
     onMangaClick: (Int, BrowseMangaUi) -> Unit = { _, _ -> },
-    onMangaLongClick: (Int, BrowseMangaUi, Float, Float) -> Unit = { _, _, _, _ -> },
+    onMangaToggleFavorite: (Int, BrowseMangaUi) -> Unit = { _, _ -> },
     onPopularClick: () -> Unit = {},
     onLatestClick: () -> Unit = {},
     onFilterClick: () -> Unit = {},
@@ -222,7 +220,7 @@ fun BrowseSourceScreen(
                                 item = item,
                                 outlineOnCovers = state.outlineOnCovers,
                                 onClick = { onMangaClick(index, item) },
-                                onLongClick = { x, y -> onMangaLongClick(index, item, x, y) },
+                                onToggleFavorite = { onMangaToggleFavorite(index, item) },
                             )
                         }
                         if (state.isLoadingMore) {
@@ -274,7 +272,7 @@ fun BrowseSourceScreen(
                                     libraryLayoutType = state.libraryLayoutType,
                                     outlineOnCovers = state.outlineOnCovers,
                                     onClick = { onMangaClick(index, item) },
-                                    onLongClick = { x, y -> onMangaLongClick(index, item, x, y) },
+                                    onToggleFavorite = { onMangaToggleFavorite(index, item) },
                                 )
                             }
                             if (state.isLoadingMore) {
@@ -547,9 +545,10 @@ private fun BrowseGridItem(
     libraryLayoutType: Int,
     outlineOnCovers: Boolean,
     onClick: () -> Unit,
-    onLongClick: (Float, Float) -> Unit,
+    onToggleFavorite: () -> Unit,
 ) {
-    val position = remember(item.id) { ItemRootPosition() }
+    val haptic = LocalHapticFeedback.current
+    var removeMenuExpanded by remember(item.id, item.url, item.isFavorite) { mutableStateOf(false) }
     val dimmed = item.isFavorite || item.isDuplicateInLibrary
     val coverShape = RoundedCornerShape(6.dp)
     val coverModifier =
@@ -558,76 +557,97 @@ private fun BrowseGridItem(
             .aspectRatio(2f / 3f)
             .clip(coverShape)
             .then(if (outlineOnCovers) Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, coverShape) else Modifier)
+    val triggerLongClick = {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (item.isFavorite) {
+            removeMenuExpanded = true
+        } else {
+            onToggleFavorite()
+        }
+    }
 
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .onGloballyPositioned { coordinates ->
-                    val pos = coordinates.positionInRoot()
-                    position.x = pos.x
-                    position.y = pos.y
-                }.onSecondaryClick(item.id) { onLongClick(position.x, position.y) }
-                .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = { onLongClick(position.x, position.y) }),
-    ) {
-        when (libraryLayoutType) {
-            LibraryItem.LAYOUT_COMPACT_GRID -> {
-                Box(modifier = coverModifier) {
-                    MangaCover(
-                        model = item.coverModel,
-                        modifier = Modifier.fillMaxSize().then(if (dimmed) Modifier.alpha(0.34f) else Modifier),
-                        contentDescription = item.title,
-                    )
-                    Box(
-                        modifier =
-                            Modifier
-                                .align(Alignment.BottomStart)
-                                .fillMaxWidth()
-                                .background(
-                                    Brush.verticalGradient(
-                                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f)),
-                                    ),
-                                ).padding(horizontal = 8.dp, vertical = 6.dp),
-                    ) {
-                        Text(
-                            text = item.title,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .onSecondaryClick(item.id, triggerLongClick)
+                    .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = triggerLongClick),
+        ) {
+            when (libraryLayoutType) {
+                LibraryItem.LAYOUT_COMPACT_GRID -> {
+                    Box(modifier = coverModifier) {
+                        MangaCover(
+                            model = item.coverModel,
+                            modifier = Modifier.fillMaxSize().then(if (dimmed) Modifier.alpha(0.34f) else Modifier),
+                            contentDescription = item.title,
                         )
+                        Box(
+                            modifier =
+                                Modifier
+                                    .align(Alignment.BottomStart)
+                                    .fillMaxWidth()
+                                    .background(
+                                        Brush.verticalGradient(
+                                            colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.72f)),
+                                        ),
+                                    ).padding(horizontal = 8.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                text = item.title,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        BrowseGridBadges(item = item)
                     }
-                    BrowseGridBadges(item = item)
+                }
+                LibraryItem.LAYOUT_COVER_ONLY_GRID -> {
+                    Box(modifier = coverModifier) {
+                        MangaCover(
+                            model = item.coverModel,
+                            modifier = Modifier.fillMaxSize().then(if (dimmed) Modifier.alpha(0.34f) else Modifier),
+                            contentDescription = item.title,
+                        )
+                        BrowseGridBadges(item = item)
+                    }
+                }
+                else -> {
+                    Box(
+                        modifier = coverModifier,
+                    ) {
+                        MangaCover(
+                            model = item.coverModel,
+                            modifier = Modifier.fillMaxSize().then(if (dimmed) Modifier.alpha(0.34f) else Modifier),
+                            contentDescription = item.title,
+                        )
+                        BrowseGridBadges(item = item)
+                    }
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
                 }
             }
-            LibraryItem.LAYOUT_COVER_ONLY_GRID -> {
-                Box(modifier = coverModifier) {
-                    MangaCover(
-                        model = item.coverModel,
-                        modifier = Modifier.fillMaxSize().then(if (dimmed) Modifier.alpha(0.34f) else Modifier),
-                        contentDescription = item.title,
-                    )
-                    BrowseGridBadges(item = item)
-                }
-            }
-            else -> {
-                Box(
-                    modifier = coverModifier,
-                ) {
-                    MangaCover(
-                        model = item.coverModel,
-                        modifier = Modifier.fillMaxSize().then(if (dimmed) Modifier.alpha(0.34f) else Modifier),
-                        contentDescription = item.title,
-                    )
-                    BrowseGridBadges(item = item)
-                }
-                Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 4.dp),
+        }
+        if (item.isFavorite) {
+            AkaDropdownMenu(
+                expanded = removeMenuExpanded,
+                onDismissRequest = { removeMenuExpanded = false },
+            ) {
+                AkaDropdownMenuItem(
+                    text = stringResource(R.string.remove_from_library),
+                    destructive = true,
+                    onClick = {
+                        removeMenuExpanded = false
+                        onToggleFavorite()
+                    },
                 )
             }
         }
@@ -676,62 +696,88 @@ private fun BrowseListItem(
     item: BrowseMangaUi,
     outlineOnCovers: Boolean,
     onClick: () -> Unit,
-    onLongClick: (Float, Float) -> Unit,
+    onToggleFavorite: () -> Unit,
 ) {
-    val position = remember(item.id) { ItemRootPosition() }
+    val haptic = LocalHapticFeedback.current
+    var removeMenuExpanded by remember(item.id, item.url, item.isFavorite) { mutableStateOf(false) }
     val dimmed = item.isFavorite || item.isDuplicateInLibrary
     val coverShape = RoundedCornerShape(6.dp)
+    val triggerLongClick = {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (item.isFavorite) {
+            removeMenuExpanded = true
+        } else {
+            onToggleFavorite()
+        }
+    }
 
-    Row(
+    Box(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 4.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .onGloballyPositioned { coordinates ->
-                    val pos = coordinates.positionInRoot()
-                    position.x = pos.x
-                    position.y = pos.y
-                }.onSecondaryClick(item.id) { onLongClick(position.x, position.y) }
-                .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = { onLongClick(position.x, position.y) })
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+                .padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
-        MangaCover(
-            model = item.coverModel,
+        Row(
             modifier =
                 Modifier
-                    .size(width = 52.dp, height = 72.dp)
-                    .clip(coverShape)
-                    .then(
-                        if (outlineOnCovers) {
-                            Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, coverShape)
-                        } else {
-                            Modifier
-                        },
-                    ).then(if (dimmed) Modifier.alpha(0.34f) else Modifier),
-            contentDescription = item.title,
-        )
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = item.title,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .onSecondaryClick(item.id, triggerLongClick)
+                    .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = triggerLongClick)
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MangaCover(
+                model = item.coverModel,
+                modifier =
+                    Modifier
+                        .size(width = 52.dp, height = 72.dp)
+                        .clip(coverShape)
+                        .then(
+                            if (outlineOnCovers) {
+                                Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant, coverShape)
+                            } else {
+                                Modifier
+                            },
+                        ).then(if (dimmed) Modifier.alpha(0.34f) else Modifier),
+                contentDescription = item.title,
             )
-            if (item.isFavorite || item.isDuplicateInLibrary) {
-                Spacer(modifier = Modifier.size(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (item.isFavorite) {
-                        BrowseBadge(text = stringResource(R.string.in_library))
-                    }
-                    if (item.isDuplicateInLibrary) {
-                        BrowseBadge(text = stringResource(R.string.duplicate_in_library))
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (item.isFavorite || item.isDuplicateInLibrary) {
+                    Spacer(modifier = Modifier.size(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (item.isFavorite) {
+                            BrowseBadge(text = stringResource(R.string.in_library))
+                        }
+                        if (item.isDuplicateInLibrary) {
+                            BrowseBadge(text = stringResource(R.string.duplicate_in_library))
+                        }
                     }
                 }
+            }
+        }
+        if (item.isFavorite) {
+            AkaDropdownMenu(
+                expanded = removeMenuExpanded,
+                onDismissRequest = { removeMenuExpanded = false },
+            ) {
+                AkaDropdownMenuItem(
+                    text = stringResource(R.string.remove_from_library),
+                    destructive = true,
+                    onClick = {
+                        removeMenuExpanded = false
+                        onToggleFavorite()
+                    },
+                )
             }
         }
     }

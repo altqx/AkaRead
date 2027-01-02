@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,11 +40,14 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,6 +82,7 @@ import app.akaread.ui.source.filter.SortGroup
 import app.akaread.ui.source.filter.SortItem
 import app.akaread.ui.source.filter.TextItem
 import app.akaread.ui.source.filter.TriStateItem
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 private sealed interface FilterBlock {
     data class Group(
@@ -107,125 +110,141 @@ fun SourceFilterSheetContent(
     showSavedSearchesHeader: Boolean,
     onSavedSearchesClicked: () -> Unit,
     modifier: Modifier = Modifier,
+    onCanScrollBackwardChange: (Boolean) -> Unit = {},
 ) {
     var tick by remember(items) { mutableIntStateOf(0) }
-    var expandedGroups by remember {
-        mutableStateOf(
-            items
-                .filterIsInstance<SortGroup>()
-                .map { "sort:${it.filter.name}" }
-                .toSet(),
-        )
+    val blocks = remember(items) { buildFilterBlocks(items) }
+    var initializedDefaults by remember { mutableStateOf(false) }
+    var expandedGroups by remember { mutableStateOf<Set<String>>(emptySet()) }
+    LaunchedEffect(blocks) {
+        if (!initializedDefaults && blocks.isNotEmpty()) {
+            initializedDefaults = true
+            expandedGroups =
+                blocks
+                    .mapIndexedNotNull { index, block ->
+                        if (block is FilterBlock.Sort) "sort:$index:${block.item.filter.name}" else null
+                    }.toSet()
+        }
     }
     val bump: () -> Unit = { tick++ }
+    val scrollState = rememberScrollState()
+    val currentOnCanScrollBackward by rememberUpdatedState(onCanScrollBackwardChange)
+    LaunchedEffect(scrollState) {
+        snapshotFlow { scrollState.canScrollBackward }
+            .distinctUntilChanged()
+            .collect { currentOnCanScrollBackward(it) }
+    }
     val nestedScrollInterop = rememberNestedScrollInteropConnection()
-    val blocks = remember(items) { buildFilterBlocks(items) }
 
     Column(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .nestedScroll(nestedScrollInterop)
-                .verticalScroll(rememberScrollState())
-                .navigationBarsPadding()
-                .padding(bottom = 16.dp),
+        modifier = modifier.fillMaxWidth(),
     ) {
         SheetDragHandle()
 
-        if (showSavedSearchesHeader) {
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.End,
-            ) {
-                FilledTonalButton(
-                    onClick = onSavedSearchesClicked,
-                    shape = RoundedCornerShape(20.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .nestedScroll(nestedScrollInterop)
+                    .verticalScroll(scrollState)
+                    .padding(bottom = 16.dp),
+        ) {
+            if (showSavedSearchesHeader) {
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.End,
                 ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_star_24dp),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(R.string.saved_searches),
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    FilledTonalButton(
+                        onClick = onSavedSearchesClicked,
+                        shape = RoundedCornerShape(20.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_star_24dp),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = stringResource(R.string.saved_searches),
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                 }
             }
-        }
 
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            blocks.forEach { block ->
-                when (block) {
-                    is FilterBlock.Group -> {
-                        val key = "group:${block.item.filter.name}"
-                        val expanded = key in expandedGroups
-                        ExpandableFilterCard(
-                            title = block.item.filter.name,
-                            expanded = expanded,
-                            onExpandedChange = { isExpanded ->
-                                expandedGroups =
-                                    if (isExpanded) expandedGroups + key else expandedGroups - key
-                            },
-                            subItems = block.item.subItems,
-                            isSortGroup = false,
-                            tick = tick,
-                            onMutated = bump,
-                        )
-                    }
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                blocks.forEachIndexed { blockIndex, block ->
+                    when (block) {
+                        is FilterBlock.Group -> {
+                            val key = "group:$blockIndex:${block.item.filter.name}"
+                            val expanded = key in expandedGroups
+                            ExpandableFilterCard(
+                                title = block.item.filter.name,
+                                expanded = expanded,
+                                onExpandedChange = { isExpanded ->
+                                    expandedGroups =
+                                        if (isExpanded) expandedGroups + key else expandedGroups - key
+                                },
+                                subItems = block.item.subItems,
+                                isSortGroup = false,
+                                tick = tick,
+                                onMutated = bump,
+                            )
+                        }
 
-                    is FilterBlock.Sort -> {
-                        val key = "sort:${block.item.filter.name}"
-                        val expanded = key in expandedGroups
-                        ExpandableFilterCard(
-                            title = block.item.filter.name,
-                            expanded = expanded,
-                            onExpandedChange = { isExpanded ->
-                                expandedGroups =
-                                    if (isExpanded) expandedGroups + key else expandedGroups - key
-                            },
-                            subItems = block.item.subItems,
-                            isSortGroup = true,
-                            tick = tick,
-                            onMutated = bump,
-                        )
-                    }
+                        is FilterBlock.Sort -> {
+                            val key = "sort:$blockIndex:${block.item.filter.name}"
+                            val expanded = key in expandedGroups
+                            ExpandableFilterCard(
+                                title = block.item.filter.name,
+                                expanded = expanded,
+                                onExpandedChange = { isExpanded ->
+                                    expandedGroups =
+                                        if (isExpanded) expandedGroups + key else expandedGroups - key
+                                },
+                                subItems = block.item.subItems,
+                                isSortGroup = true,
+                                tick = tick,
+                                onMutated = bump,
+                            )
+                        }
 
-                    is FilterBlock.Header -> {
-                        SheetSectionLabel(
-                            text = block.item.filter.name,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                    }
+                        is FilterBlock.Header -> {
+                            SheetSectionLabel(
+                                text = block.item.filter.name,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
 
-                    FilterBlock.Divider -> {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-                        )
-                    }
+                        FilterBlock.Divider -> {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 2.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                            )
+                        }
 
-                    is FilterBlock.LeafRun -> {
-                        SheetCardGroup {
-                            block.items.forEachIndexed { index, leaf ->
-                                if (index > 0) {
-                                    SheetCardDivider()
+                        is FilterBlock.LeafRun -> {
+                            SheetCardGroup {
+                                block.items.forEachIndexed { index, leaf ->
+                                    if (index > 0) {
+                                        SheetCardDivider()
+                                    }
+                                    SourceFilterLeafItem(
+                                        item = leaf,
+                                        tick = tick,
+                                        onMutated = bump,
+                                    )
                                 }
-                                SourceFilterLeafItem(
-                                    item = leaf,
-                                    tick = tick,
-                                    onMutated = bump,
-                                )
                             }
                         }
                     }
@@ -287,58 +306,68 @@ private fun ExpandableFilterCard(
         label = "filterGroupChevron",
     )
 
-    SheetCardGroup {
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .clickable(role = Role.Button) { onExpandedChange(!expanded) }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Icon(
-                imageVector = Icons.Rounded.ExpandMore,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp).rotate(chevronRotation),
-            )
-        }
-
-        AnimatedVisibility(
-            visible = expanded,
-            enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
-            exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut(),
-        ) {
-            Column(
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .padding(bottom = if (isSortGroup) 8.dp else 4.dp),
+                        .clickable(role = Role.Button) { onExpandedChange(!expanded) }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                SheetCardDivider()
-                if (isSortGroup) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                }
-                subItems.forEachIndexed { index, subItem ->
-                    val prevIsDivider = index > 0 && subItems[index - 1] is SeparatorItem
-                    if (!isSortGroup && index > 0 && !prevIsDivider && subItem !is SeparatorItem) {
-                        SheetCardDivider()
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Icon(
+                    imageVector = Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp).rotate(chevronRotation),
+                )
+            }
+
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeIn(),
+                exit = shrinkVertically(spring(stiffness = Spring.StiffnessMediumLow)) + fadeOut(),
+            ) {
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = if (isSortGroup) 8.dp else 4.dp),
+                ) {
+                    SheetCardDivider()
+                    if (isSortGroup) {
+                        Spacer(modifier = Modifier.height(6.dp))
                     }
-                    SourceFilterLeafItem(
-                        item = subItem,
-                        tick = tick,
-                        onMutated = onMutated,
-                    )
+                    subItems.forEachIndexed { index, subItem ->
+                        val prevIsDivider = index > 0 && subItems[index - 1] is SeparatorItem
+                        if (!isSortGroup && index > 0 && !prevIsDivider && subItem !is SeparatorItem) {
+                            SheetCardDivider()
+                        }
+                        SourceFilterLeafItem(
+                            item = subItem,
+                            tick = tick,
+                            onMutated = onMutated,
+                            sortIndex = if (isSortGroup) index else null,
+                        )
+                    }
                 }
             }
         }
@@ -350,6 +379,7 @@ private fun SourceFilterLeafItem(
     item: IFlexible<*>,
     tick: Int,
     onMutated: () -> Unit,
+    sortIndex: Int? = null,
 ) {
     // Reading tick prevents skipped children after in-place filter state mutation.
     when (item) {
@@ -389,12 +419,12 @@ private fun SourceFilterLeafItem(
         }
 
         is TextItem -> {
-            var text by remember(item.filter) { mutableStateOf(item.filter.state) }
+            val text = remember(tick, item) { item.filter.state }
             OutlinedTextField(
                 value = text,
                 onValueChange = { value ->
-                    text = value
                     item.filter.state = value
+                    onMutated()
                 },
                 label = { Text(item.filter.name) },
                 singleLine = true,
@@ -410,9 +440,9 @@ private fun SourceFilterLeafItem(
 
         is SortItem -> {
             val sortFilter = item.group.filter
-            val index = sortFilter.values.indexOf(item.name)
+            val index = sortIndex ?: sortFilter.values.indexOf(item.name)
             val sortState =
-                remember(tick, item) {
+                remember(tick, item, index) {
                     when (sortFilter.state) {
                         Filter.Sort.Selection(index, false) -> SortFilterState.DESCENDING
                         Filter.Sort.Selection(index, true) -> SortFilterState.ASCENDING

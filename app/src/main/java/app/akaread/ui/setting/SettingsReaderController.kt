@@ -702,6 +702,11 @@ class SettingsReaderController : ComposeSettingsController() {
 
                     preferences.readWithVolumeKeys().asImmediateFlow { isVisible = it }.launchIn(viewScope)
                 }
+                switchPreference {
+                    bindTo(preferences.readerBackToPreviousPage())
+                    titleRes = R.string.pref_reader_back_to_previous_page
+                    summaryRes = R.string.pref_reader_back_to_previous_page_summary
+                }
                 preference {
                     key = Keys.readerKeymapJson
                     titleRes = R.string.posture_keymap_title
