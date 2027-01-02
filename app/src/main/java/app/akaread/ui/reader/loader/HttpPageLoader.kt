@@ -96,7 +96,6 @@ class HttpPageLoader(
         if (pages != null) {
             launchIO {
                 try {
-                    // Convert to pages without reader information
                     val pagesToSave =
                         pages.map {
                             Page(it.index, it.url, it.imageUrl).apply {

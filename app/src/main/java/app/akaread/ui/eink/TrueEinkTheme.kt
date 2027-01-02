@@ -1,9 +1,7 @@
 package app.akaread.ui.eink
 
 import android.app.Activity
-import android.app.Dialog
 import android.os.Build
-import android.view.View
 import androidx.compose.foundation.IndicationNodeFactory
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.material3.ColorScheme
@@ -17,9 +15,7 @@ import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 
@@ -28,7 +24,6 @@ val LocalTrueEinkUiPolicy = staticCompositionLocalOf { TrueEinkUiPolicy.DISABLED
 object TrueEinkColors {
     val Paper = Color(TrueEinkUiPolicy.PURE_WHITE_ARGB)
     val Ink = Color(TrueEinkUiPolicy.PURE_BLACK_ARGB)
-    val BorderWidth: Dp = TrueEinkUiPolicy.DEFAULT_BORDER_DP.dp
 }
 
 fun trueEinkColorScheme(): ColorScheme =
@@ -147,21 +142,6 @@ object TrueEinkActivityHelper {
         activity.window?.apply {
             setWindowAnimations(0)
             setDimAmount(0f)
-        }
-    }
-
-    fun applyToDialog(
-        dialog: Dialog,
-        enabled: Boolean,
-    ) {
-        if (!enabled) return
-        dialog.window?.apply {
-            setWindowAnimations(0)
-            setDimAmount(0f)
-            // Onyx Boox system theme injects a secondary frame around AlertDialog's parentPanel.
-            decorView
-                .findViewById<View?>(androidx.appcompat.R.id.parentPanel)
-                ?.setBackgroundColor(TrueEinkUiPolicy.PURE_WHITE_ARGB.toInt())
         }
     }
 }

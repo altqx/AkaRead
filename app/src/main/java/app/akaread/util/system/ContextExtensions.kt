@@ -487,16 +487,13 @@ fun Context.defaultBrowserPackageName(): String? {
  * Returns a list of packages that support Custom Tabs.
  */
 fun Context.getCustomTabsPackages(): ArrayList<ResolveInfo> {
-    // Get default VIEW intent handler.
     val activityIntent = Intent(Intent.ACTION_VIEW, "https://www.example.com".toUri())
-    // Get all apps that can handle VIEW intents.
     val resolvedActivityList = packageManager.queryIntentActivitiesCompat(activityIntent, 0)
     val packagesSupportingCustomTabs = ArrayList<ResolveInfo>()
     for (info in resolvedActivityList) {
         val serviceIntent = Intent()
         serviceIntent.action = ACTION_CUSTOM_TABS_CONNECTION
         serviceIntent.setPackage(info.activityInfo.packageName)
-        // Check if this package also resolves the Custom Tabs service.
         if (packageManager.resolveServiceCompat(serviceIntent, 0) != null) {
             packagesSupportingCustomTabs.add(info)
         }

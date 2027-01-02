@@ -20,12 +20,6 @@ class DownloadQueue(
     private val queue: MutableList<Download> = CopyOnWriteArrayList<Download>(),
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) : List<Download> by queue {
-    constructor(
-        store: DownloadStore,
-        queue: MutableList<Download> = CopyOnWriteArrayList<Download>(),
-        scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
-    ) : this({ store }, queue, scope)
-
     private val store: DownloadStore get() = storeProvider()
 
     private val queueLock = Any()

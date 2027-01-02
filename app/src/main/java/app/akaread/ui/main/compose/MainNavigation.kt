@@ -118,20 +118,17 @@ private fun AnimatedNavTabIcon(
             if (imageView.contentDescription != contentDescription) {
                 imageView.contentDescription = contentDescription
             }
-            val iconState = imageView.tag as? NavTabIconState
-            if (iconState == null || iconState.tintArgb != tintArgb) {
+            val iconState = imageView.tag as NavTabIconState
+            if (iconState.tintArgb != tintArgb) {
                 imageView.imageTintList = ColorStateList.valueOf(tintArgb)
-                if (iconState != null) iconState.tintArgb = tintArgb
+                iconState.tintArgb = tintArgb
             }
-            if (iconState == null || iconState.selected != selected) {
+            if (iconState.selected != selected) {
                 imageView.setImageState(
                     intArrayOf(if (selected) android.R.attr.state_checked else -android.R.attr.state_checked),
                     true,
                 )
-                if (iconState != null) iconState.selected = selected
-            }
-            if (iconState == null) {
-                imageView.tag = NavTabIconState(selected, tintArgb)
+                iconState.selected = selected
             }
         },
         modifier = modifier.size(24.dp),

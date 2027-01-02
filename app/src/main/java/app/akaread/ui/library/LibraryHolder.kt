@@ -6,25 +6,12 @@ import androidx.core.view.isVisible
 import app.akaread.ui.base.holder.BaseFlexibleViewHolder
 import app.akaread.util.isLocal
 
-/**
- * Generic class used to hold the displayed data of a manga in the library.
- * @param view the inflated view for this holder.
- * @param adapter the adapter handling this holder.
- * @param listener a listener to react to the single tap and long tap events.
- */
-
 abstract class LibraryHolder(
     view: View,
     val adapter: LibraryCategoryAdapter,
 ) : BaseFlexibleViewHolder(view, adapter) {
     protected val color = adapter.colors.searchHighlight
 
-    /**
-     * Method called from [LibraryCategoryAdapter.onBindViewHolder]. It updates the data for this
-     * holder with the given manga.
-     *
-     * @param item the manga item to bind.
-     */
     abstract fun onSetValues(item: LibraryItem)
 
     /** Shows the manga's source icon in [badge] if source badges are on, see [LibrarySourceIconCache]. */
@@ -63,14 +50,9 @@ abstract class LibraryHolder(
         )
     }
 
-    /**
-     * Called when an item is released.
-     *
-     * @param position The position of the released item.
-     */
     override fun onItemReleased(position: Int) {
         super.onItemReleased(position)
-        (adapter as? LibraryCategoryAdapter)?.libraryListener?.onItemReleased(position)
+        adapter.libraryListener?.onItemReleased(position)
     }
 
     override fun onLongClick(view: View?): Boolean {

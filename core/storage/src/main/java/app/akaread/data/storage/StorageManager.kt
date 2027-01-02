@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.core.net.toUri
 import app.akaread.util.storage.DiskUtil
 import com.hippo.unifile.UniFile
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -104,64 +103,30 @@ class StorageManager(
             .drop(1)
             .distinctUntilChanged()
             .onEach { uri ->
-                try {
-                    val parent = resolveBaseDir(uri)
-                    synchronized(lock) {
-                        baseDir = parent
-                        baseDirInitialized = true
-                        childDirectories.clear()
-                    }
-                    if (parent != null) {
-                        getOrCreateChildDirectory(parent, AUTOMATIC_BACKUPS_PATH)
-                        getOrCreateChildDirectory(parent, LOCAL_SOURCE_PATH, createNoMedia = true)
-                        getOrCreateChildDirectory(parent, DOWNLOADS_PATH, createNoMedia = true)
-                    }
-                    _changes.send(Unit)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: SecurityException) {
-                    synchronized(lock) {
-                        baseDir = null
-                        baseDirInitialized = true
-                        childDirectories.clear()
-                    }
-                    _changes.send(Unit)
-                } catch (_: IllegalArgumentException) {
-                    synchronized(lock) {
-                        baseDir = null
-                        baseDirInitialized = true
-                        childDirectories.clear()
-                    }
-                    _changes.send(Unit)
+                val parent = resolveBaseDir(uri)
+                synchronized(lock) {
+                    baseDir = parent
+                    baseDirInitialized = true
+                    childDirectories.clear()
                 }
+                if (parent != null) {
+                    getOrCreateChildDirectory(parent, AUTOMATIC_BACKUPS_PATH)
+                    getOrCreateChildDirectory(parent, LOCAL_SOURCE_PATH, createNoMedia = true)
+                    getOrCreateChildDirectory(parent, DOWNLOADS_PATH, createNoMedia = true)
+                }
+                _changes.send(Unit)
             }.launchIn(scope)
 
         backupsDirectoryChanges
             .drop(1)
             .distinctUntilChanged()
             .onEach { uri ->
-                try {
-                    val resolved = resolveBaseDir(uri)
-                    synchronized(lock) {
-                        backupsDir = resolved
-                        backupsDirInitialized = true
-                    }
-                    _changes.send(Unit)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: SecurityException) {
-                    synchronized(lock) {
-                        backupsDir = null
-                        backupsDirInitialized = true
-                    }
-                    _changes.send(Unit)
-                } catch (_: IllegalArgumentException) {
-                    synchronized(lock) {
-                        backupsDir = null
-                        backupsDirInitialized = true
-                    }
-                    _changes.send(Unit)
+                val resolved = resolveBaseDir(uri)
+                synchronized(lock) {
+                    backupsDir = resolved
+                    backupsDirInitialized = true
                 }
+                _changes.send(Unit)
             }.launchIn(scope)
     }
 

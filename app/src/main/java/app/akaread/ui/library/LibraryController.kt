@@ -1,6 +1,5 @@
 package app.akaread.ui.library
 
-import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -10,7 +9,6 @@ import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.util.TypedValue
-import android.view.GestureDetector
 import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuInflater
@@ -40,7 +38,6 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsCompat.Type.systemBars
-import androidx.core.view.doOnLayout
 import androidx.core.view.isGone
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
@@ -54,7 +51,6 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.snackbar.BaseTransientBottomBar
 import com.google.android.material.snackbar.Snackbar
 import eu.davidea.flexibleadapter.FlexibleAdapter
-import eu.davidea.flexibleadapter.items.IFlexible
 import app.akaread.R
 import app.akaread.data.database.models.Category
 import app.akaread.data.database.models.Manga
@@ -159,8 +155,6 @@ open class LibraryController(
     val preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
 ) : BaseCoroutineController<LibraryComposeBinding, LibraryPresenter>(bundle),
     ActionMode.Callback,
-    FlexibleAdapter.OnItemClickListener,
-    FlexibleAdapter.OnItemLongClickListener,
     FlexibleAdapter.OnItemMoveListener,
     LibraryCategoryAdapter.LibraryListener,
     BottomSheetController,
@@ -172,7 +166,6 @@ open class LibraryController(
     }
 
     private var activeCategory: Int = preferences.lastUsedCategory().get()
-    private var lastUsedCategory: Int = preferences.lastUsedCategory().get()
     private var lastUsedCategoryAtTop: Boolean = preferences.lastUsedCategoryAtTop().get()
 
     private var justStarted = true
@@ -188,8 +181,6 @@ open class LibraryController(
             (cachedUiState?.categories?.size ?: 0) <= 1
         }
         private set
-    var hopperAnimation: ValueAnimator? = null
-    var catGestureDetector: GestureDetector? = null
 
     private var query = ""
 
@@ -206,13 +197,9 @@ open class LibraryController(
     private val unlockedCategoryIds = mutableSetOf<Int>()
     private var showCategoryTreePicker by mutableStateOf(false)
 
-    private var lastItemPosition: Int? = null
-    private var lastItem: IFlexible<*>? = null
-
     override var presenter = LibraryPresenter()
 
     private var observeLater: Boolean = false
-    var searchItem = SearchGlobalItem()
 
     var snack: Snackbar? = null
         set(value) {
@@ -837,15 +824,12 @@ open class LibraryController(
 
         activityBinding?.appBar?.lockYPos = false
         activityBinding?.appBar?.y = 0f
-        refreshTopPadding()
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
-            refreshTopPadding(insets)
             updateFilterSheetY()
             updateHopperY(insets)
             insets
         }
         ViewCompat.setWindowInsetsAnimationCallback(view, cb)
-        activityBinding?.appBar?.doOnLayout { refreshTopPadding() }
 
         viewScope.launchUI {
             delay(50.milliseconds)
@@ -872,13 +856,9 @@ open class LibraryController(
                 binding.composeView.post {
                     activityBinding.appBar.updateAppBarAfterY(null)
                     activityBinding.appBar.lockYPos = false
-                    refreshTopPadding()
                 }
             }
         }
-    }
-
-    private fun refreshTopPadding(insets: WindowInsetsCompat? = null) {
     }
 
     private fun setPreferenceFlows() {
@@ -941,7 +921,6 @@ open class LibraryController(
             }
             setSubtitle()
             if (isBindingInitialized) {
-                refreshTopPadding()
                 updateFilterSheetY()
             }
             activityBinding?.appBar?.setToolbarModeBy(this)
@@ -997,7 +976,6 @@ open class LibraryController(
         super.onActivityResumed(activity)
         if (!isBindingInitialized) return
         setRefreshing(LibraryUpdateJob.isRunningFlow.value)
-        refreshTopPadding()
         updateFilterSheetY()
         if (observeLater) {
             presenter.getLibrary()
@@ -1075,7 +1053,6 @@ open class LibraryController(
                         activityBinding?.appBar?.useSearchToolbarForMenu(true)
                     }
                     activityBinding?.appBar?.lockYPos = false
-                    refreshTopPadding()
                 }
             }
         } else if (isControllerVisible) {
@@ -1166,7 +1143,6 @@ open class LibraryController(
             }
         }
         activeCategory = category.order
-        lastUsedCategory = category.order
         lastUsedCategoryAtTop = index == 0
         currentCategoryName = category.name
         currentPageAtTop = true
@@ -1195,7 +1171,6 @@ open class LibraryController(
         if (composeHolder.uiState.selectedCategoryIndex == index) return
         val category = presenter.categories.getOrNull(index) ?: return
         activeCategory = category.order
-        lastUsedCategory = category.order
         lastUsedCategoryAtTop = index == 0
         currentCategoryName = category.name
         val updated = composeHolder.uiState.copy(selectedCategoryIndex = index)
@@ -1388,9 +1363,6 @@ open class LibraryController(
         this.query = normalizedQuery
         syncSearchShowAllCategoriesState()
         setSubtitle()
-        if (this.query.isNotBlank()) {
-            searchItem.string = this.query
-        }
         searchDebounceJob?.cancel()
         searchDebounceJob = null
         filterJob?.cancel()
@@ -1756,40 +1728,13 @@ open class LibraryController(
         destroyActionModeIfNeeded()
     }
 
-    private fun toggleSelection(position: Int) {
-        val item = presenter.libraryItems.getOrNull(position) ?: return
-        if (item.manga.isBlank()) return
-        toggleMangaSelection(item.manga)
-    }
-
     override fun canDrag(): Boolean {
         val filterOff = !hasActiveFilters && presenter.groupType == BY_DEFAULT
         return filterOff && selectedMangas.isEmpty()
     }
 
-    override fun onItemClick(
-        view: View?,
-        position: Int,
-    ): Boolean {
-        val item = presenter.libraryItems.getOrNull(position) ?: return false
-        return if (selectedMangas.isNotEmpty()) {
-            dismissSnackbar()
-            toggleSelection(position)
-            false
-        } else {
-            openManga(item.manga)
-            false
-        }
-    }
-
     private fun openManga(manga: Manga) {
         router.pushController(MangaDetailsController(manga).withFadeTransaction())
-    }
-
-    override fun onItemLongClick(position: Int) {
-        val item = presenter.libraryItems.getOrNull(position) ?: return
-        if (item.manga.isBlank()) return
-        handleMangaLongClick(item.manga)
     }
 
     override fun globalSearch(query: String) {
@@ -1822,8 +1767,6 @@ open class LibraryController(
     ): Boolean = false
 
     override fun onItemReleased(position: Int) {
-        lastItem = null
-        lastItemPosition = null
         isDragging = false
     }
 
@@ -2032,8 +1975,6 @@ open class LibraryController(
         onComposeCategorySelected(target)
         return true
     }
-
-    fun visibleHeaderHolder(): LibraryHeaderHolder? = null
 
     override fun showSheet() {
         closeTip()

@@ -3,7 +3,6 @@ package app.akaread.util.storage.archive
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -54,7 +53,6 @@ class ArchiveReaderTest {
             }
 
             cbz.archiveReader().use { reader ->
-                assertTrue("Expected O(1) seekable ZIP backend", reader.isRandomAccess)
                 val entries = reader.useEntries { it.toList() }
                 assertEquals(pageCount + 2, entries.size)
                 assertFalse(entries[0].isFile)
@@ -100,7 +98,6 @@ class ArchiveReaderTest {
                 }
             }
 
-            // Active stream remains readable after reader.close(); new operations fail cleanly.
             val deferredReader = cbz.archiveReader()
             val heldStream = deferredReader.getInputStream("pages/0001.avif")!!
             deferredReader.close()
@@ -183,7 +180,6 @@ class ArchiveReaderTest {
             writeEntry(zos, "001.png", payload, deflated = true)
         }
         ddFile.archiveReader().use { reader ->
-            assertTrue(reader.isRandomAccess)
             assertArrayEquals(payload, reader.getInputStream("001.png")!!.use { it.readBytes() })
         }
     }

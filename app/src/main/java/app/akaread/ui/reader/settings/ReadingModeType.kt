@@ -3,7 +3,6 @@ package app.akaread.ui.reader.settings
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import app.akaread.R
-import app.akaread.util.lang.next
 
 enum class ReadingModeType(
     val prefValue: Int,
@@ -25,11 +24,6 @@ enum class ReadingModeType(
 
         private const val SHIFT = 0x00000000
         const val MASK = 7 shl SHIFT
-
-        fun getNextReadingMode(preference: Int): ReadingModeType {
-            val current = fromPreference(preference)
-            return current.next()
-        }
 
         fun isPagerType(preference: Int): Boolean {
             val mode = fromPreference(preference)

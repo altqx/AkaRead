@@ -13,7 +13,6 @@ class SearchPresenter(
     sources: List<CatalogueSource>? = null,
 ) : GlobalSearchPresenter(initialQuery, sourcesToUse = sources) {
     override fun getEnabledSources(): List<CatalogueSource> {
-        // Put the source of the selected manga at the top
         return super
             .getEnabledSources()
             .sortedByDescending { it.id == manga.source }
@@ -25,7 +24,6 @@ class SearchPresenter(
         filterResult: FilterApplyResult?,
         error: Throwable?,
     ): GlobalSearchItem {
-        // Set the catalogue search item as highlighted if the source matches that of the selected manga
         return GlobalSearchItem(source, results, source.id == manga.source, filterResult, error)
     }
 }

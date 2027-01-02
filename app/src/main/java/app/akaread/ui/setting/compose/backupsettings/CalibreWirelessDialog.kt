@@ -39,7 +39,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.akaread.R
 import app.akaread.data.calibre.CalibreDiscoveredServer
-import app.akaread.data.calibre.CalibreDiscoveryClient
 import app.akaread.data.calibre.CalibreSyncService
 import app.akaread.data.calibre.CalibreSyncState
 import app.akaread.data.calibre.CalibreWireCodec

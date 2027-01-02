@@ -43,9 +43,6 @@ inline fun PreferenceManager.newScreen(block: (@DSL PreferenceScreen).() -> Unit
 
 inline fun PreferenceGroup.preference(block: (@DSL Preference).() -> Unit): Preference = initThenAdd(Preference(context), block)
 
-inline fun PreferenceGroup.themePreference(block: (@DSL ThemePreference).() -> Unit): ThemePreference =
-    initThenAdd(ThemePreference(context), block)
-
 inline fun PreferenceGroup.switchPreference(block: (@DSL SwitchPreferenceCompat).() -> Unit): SwitchPreferenceCompat =
     initThenAdd(SwitchPreferenceCompat(context), block)
 
@@ -56,7 +53,7 @@ inline fun PreferenceGroup.editTextPreference(
     activity: Activity?,
     block: (@DSL EditTextResetPreference).() -> Unit,
 ): EditTextResetPreference {
-    return initThenAdd(EditTextResetPreference(activity, context), block) // .also(::initDialog)
+    return initThenAdd(EditTextResetPreference(activity, context), block)
 }
 
 inline fun PreferenceGroup.dropDownPreference(block: (@DSL DropDownPreference).() -> Unit): DropDownPreference =

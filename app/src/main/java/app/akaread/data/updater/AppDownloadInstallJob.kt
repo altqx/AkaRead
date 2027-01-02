@@ -117,18 +117,12 @@ class AppDownloadInstallJob(
         return Result.success()
     }
 
-    /**
-     * Called to start downloading apk of new update
-     *
-     * @param url url location of file
-     */
     private suspend fun downloadApk(
         url: String,
         notifyOnInstall: Boolean,
     ) = coroutineScope {
         val progressListener =
             object : ProgressListener {
-                // Progress of the download
                 var savedProgress = 0
 
                 // Keep track of the last notification sent to avoid posting too many.

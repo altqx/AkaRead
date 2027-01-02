@@ -197,8 +197,3 @@ fun openBackupWriteSink(
         }
     return target.gzip().buffer()
 }
-
-fun openBackupReadSource(
-    source: BufferedSource,
-    passphrase: CharArray? = null,
-): BufferedSource = BackupCrypto.decryptingSource(source, passphrase)

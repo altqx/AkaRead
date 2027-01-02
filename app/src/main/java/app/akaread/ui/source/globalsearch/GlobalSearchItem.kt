@@ -1,11 +1,5 @@
 package app.akaread.ui.source.globalsearch
 
-import android.view.View
-import androidx.recyclerview.widget.RecyclerView
-import eu.davidea.flexibleadapter.FlexibleAdapter
-import eu.davidea.flexibleadapter.items.AbstractFlexibleItem
-import eu.davidea.flexibleadapter.items.IFlexible
-import app.akaread.R
 import eu.kanade.tachiyomi.source.CatalogueSource
 import app.akaread.ui.source.searchhistory.FilterApplyResult
 
@@ -24,7 +18,7 @@ class GlobalSearchItem(
     val highlighted: Boolean = false,
     val filterResult: FilterApplyResult? = null,
     val error: Throwable? = null,
-) : AbstractFlexibleItem<GlobalSearchHolder>() {
+) {
     val isComplete: Boolean
         get() = results != null || error != null
 
@@ -34,40 +28,6 @@ class GlobalSearchItem(
      */
     var filtersOnlySkipped: Boolean = false
 
-    /**
-     * Set view.
-     *
-     * @return id of view
-     */
-    override fun getLayoutRes(): Int = R.layout.source_global_search_controller_card
-
-    /**
-     * Create view holder (see [GlobalSearchAdapter].
-     *
-     * @return holder of view.
-     */
-    override fun createViewHolder(
-        view: View,
-        adapter: FlexibleAdapter<IFlexible<RecyclerView.ViewHolder>>,
-    ): GlobalSearchHolder = GlobalSearchHolder(view, adapter as GlobalSearchAdapter)
-
-    /**
-     * Bind item to view.
-     */
-    override fun bindViewHolder(
-        adapter: FlexibleAdapter<IFlexible<RecyclerView.ViewHolder>>,
-        holder: GlobalSearchHolder,
-        position: Int,
-        payloads: MutableList<Any?>?,
-    ) {
-        holder.bind(this)
-    }
-
-    /**
-     * Used to check if two items are equal.
-     *
-     * @return items are equal?
-     */
     override fun equals(other: Any?): Boolean {
         if (other is GlobalSearchItem) {
             return source.id == other.source.id
@@ -75,10 +35,5 @@ class GlobalSearchItem(
         return false
     }
 
-    /**
-     * Return hash code of item.
-     *
-     * @return hashcode
-     */
     override fun hashCode(): Int = source.id.toInt()
 }

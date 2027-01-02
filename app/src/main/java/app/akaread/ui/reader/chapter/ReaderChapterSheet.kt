@@ -60,7 +60,6 @@ class ReaderChapterSheet
         var adapter: FastAdapter<ReaderChapterItem>? = null
         var selectedChapterId = -1L
 
-        var loadingPos = 0
         lateinit var binding: ReaderChaptersSheetBinding
         var lastScale = 1f
         var composeChromeActive = false
@@ -148,7 +147,6 @@ class ReaderChapterSheet
                                     activity.binding.readerNav.leftChapter.isInvisible = true
                                     activity.binding.readerNav.rightChapter.isInvisible = true
                                     activity.isScrollingThroughPagesOrChapters = true
-                                    loadingPos = position
                                     loadingChapterId = item.chapter.id ?: -1L
                                     activity.lifecycleScope.launch {
                                         activity.loadChapter(item.chapter)
@@ -272,8 +270,6 @@ class ReaderChapterSheet
                             binding.chapterRecycler.alpha = 0f
                             binding.chapterRecycler.isInvisible = true
                             binding.root.isInvisible = true
-                        } else if (!composeChromeActive && binding.root.isVisible) {
-                            binding.root.isVisible = true
                         }
                         binding.chapterRecycler.isClickable =
                             state == BottomSheetBehavior.STATE_EXPANDED

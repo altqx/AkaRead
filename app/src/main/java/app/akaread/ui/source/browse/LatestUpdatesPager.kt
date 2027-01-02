@@ -2,9 +2,6 @@ package app.akaread.ui.source.browse
 
 import eu.kanade.tachiyomi.source.CatalogueSource
 
-/**
- * LatestUpdatesPager inherited from the general Pager.
- */
 class LatestUpdatesPager(
     val source: CatalogueSource,
 ) : Pager() {

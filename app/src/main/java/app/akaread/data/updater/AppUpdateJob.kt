@@ -1,7 +1,6 @@
 package app.akaread.data.updater
 
 import android.content.Context
-import androidx.core.app.NotificationCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -9,8 +8,6 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import app.akaread.data.notification.Notifications
-import app.akaread.util.system.notificationManager
 import kotlinx.coroutines.coroutineScope
 import timber.log.Timber
 import java.util.concurrent.TimeUnit
@@ -29,11 +26,6 @@ class AppUpdateJob(
                 Result.failure()
             }
         }
-
-    fun NotificationCompat.Builder.update(block: NotificationCompat.Builder.() -> Unit) {
-        block()
-        context.notificationManager.notify(Notifications.ID_UPDATER, build())
-    }
 
     companion object {
         private const val TAG = "UpdateChecker"

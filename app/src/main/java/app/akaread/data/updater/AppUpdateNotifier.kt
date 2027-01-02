@@ -16,17 +16,9 @@ import app.akaread.data.notification.Notifications
 import app.akaread.util.system.getResourceColor
 import app.akaread.util.system.notificationManager
 
-/**
- * DownloadNotifier is used to show notifications when downloading and update.
- *
- * @param context context of application.
- */
 internal class AppUpdateNotifier(
     private val context: Context,
 ) {
-    /**
-     * Builder to manage notifications.
-     */
     val notificationBuilder by lazy {
         NotificationCompat.Builder(context, Notifications.CHANNEL_COMMON).apply {
             setSmallIcon(android.R.drawable.stat_sys_download)
@@ -38,11 +30,6 @@ internal class AppUpdateNotifier(
         var releasePageUrl: String? = null
     }
 
-    /**
-     * Call to show notification.
-     *
-     * @param id id of the notification channel.
-     */
     private fun NotificationCompat.Builder.show(id: Int = Notifications.ID_UPDATER) {
         Notifications.ensureChannelsCreated(context)
         context.notificationManager.notify(id, build())
@@ -103,11 +90,6 @@ internal class AppUpdateNotifier(
         }
     }
 
-    /**
-     * Call when apk download starts.
-     *
-     * @param title tile of notification.
-     */
     fun onDownloadStarted(): NotificationCompat.Builder {
         with(notificationBuilder) {
             setContentTitle(context.getString(R.string.app_name))
@@ -130,11 +112,6 @@ internal class AppUpdateNotifier(
         return notificationBuilder
     }
 
-    /**
-     * Call when apk download progress changes.
-     *
-     * @param progress progress of download (xx%/100).
-     */
     fun onProgressChange(progress: Int) {
         with(notificationBuilder) {
             setContentTitle(context.getString(R.string.app_name))
@@ -196,11 +173,6 @@ internal class AppUpdateNotifier(
         }
     }
 
-    /**
-     * Call when apk download is finished.
-     *
-     * @param uri path location of apk.
-     */
     fun onDownloadFinished(uri: Uri) {
         with(NotificationCompat.Builder(context, Notifications.CHANNEL_COMMON)) {
             setContentTitle(context.getString(R.string.app_name))
@@ -226,7 +198,6 @@ internal class AppUpdateNotifier(
         }
     }
 
-    /** Call when apk download is finished. */
     fun onInstallFinished() {
         with(NotificationCompat.Builder(context, Notifications.CHANNEL_UPDATED)) {
             setContentTitle(context.getString(R.string.update_completed))
@@ -255,11 +226,6 @@ internal class AppUpdateNotifier(
         }
     }
 
-    /**
-     * Call when apk download throws a error
-     *
-     * @param url web location of apk to download.
-     */
     fun onDownloadError(url: String) {
         with(NotificationCompat.Builder(context, Notifications.CHANNEL_COMMON)) {
             setContentTitle(context.getString(R.string.app_name))

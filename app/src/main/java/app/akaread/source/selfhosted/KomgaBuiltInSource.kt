@@ -19,9 +19,6 @@ class KomgaBuiltInSource(
     customClient: OkHttpClient? = null,
     json: Json = DEFAULT_JSON,
 ) : BaseSelfHostedHttpSource(config, customClient, json) {
-    fun buildBookDownloadUrl(bookId: String): String =
-        remapUrl("$baseUrl/api/v1/books/$bookId/file")
-
     override fun popularMangaRequest(page: Int): Request =
         GET("$baseUrl/api/v1/series?page=${(page - 1).coerceAtLeast(0)}&size=$PAGE_SIZE", headers)
 

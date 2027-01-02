@@ -16,7 +16,6 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.view.forEach
 import androidx.core.view.get
 import androidx.core.view.size
-import com.fredporciuncula.flow.preferences.Preference
 import app.akaread.R
 import app.akaread.databinding.MaterialSpinnerViewBinding
 import app.akaread.util.lang.tintText
@@ -29,10 +28,6 @@ class MaterialSpinnerView(
     private var entries = emptyList<String>()
     var selectedPosition = 0
         private set
-    var originalPosition: Int? = null
-    var originalIcon: Drawable? = null
-    private var pref: Preference<Int>? = null
-    private var prefOffset = 0
     private var popup: PopupMenu? = null
     var title: CharSequence
         get() {
@@ -48,14 +43,6 @@ class MaterialSpinnerView(
             context.getResourceColor(R.attr.colorOnBackground),
             0.5f,
         )
-
-    private val slightAccent by lazy {
-        ColorUtils.blendARGB(
-            context.getResourceColor(R.attr.colorPrimary),
-            context.getResourceColor(R.attr.colorOnBackground),
-            0.9f,
-        )
-    }
 
     var onItemSelectedListener: ((Int) -> Unit)? = null
         set(value) {
@@ -91,7 +78,6 @@ class MaterialSpinnerView(
 
             val maxLines = getInt(R.styleable.MaterialSpinnerView_android_maxLines, Int.MAX_VALUE)
             binding.titleView.maxLines = maxLines
-            this@MaterialSpinnerView.entries = entries
 
             binding.detailView.text = entries.firstOrNull().orEmpty()
 
@@ -128,74 +114,12 @@ class MaterialSpinnerView(
                 it.title = it.title?.tintText(blendedAccent)
             }
         }
-        updateOriginalPositionMenu()
         binding.detailView.text = entries.getOrNull(selection).orEmpty()
-    }
-
-    fun bindToPreference(
-        pref: Preference<Int>,
-        offset: Int = 0,
-        block: ((Int) -> Unit)? = null,
-    ) {
-        setSelection(pref.get() - offset)
-        this.pref = pref
-        prefOffset = offset
-        popup = makeSettingsPopup(pref, prefOffset, block)
-        setOnTouchListener(popup?.dragToOpenListener)
-        setOnClickListener {
-            popup?.show()
-        }
-    }
-
-    inline fun <reified T : Enum<T>> bindToPreference(pref: Preference<T>) {
-        val enumConstants = T::class.java.enumConstants
-        enumConstants?.indexOf(pref.get())?.let { setSelection(it) }
-        val popup = makeSettingsPopup(pref)
-        setOnTouchListener(popup.dragToOpenListener)
-        setOnClickListener {
-            popup.show()
-        }
-    }
-
-    inline fun <reified T : Enum<T>> makeSettingsPopup(preference: Preference<T>): PopupMenu {
-        val popup = popup()
-
-        // Set a listener so we are notified if a menu item is clicked
-        popup.setOnMenuItemClickListener { menuItem ->
-            val pos = menuClicked(menuItem)
-            onItemSelectedListener?.invoke(pos)
-            true
-        }
-        // Set a listener so we are notified if a menu item is clicked
-        popup.setOnMenuItemClickListener { menuItem ->
-            val enumConstants = T::class.java.enumConstants
-            val pos = menuClicked(menuItem)
-            enumConstants?.get(pos)?.let { preference.set(it) }
-            true
-        }
-        return popup
-    }
-
-    private fun makeSettingsPopup(
-        preference: Preference<Int>,
-        offset: Int = 0,
-        block: ((Int) -> Unit)? = null,
-    ): PopupMenu {
-        val popup = popup()
-        // Set a listener so we are notified if a menu item is clicked
-        popup.setOnMenuItemClickListener { menuItem ->
-            val pos = menuClicked(menuItem)
-            preference.set(pos + offset)
-            block?.invoke(pos)
-            true
-        }
-        return popup
     }
 
     private fun makeSettingsPopup(): PopupMenu {
         val popup = popup()
 
-        // Set a listener so we are notified if a menu item is clicked
         popup.setOnMenuItemClickListener { menuItem ->
             val pos = menuClicked(menuItem)
             onItemSelectedListener?.invoke(pos)
@@ -229,28 +153,8 @@ class MaterialSpinnerView(
             menuItem.title = menuItem.title?.tintText(blendedAccent)
         }
         this.popup = popup
-        updateOriginalPositionMenu()
         return popup
     }
-
-    private fun updateOriginalPositionMenu() {
-        popup ?: return
-        val originalPosition = originalPosition ?: return
-        if (originalPosition != selectedPosition &&
-            originalPosition >= 0 &&
-            originalPosition < (popup?.menu?.size ?: 0)
-        ) {
-            popup?.menu?.get(originalPosition)?.let { menuItem ->
-                menuItem.icon = tintedOG()
-                menuItem
-            }
-        }
-    }
-
-    private fun tintedOG(): Drawable? =
-        originalIcon ?: ContextCompat.getDrawable(context, R.drawable.ic_browse_outline_24dp)?.mutate()?.apply {
-            setTint(slightAccent)
-        }
 
     private fun tintedCheck(): Drawable? =
         ContextCompat.getDrawable(context, R.drawable.ic_check_24dp)?.mutate()?.apply {

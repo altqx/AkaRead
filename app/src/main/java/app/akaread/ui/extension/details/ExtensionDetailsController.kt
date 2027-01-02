@@ -15,14 +15,10 @@ import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.doOnLayout
 import androidx.preference.DialogPreference
 import androidx.preference.EditTextPreference
 import androidx.preference.ListPreference
@@ -69,11 +65,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -103,11 +95,8 @@ import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.system.LocaleHelper
 import app.akaread.util.system.getResourceColor
 import app.akaread.util.system.toast
-import app.akaread.util.view.activityBinding
 import app.akaread.util.view.copyToClipboard
-import app.akaread.util.view.fullAppBarHeight
 import app.akaread.util.view.openInBrowser
-import app.akaread.util.view.requestApplyInsetsWhenAttached
 import app.akaread.util.view.scrollViewWith
 import app.akaread.util.view.snack
 import app.akaread.widget.LinearLayoutManagerAccurateOffset
@@ -136,8 +125,6 @@ class ExtensionDetailsController(
     private var extensionMissing by mutableStateOf(false)
     private var showHeader by mutableStateOf(false)
     private var showUninstallDialog by mutableStateOf(false)
-    private var topPaddingPx by mutableIntStateOf(0)
-    private var bottomPaddingPx by mutableIntStateOf(0)
     private var webViewSource: HttpSource? = null
     private var baseUrlOverrideTarget by mutableStateOf<HttpSource?>(null)
     private var proxyOverrideTarget by mutableStateOf<HttpSource?>(null)
@@ -186,7 +173,6 @@ class ExtensionDetailsController(
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
         activity?.let { binding.setOwnersFrom(it) }
-        setupWindowInsets()
 
         val extension = presenter.extension
         if (extension == null) {
@@ -471,21 +457,6 @@ class ExtensionDetailsController(
         ) : RecyclerView.ViewHolder(composeView)
     }
 
-    private fun setupWindowInsets() {
-        val composeView = binding.composeView
-        ViewCompat.setOnApplyWindowInsetsListener(composeView) { _, insets ->
-            val systemInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            topPaddingPx = systemInsets.top + (fullAppBarHeight ?: 0)
-            bottomPaddingPx =
-                insets
-                    .getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
-                    .bottom
-            insets
-        }
-        composeView.requestApplyInsetsWhenAttached()
-        activityBinding?.appBar?.doOnLayout { composeView.requestApplyInsets() }
-    }
-
     private fun getFallbackIcon(context: Context) =
         try {
             context.packageManager.getApplicationIcon(context.packageName)
@@ -634,21 +605,6 @@ class ExtensionDetailsController(
                 ?: presenter.extension?.repoUrl ?: return
         openInBrowser(url)
     }
-
-    private fun createUrl(
-        url: String,
-        pkgName: String,
-        pkgFactory: String?,
-        path: String = "",
-    ): String =
-        if (!pkgFactory.isNullOrEmpty()) {
-            when (path.isEmpty()) {
-                true -> "$url/multisrc/src/main/java/eu/kanade/tachiyomi/multisrc/$pkgFactory"
-                else -> "$url/multisrc/overrides/$pkgFactory/" + (pkgName.split(".").lastOrNull() ?: "") + path
-            }
-        } else {
-            url + "/src/" + pkgName.replace(".", "/") + path
-        }
 
     /**
      * Adds a switch to pause reading history/tracking for every source in this extension,
@@ -1147,10 +1103,6 @@ class ExtensionDetailsController(
         const val PKGNAME_KEY = "pkg_name"
         const val SOURCE_ID_KEY = "source_id"
         const val LASTOPENPREFERENCE_KEY = "last_open_preference"
-        private const val URL_EXTENSION_BLOB =
-            "https://github.com/mihonapp/mihon/blob/main"
-        private const val URL_EXTENSION_COMMITS =
-            "https://github.com/mihonapp/mihon/commits/main"
 
         // androidx.preference.EditTextPreference.getOnBindEditTextListener() is package-private.
         private val editTextListenerMethod by lazy {

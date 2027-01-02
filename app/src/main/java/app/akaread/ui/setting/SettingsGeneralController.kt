@@ -4,10 +4,8 @@ import android.app.StatusBarManager
 import android.content.Intent
 import android.content.res.XmlResourceParser
 import android.os.Build
-import android.os.Bundle
 import android.provider.Settings
 import android.service.quicksettings.TileService
-import android.view.View
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.appcompat.app.AppCompatDelegate
@@ -40,10 +38,6 @@ class SettingsGeneralController : ComposeSettingsController() {
     private val isUpdaterEnabled = BuildConfig.INCLUDE_UPDATER
 
     override val settingsTitleRes: Int = R.string.general
-
-    var lastThemeXLight: Int? = null
-    var lastThemeXDark: Int? = null
-    var themePreference: ThemePreference? = null
 
     @Composable
     override fun ComposeContent() {
@@ -174,7 +168,7 @@ class SettingsGeneralController : ComposeSettingsController() {
                             .replaceFirstChar { it.uppercase(locale2) }
                     l1.compareToCaseInsensitiveNaturalOrder(l2)
                 }
-        val localArray = localesMap.keys.filterNotNull().toTypedArray()
+        val localArray = localesMap.keys.toTypedArray()
         val localeList = LocaleListCompat.create(*localArray)
         val sysDef = ctx.systemLangContext.getString(R.string.system_default)
         val entries =
@@ -230,23 +224,6 @@ class SettingsGeneralController : ComposeSettingsController() {
                         in -3..-1 -> value
                         else -> 0
                     }
-
-                onChange { newValue ->
-                    summaryRes =
-                        when (newValue) {
-                            0, 1 -> R.string.last_used_library_recents
-                            -1 -> R.string.library
-                            -2 -> R.string.recents
-                            -3 -> R.string.browse
-                            else -> R.string.last_used_library_recents
-                        }
-                    customSelectedValue =
-                        when (newValue) {
-                            in -3..-1 -> newValue as Int
-                            else -> 0
-                        }
-                    true
-                }
             }
 
             switchPreference {
@@ -374,7 +351,7 @@ class SettingsGeneralController : ComposeSettingsController() {
                                         .replaceFirstChar { it.uppercase(locale2) }
                                 l1.compareToCaseInsensitiveNaturalOrder(l2)
                             }
-                    val localArray = localesMap.keys.filterNotNull().toTypedArray()
+                    val localArray = localesMap.keys.toTypedArray()
                     val localeList = LocaleListCompat.create(*localArray)
                     val sysDef = context.systemLangContext.getString(R.string.system_default)
                     entries = listOf(sysDef) +
@@ -420,29 +397,4 @@ class SettingsGeneralController : ComposeSettingsController() {
                 }
             }
         }
-
-    override fun onDestroyView(view: View) {
-        super.onDestroyView(view)
-        themePreference = null
-    }
-
-    override fun onSaveViewState(
-        view: View,
-        outState: Bundle,
-    ) {
-        outState.putInt(::lastThemeXLight.name, themePreference?.lastScrollPostionLight ?: 0)
-        outState.putInt(::lastThemeXDark.name, themePreference?.lastScrollPostionDark ?: 0)
-        super.onSaveInstanceState(outState)
-    }
-
-    override fun onRestoreViewState(
-        view: View,
-        savedViewState: Bundle,
-    ) {
-        super.onRestoreViewState(view, savedViewState)
-        lastThemeXLight = savedViewState.getInt(::lastThemeXLight.name)
-        lastThemeXDark = savedViewState.getInt(::lastThemeXDark.name)
-        themePreference?.lastScrollPostionLight = lastThemeXLight
-        themePreference?.lastScrollPostionDark = lastThemeXDark
-    }
 }

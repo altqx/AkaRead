@@ -8,12 +8,4 @@ object StubSourceTable {
     const val COL_LANG = "lang"
 
     const val COL_NAME = "name"
-
-    val createTableQuery: String
-        get() =
-            """CREATE TABLE IF NOT EXISTS $TABLE(
-            $COL_ID INTEGER NOT NULL PRIMARY KEY,
-            $COL_LANG TEXT NOT NULL,
-            $COL_NAME TEXT NOT NULL
-            )"""
 }

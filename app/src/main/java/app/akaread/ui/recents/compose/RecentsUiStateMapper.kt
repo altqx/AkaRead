@@ -106,7 +106,6 @@ class RecentsUiStateMapper(
         val isSmallUpdates = viewType.isUpdates && !showUpdatedTime
         val nowMillis = System.currentTimeMillis()
         val nowInstant = Clock.System.now()
-        val showRemoveHistoryPrefCached = showRemoveHistoryPref
 
         val builders = linkedMapOf<String, SectionBuilder>()
         val flatItems = mutableListOf<RecentChapterUiState>()
@@ -135,7 +134,7 @@ class RecentsUiStateMapper(
                     expanded = expanded,
                     isSmallUpdates = isSmallUpdates,
                     showTitleFirst = showTitleFirst,
-                    showRemoveHistoryPref = showRemoveHistoryPrefCached,
+                    showRemoveHistoryPref = showRemoveHistoryPref,
                     sortByFetched = sortByFetched,
                     showDLs = showDLs,
                     showChapterThumbnails = showChapterThumbnails,
@@ -575,19 +574,15 @@ class RecentsUiStateMapper(
         show: Boolean,
     ): String {
         val notValidNum = item.mch.chapter.chapter_number <= 0
-        return if (item.chapter.id != item.mch.chapter.id) {
-            if (show) {
-                context.timeSpanFromNow(R.string.read_, item.mch.history.last_read, preferences, includeTime = true) + "\n"
-            } else {
-                ""
-            } +
-                context.getString(
-                    if (notValidNum) R.string.last_read_ else R.string.last_read_chapter_,
-                    if (notValidNum) item.mch.chapter.name else decimalFormat.format(item.mch.chapter.chapter_number),
-                )
+        return if (show) {
+            context.timeSpanFromNow(R.string.read_, item.mch.history.last_read, preferences, includeTime = true) + "\n"
         } else {
             ""
-        }
+        } +
+            context.getString(
+                if (notValidNum) R.string.last_read_ else R.string.last_read_chapter_,
+                if (notValidNum) item.mch.chapter.name else decimalFormat.format(item.mch.chapter.chapter_number),
+            )
     }
 
     private fun subSubtitle(
@@ -614,7 +609,7 @@ class RecentsUiStateMapper(
             extra.chapter_number == item.chapter.chapter_number &&
             !scanlator.isNullOrBlank()
         ) {
-            subtitle = scanlator ?: subtitle
+            subtitle = scanlator
         }
         return subtitle.takeIf { it.isNotBlank() }
     }

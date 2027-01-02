@@ -218,7 +218,7 @@ class WebDavRemoteLibraryProvider(
                 .get()
                 .build()
         client.newCall(request).execute().use { response ->
-            if (response.code != 206 && !response.isSuccessful) {
+            if (!response.isSuccessful) {
                 throw IOException("WebDAV Range GET failed with HTTP ${response.code}")
             }
             return response.body.bytes()

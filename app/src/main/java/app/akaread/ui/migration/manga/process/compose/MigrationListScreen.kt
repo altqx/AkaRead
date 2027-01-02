@@ -282,7 +282,6 @@ private fun MigrationProcessRow(
                 ProcessCard(
                     card = null,
                     isLoading = true,
-                    showProgress = true,
                     modifier = Modifier.weight(1f),
                     onClick = {},
                 )
@@ -368,7 +367,6 @@ private fun ProcessCard(
     card: MigrationProcessCardUi?,
     isLoading: Boolean,
     modifier: Modifier = Modifier,
-    showProgress: Boolean = false,
     onClick: () -> Unit,
 ) {
     Column(
@@ -391,7 +389,7 @@ private fun ProcessCard(
                     modifier = Modifier.fillMaxSize(),
                     contentDescription = card.manga.title,
                 )
-            } else if (showProgress || isLoading) {
+            } else if (isLoading) {
                 LoadingIndicator(modifier = Modifier.size(36.dp))
             }
         }

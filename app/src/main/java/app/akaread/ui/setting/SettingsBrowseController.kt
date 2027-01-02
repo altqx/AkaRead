@@ -272,7 +272,6 @@ class SettingsBrowseController : ComposeSettingsController() {
 
             preferenceCategory {
                 titleRes = R.string.migration
-                // Only show this if someone has mass migrated manga once
 
                 preference {
                     titleRes = R.string.source_migration

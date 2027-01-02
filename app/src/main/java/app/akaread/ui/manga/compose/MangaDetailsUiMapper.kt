@@ -44,11 +44,6 @@ import kotlin.time.Clock
 
 object MangaDetailsUiMapper {
     fun visibleChapters(
-        presenter: MangaDetailsPresenter,
-        query: String,
-    ): List<ChapterItem> = visibleChapters(presenter.chapters, query)
-
-    fun visibleChapters(
         chapters: List<ChapterItem>,
         query: String,
     ): List<ChapterItem> =
@@ -75,37 +70,6 @@ object MangaDetailsUiMapper {
             Download.State.CHECKED -> ChapterDownloadUiState.Checked to 0f
         }
     }
-
-    fun build(
-        context: Context,
-        presenter: MangaDetailsPresenter,
-        accentArgb: Int?,
-        selectedChapterIds: Set<Long>,
-        query: String,
-        descriptionExpanded: Boolean,
-        isRefreshing: Boolean,
-        errorMessage: String?,
-        scrollOffsetPx: Float,
-        collapsedProgress: Float,
-        canSearchLocal: Boolean = true,
-        clipboardHasImage: Boolean? = null,
-    ): MangaDetailsUiState =
-        buildWithSnapshot(
-            context = context,
-            presenter = presenter,
-            accentArgb = accentArgb,
-            selectedChapterIds = selectedChapterIds,
-            query = query,
-            descriptionExpanded = descriptionExpanded,
-            isRefreshing = isRefreshing,
-            errorMessage = errorMessage,
-            scrollOffsetPx = scrollOffsetPx,
-            collapsedProgress = collapsedProgress,
-            canSearchLocal = canSearchLocal,
-            clipboardHasImage = clipboardHasImage,
-            chaptersSnapshot = presenter.chapters,
-            missingChaptersSnapshot = presenter.missingChapters,
-        )
 
     internal fun buildWithSnapshot(
         context: Context,

@@ -43,126 +43,116 @@ class MangaShortcutManager(
         updateShortcutsJob =
             launchIO {
                 with(AkaReadWidgetManager()) { context.init() }
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N_MR1) {
-                    val shortcutManager = context.getSystemService(ShortcutManager::class.java) ?: return@launchIO
-                    if (!preferences.showSeriesInShortcuts() && !preferences.showSourcesInShortcuts()) {
-                        shortcutManager.removeAllDynamicShortcuts()
-                        return@launchIO
-                    }
-                    // Android counts static manifest shortcuts toward maxShortcutCountPerActivity.
-                    val maxDynamicShortcuts =
-                        (shortcutManager.maxShortcutCountPerActivity - shortcutManager.manifestShortcuts.size)
-                            .coerceAtLeast(0)
-                    if (maxDynamicShortcuts == 0) {
-                        shortcutManager.removeAllDynamicShortcuts()
-                        return@launchIO
-                    }
+                val shortcutManager = context.getSystemService(ShortcutManager::class.java) ?: return@launchIO
+                if (!preferences.showSeriesInShortcuts() && !preferences.showSourcesInShortcuts()) {
+                    shortcutManager.removeAllDynamicShortcuts()
+                    return@launchIO
+                }
+                // Android counts static manifest shortcuts toward maxShortcutCountPerActivity.
+                val maxDynamicShortcuts =
+                    (shortcutManager.maxShortcutCountPerActivity - shortcutManager.manifestShortcuts.size)
+                        .coerceAtLeast(0)
+                if (maxDynamicShortcuts == 0) {
+                    shortcutManager.removeAllDynamicShortcuts()
+                    return@launchIO
+                }
 
-                    val recentManga =
-                        if (preferences.showSeriesInShortcuts()) {
-                            RecentsPresenter.getRecentManga()
-                        } else {
-                            emptyList()
+                val recentManga =
+                    if (preferences.showSeriesInShortcuts()) {
+                        RecentsPresenter.getRecentManga()
+                    } else {
+                        emptyList()
+                    }
+                val recentSources =
+                    if (preferences.showSourcesInShortcuts()) {
+                        preferences.lastUsedSources().get().mapNotNull {
+                            val splitS = it.split(":")
+                            val id = splitS.getOrNull(0)?.toLongOrNull() ?: return@mapNotNull null
+                            val timestamp = splitS.getOrNull(1)?.toLongOrNull() ?: return@mapNotNull null
+                            sourceManager.getOrStub(id) to timestamp
                         }
-                    val recentSources =
-                        if (preferences.showSourcesInShortcuts()) {
-                            preferences.lastUsedSources().get().mapNotNull {
-                                val splitS = it.split(":")
-                                val id = splitS.getOrNull(0)?.toLongOrNull() ?: return@mapNotNull null
-                                val timestamp = splitS.getOrNull(1)?.toLongOrNull() ?: return@mapNotNull null
-                                sourceManager.getOrStub(id) to timestamp
+                    } else {
+                        emptyList()
+                    }
+                val recents =
+                    (recentManga.take(maxDynamicShortcuts) + recentSources)
+                        .sortedByDescending { it.second }
+                        .map { it.first }
+                        .take(maxDynamicShortcuts)
+
+                val shortcuts =
+                    recents.mapNotNull { item ->
+                        when (item) {
+                            is Manga -> {
+                                val request = ImageRequest.Builder(context).data(item).build()
+                                val bitmap =
+                                    (
+                                        context
+                                            .imageLoader
+                                            .execute(request)
+                                            .image
+                                            ?.asDrawable(context.resources) as? BitmapDrawable
+                                    )?.bitmap
+
+                                ShortcutInfo
+                                    .Builder(
+                                        context,
+                                        "Manga-${item.id?.toString() ?: item.title}",
+                                    ).setShortLabel(
+                                        item.title.takeUnless { it.isBlank() }
+                                            ?: context.getString(R.string.manga),
+                                    ).setLongLabel(
+                                        item.title.takeUnless { it.isBlank() }
+                                            ?: context.getString(R.string.manga),
+                                    ).setIcon(
+                                        if (bitmap != null) {
+                                            Icon.createWithAdaptiveBitmap(bitmap.toSquare())
+                                        } else {
+                                            Icon.createWithResource(context, R.drawable.ic_book_24dp)
+                                        },
+                                    ).setIntent(
+                                        SearchActivity
+                                            .openMangaIntent(context, item.id, true)
+                                            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                                    ).build()
                             }
-                        } else {
-                            emptyList()
-                        }
-                    val recents =
-                        (recentManga.take(maxDynamicShortcuts) + recentSources)
-                            .sortedByDescending { it.second }
-                            .map { it.first }
-                            .take(maxDynamicShortcuts)
+                            is Source -> {
+                                val bitmap = (item.icon() as? BitmapDrawable)?.bitmap
 
-                    val shortcuts =
-                        recents.mapNotNull { item ->
-                            when (item) {
-                                is Manga -> {
-                                    val request = ImageRequest.Builder(context).data(item).build()
-                                    val bitmap =
-                                        (
-                                            context
-                                                .imageLoader
-                                                .execute(request)
-                                                .image
-                                                ?.asDrawable(context.resources) as? BitmapDrawable
-                                        )?.bitmap
-
-                                    ShortcutInfo
-                                        .Builder(
-                                            context,
-                                            "Manga-${item.id?.toString() ?: item.title}",
-                                        ).setShortLabel(
-                                            item.title.takeUnless { it.isBlank() }
-                                                ?: context.getString(R.string.manga),
-                                        ).setLongLabel(
-                                            item.title.takeUnless { it.isBlank() }
-                                                ?: context.getString(R.string.manga),
-                                        ).setIcon(
-                                            if (bitmap != null) {
-                                                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                                                    Icon.createWithAdaptiveBitmap(bitmap.toSquare())
-                                                } else {
-                                                    Icon.createWithBitmap(bitmap)
-                                                }
-                                            } else {
-                                                Icon.createWithResource(context, R.drawable.ic_book_24dp)
-                                            },
-                                        ).setIntent(
-                                            SearchActivity
-                                                .openMangaIntent(context, item.id, true)
-                                                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                                        ).build()
-                                }
-                                is Source -> {
-                                    val bitmap = (item.icon() as? BitmapDrawable)?.bitmap
-
-                                    ShortcutInfo
-                                        .Builder(context, "Source-${item.id}")
-                                        .setShortLabel(item.name)
-                                        .setLongLabel(item.name)
-                                        .setIcon(
-                                            if (bitmap != null) {
-                                                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                                                    Icon.createWithAdaptiveBitmap(bitmap.toSquare())
-                                                } else {
-                                                    Icon.createWithBitmap(bitmap)
-                                                }
-                                            } else {
-                                                Icon.createWithResource(
-                                                    context,
-                                                    R.drawable.sc_extensions_48dp,
-                                                )
-                                            },
-                                        ).setIntent(
-                                            Intent(
+                                ShortcutInfo
+                                    .Builder(context, "Source-${item.id}")
+                                    .setShortLabel(item.name)
+                                    .setLongLabel(item.name)
+                                    .setIcon(
+                                        if (bitmap != null) {
+                                            Icon.createWithAdaptiveBitmap(bitmap.toSquare())
+                                        } else {
+                                            Icon.createWithResource(
                                                 context,
-                                                SearchActivity::class.java,
-                                            ).setAction(MainActivity.SHORTCUT_SOURCE)
-                                                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                                                .putExtra(BrowseSourceController.SOURCE_ID_KEY, item.id),
-                                        ).build()
-                                }
-                                else -> {
-                                    null
-                                }
+                                                R.drawable.sc_extensions_48dp,
+                                            )
+                                        },
+                                    ).setIntent(
+                                        Intent(
+                                            context,
+                                            SearchActivity::class.java,
+                                        ).setAction(MainActivity.SHORTCUT_SOURCE)
+                                            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                            .putExtra(BrowseSourceController.SOURCE_ID_KEY, item.id),
+                                    ).build()
+                            }
+                            else -> {
+                                null
                             }
                         }
-                    Timber.d("Shortcuts: ${shortcuts.joinToString(", ") { it.longLabel ?: "n/a" }}")
-                    try {
-                        shortcutManager.dynamicShortcuts = shortcuts
-                    } catch (e: IllegalArgumentException) {
-                        Timber.e(e, "Failed to update dynamic shortcuts")
-                    } catch (e: IllegalStateException) {
-                        Timber.e(e, "Failed to update dynamic shortcuts")
                     }
+                Timber.d("Shortcuts: ${shortcuts.joinToString(", ") { it.longLabel ?: "n/a" }}")
+                try {
+                    shortcutManager.dynamicShortcuts = shortcuts
+                } catch (e: IllegalArgumentException) {
+                    Timber.e(e, "Failed to update dynamic shortcuts")
+                } catch (e: IllegalStateException) {
+                    Timber.e(e, "Failed to update dynamic shortcuts")
                 }
             }
     }

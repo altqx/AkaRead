@@ -10,7 +10,6 @@ data class MangaBakaUserProfileResponse(
 
 @Serializable
 data class MangaBakaUserProfile(
-    // incomplete DTO since this is the only part we need
     val id: String,
     @SerialName("rating_steps")
     val ratingSteps: Int,

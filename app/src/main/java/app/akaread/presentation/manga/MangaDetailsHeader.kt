@@ -1515,12 +1515,11 @@ private fun ExternalLinkChip(
 internal fun MangaDetailsBackdrop(
     model: Any?,
     height: Dp,
-    scrollOffsetPx: Float = 0f,
     backgroundColor: Color,
     modifier: Modifier = Modifier,
     bannerModel: Any? = null,
     accentColor: Color? = null,
-    scrollOffsetProvider: () -> Float = { scrollOffsetPx },
+    scrollOffsetProvider: () -> Float = { 0f },
 ) {
     val context = LocalContext.current
     var bannerFailed by remember(bannerModel) { mutableStateOf(false) }

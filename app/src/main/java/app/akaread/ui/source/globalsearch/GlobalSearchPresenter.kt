@@ -447,11 +447,6 @@ open class GlobalSearchPresenter(
         }
     }
 
-    /**
-     * Initialize a list of manga.
-     *
-     * @param manga the list of manga to initialize.
-     */
     private fun fetchImage(
         manga: List<Manga>,
         source: Source,
@@ -463,9 +458,6 @@ open class GlobalSearchPresenter(
         }
     }
 
-    /**
-     * Subscribes to the initializer of manga details and updates the view if needed.
-     */
     private fun initializeFetchImageSubscription() {
         fetchImageJob?.cancel()
         fetchImageJob =
@@ -501,12 +493,6 @@ open class GlobalSearchPresenter(
             }
     }
 
-    /**
-     * Initializes the given manga.
-     *
-     * @param manga the manga to initialize.
-     * @return The initialized manga.
-     */
     private suspend fun getMangaDetails(
         manga: Manga,
         source: Source,
@@ -529,18 +515,6 @@ open class GlobalSearchPresenter(
         sMangas: List<SManga>,
         sourceId: Long,
     ): List<Manga> = db.networkToLocalMangas(sMangas, sourceId).executeAsBlocking()
-
-    /**
-     * Returns a manga from the database for the given manga from network. It creates a new entry
-     * if the manga is not yet in the database.
-     *
-     * @param sManga the manga from the source.
-     * @return a manga from the database.
-     */
-    protected open fun networkToLocalManga(
-        sManga: SManga,
-        sourceId: Long,
-    ): Manga = db.networkToLocalMangas(listOf(sManga), sourceId).executeAsBlocking().first()
 
     companion object {
         const val DEFAULT_SEARCH_CONCURRENCY = 8

@@ -32,9 +32,6 @@ interface StubSourceDao {
     @Upsert
     suspend fun upsertAll(sources: List<StubSourceEntity>)
 
-    @Upsert
-    fun upsertAllBlocking(sources: List<StubSourceEntity>)
-
     @Query("DELETE FROM stub_sources WHERE id = :id")
     suspend fun deleteById(id: Long)
 }

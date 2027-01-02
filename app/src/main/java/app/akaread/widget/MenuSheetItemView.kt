@@ -130,8 +130,6 @@ class MenuSheetItemView constructor(
         )
     }
 
-    fun getIcon(): Drawable? = binding?.itemTextView?.compoundDrawablesRelative?.getOrNull(0)
-
     fun setEndIcon(
         @DrawableRes res: Int,
     ) {

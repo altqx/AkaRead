@@ -84,13 +84,7 @@ class ReadingListManager(
         formatHint: String? = null,
     ): CblReadingList {
         val parsed = CblReadingListParser.parse(raw, formatHint, json)
-        val withStableId =
-            if (parsed.id.isBlank()) {
-                parsed.copy(id = "cbl-${clock.nowMillis()}")
-            } else {
-                parsed
-            }
-        return saveList(withStableId)
+        return saveList(parsed)
     }
 
     fun exportList(

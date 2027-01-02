@@ -1,22 +1,15 @@
 package app.akaread.ui.setting.compose
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -46,7 +39,6 @@ import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.ListItemShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Slider
@@ -70,8 +62,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -190,26 +180,6 @@ fun expressiveSegmentedColors(
         selectedSupportingContentColor = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f),
         disabledContainerColor = palette.card.copy(alpha = 0.7f),
     )
-}
-
-@Composable
-fun AnimatedPreferenceVisibility(
-    visible: Boolean,
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    AnimatedVisibility(
-        visible = visible,
-        modifier = modifier,
-        enter =
-            expandVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) +
-                fadeIn(MaterialTheme.motionScheme.defaultEffectsSpec()),
-        exit =
-            shrinkVertically(MaterialTheme.motionScheme.defaultSpatialSpec()) +
-                fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
-    ) {
-        Column(modifier = Modifier.fillMaxWidth(), content = content)
-    }
 }
 
 @Composable
@@ -1183,76 +1153,6 @@ fun TriStateChoiceDialog(
         confirmButton = {
             Button(
                 onClick = { onConfirm(included, excluded) },
-                shapes = ButtonDefaults.shapes(),
-            ) {
-                Text(text = stringResource(android.R.string.ok))
-            }
-        },
-        dismissButton = {
-            TextButton(
-                onClick = onDismiss,
-                shapes = ButtonDefaults.shapes(),
-            ) {
-                Text(text = stringResource(android.R.string.cancel))
-            }
-        },
-    )
-}
-
-@Composable
-fun TextInputDialog(
-    title: String,
-    initialValue: String,
-    onConfirm: (String) -> Unit,
-    onDismiss: () -> Unit,
-    placeholder: String? = null,
-    resetValue: String? = null,
-) {
-    var value by remember(initialValue) { mutableStateOf(initialValue) }
-    val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focusRequester.requestFocus() }
-
-    HostWindowBlurEffect()
-    val blurEnabled = rememberBlurBarsEnabled()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
-        containerColor =
-            if (blurEnabled) {
-                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            },
-        title = {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmallEmphasized,
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = value,
-                    onValueChange = { value = it },
-                    placeholder = placeholder?.let { { Text(it) } },
-                    singleLine = false,
-                    maxLines = 4,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-                )
-                if (resetValue != null && value != resetValue) {
-                    TextButton(
-                        onClick = { value = resetValue },
-                        shapes = ButtonDefaults.shapes(),
-                    ) {
-                        Text(text = stringResource(R.string.reset))
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onConfirm(value) },
                 shapes = ButtonDefaults.shapes(),
             ) {
                 Text(text = stringResource(android.R.string.ok))

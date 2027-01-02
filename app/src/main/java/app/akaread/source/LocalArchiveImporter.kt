@@ -90,12 +90,7 @@ object LocalArchiveImporter {
 
     fun deriveSeriesFolderName(fileName: String): String {
         val baseName = extractBaseName(fileName)
-        val stem =
-            if (isSupportedArchiveName(baseName)) {
-                baseName.substringBeforeLast('.')
-            } else {
-                baseName.substringBeforeLast('.', missingDelimiterValue = baseName)
-            }
+        val stem = baseName.substringBeforeLast('.')
         val sanitized = DiskUtil.buildValidFilename(stem)
         return if (sanitized == "(invalid)") DEFAULT_SERIES_NAME else sanitized
     }

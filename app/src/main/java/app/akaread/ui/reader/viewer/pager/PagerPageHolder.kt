@@ -78,44 +78,20 @@ class PagerPageHolder(
     override val item
         get() = page to extraPage
 
-    /**
-     * Loading progress bar to indicate the current progress.
-     */
     private val progressBar = createProgressBar()
 
-    /**
-     * Error layout to show when the image fails to load.
-     */
     private var errorLayout: ReaderErrorView? = null
 
-    /**
-     * Job for loading the page.
-     */
     private var loadJob: Job? = null
 
-    /**
-     * Job for status changes of the page.
-     */
     private var statusJob: Job? = null
 
-    /**
-     * Job for progress changes of the page.
-     */
     private var progressJob: Job? = null
 
-    /**
-     * Job for loading the page.
-     */
     private var extraLoadJob: Job? = null
 
-    /**
-     * Job for status changes of the page.
-     */
     private var extraStatusJob: Job? = null
 
-    /**
-     * Job for progress changes of the page.
-     */
     private var extraProgressJob: Job? = null
 
     /**
@@ -534,9 +510,6 @@ class PagerPageHolder(
         }
     }
 
-    /**
-     * Cancels loading the page and processing changes to the page's status.
-     */
     private fun cancelLoadJob(page: Int) {
         if (page == 1) {
             loadJob?.cancel()
@@ -560,9 +533,6 @@ class PagerPageHolder(
         }
     }
 
-    /**
-     * Unsubscribes from the read image header subscription.
-     */
     private fun cancelReadImageHeader() {
         readImageHeaderJob?.cancel()
         readImageHeaderJob = null
@@ -767,24 +737,15 @@ class PagerPageHolder(
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, this)
         }
 
-    /**
-     * Called when the page has an error.
-     */
     private fun setError() {
         progressBar.isVisible = false
         showErrorLayout(false)
     }
 
-    /**
-     * Called when the image is decoded and going to be displayed.
-     */
     private fun onImageDecoded() {
         progressBar.isVisible = false
     }
 
-    /**
-     * Called when an image fails to decode.
-     */
     private fun onImageDecodeError() {
         progressBar.isVisible = false
         showErrorLayout(true)

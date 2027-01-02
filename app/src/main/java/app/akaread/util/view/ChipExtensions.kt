@@ -1,9 +1,7 @@
 package app.akaread.util.view
 
-import android.content.res.ColorStateList
 import android.view.View
 import androidx.core.graphics.ColorUtils
-import com.google.android.material.chip.Chip
 import com.google.android.material.color.MaterialColors
 import app.akaread.R
 import app.akaread.util.system.getResourceColor
@@ -55,15 +53,4 @@ fun View.tagChipColors(
         customBackground = MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary),
         customForeground = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnPrimary),
     )
-}
-
-fun Chip.applyTagColors(
-    colors: TagChipColors,
-    isCustom: Boolean,
-) {
-    val background = if (isCustom) colors.customBackground else colors.defaultBackground
-    val foreground = if (isCustom) colors.customForeground else colors.defaultForeground
-    chipBackgroundColor = ColorStateList.valueOf(background)
-    setTextColor(foreground)
-    closeIconTint = ColorStateList.valueOf(foreground)
 }

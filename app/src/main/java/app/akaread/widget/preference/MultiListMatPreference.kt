@@ -1,6 +1,5 @@
 package app.akaread.widget.preference
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.util.AttributeSet
@@ -77,7 +76,6 @@ class MultiListMatPreference
                 values.joinToString()
             }
 
-        @SuppressLint("CheckResult")
         override fun MaterialAlertDialogBuilder.setListItems() {
             val set =
                 preferenceDataStore?.getStringSet(key, defValue)
@@ -126,7 +124,7 @@ class MultiListMatPreference
                 if (callChangeListener(value) && isPersistent) {
                     if (preferenceDataStore != null) {
                         preferenceDataStore?.putStringSet(key, value)
-                    } else if (preferenceDataStore == null) {
+                    } else {
                         sharedPreferences?.edit { putStringSet(key, value) }
                     }
                 }
@@ -160,7 +158,6 @@ class MultiListMatPreference
             }
         }
 
-        // Extra changes to make sure the all button is disabled
         override fun onShow(dialog: AlertDialog) {
             if (allSelectionRes != null) {
                 dialog.disableItems(arrayOf(context.getString(allSelectionRes!!)))

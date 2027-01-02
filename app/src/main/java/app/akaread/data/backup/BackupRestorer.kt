@@ -91,9 +91,6 @@ class BackupRestorer(
     private var restoreProgress = 0
     private var lastProgressEmitMs: Long? = null
 
-    /**
-     * Mapping of source ID to source name from backup data
-     */
     private var sourceMapping: Map<Long, String> = emptyMap()
 
     private val errors = mutableListOf<Pair<Date, String>>()
@@ -307,22 +304,25 @@ class BackupRestorer(
         }
     }
 
-    @SuppressLint("Recycle")
     private fun <T> withBackupSource(
         uri: Uri,
         passphrase: CharArray? = null,
         block: (BufferedSource) -> T,
     ): T {
-        val rawSource =
-            (
-                context.contentResolver.openInputStream(uri)
-                    ?: throw IOException("Unable to open backup file")
-            ).source()
+        val inputStream =
+            context.contentResolver.openInputStream(uri)
+                ?: throw IOException("Unable to open backup file")
+        return inputStream.use { stream ->
+            stream
+                .source()
                 .buffer()
-        return BackupUtil
-            .openBackupSource(rawSource, passphrase) {
-                context.getString(R.string.invalid_backup_file_json)
-            }.use(block)
+                .use { rawSource ->
+                    BackupUtil
+                        .openBackupSource(rawSource, passphrase) {
+                            context.getString(R.string.invalid_backup_file_json)
+                        }.use(block)
+                }
+        }
     }
 
     private fun CoroutineScope.restoreMangaChunk(
@@ -385,29 +385,12 @@ class BackupRestorer(
 
     private fun restoreCategories(backupCategories: List<BackupCategory>) {
         db.inTransaction {
-            // Get categories from file and from db
             val dbCategories = db.getCategories().executeAsBlocking()
 
-            // Iterate over them
             backupCategories.map { it.getCategoryImpl() }.forEach { category ->
-                // Used to know if the category is already in the db
-                var found = false
-                for (dbCategory in dbCategories) {
-                    // If the category is already in the db, assign the id to the file's category
-                    // and do nothing
-                    if (category.name == dbCategory.name) {
-                        category.id = dbCategory.id
-                        found = true
-                        break
-                    }
-                }
-                // If the category isn't in the db, remove the id and insert a new category
-                // Store the inserted id in the category
-                if (!found) {
-                    // Let the db assign the id
+                if (dbCategories.none { it.name == category.name }) {
                     category.id = null
-                    val result = db.insertCategory(category).executeAsBlocking()
-                    category.id = result.insertedId()?.toInt()
+                    db.insertCategory(category).executeAsBlocking()
                 }
             }
         }
@@ -841,7 +824,6 @@ class BackupRestorer(
     ) {
         val prefs = preferenceStore.getAll()
         toRestore.forEach { (key, value) ->
-            // j2k fork differences
             if (key == "library_sorting_mode" &&
                 value is StringPreferenceValue &&
                 prefs[key] is Int?
@@ -872,7 +854,6 @@ class BackupRestorer(
                 preferenceStore.getInt(key).set(intValue)
                 return@forEach
             }
-            // end j2k fork differences
             when (value) {
                 is IntPreferenceValue -> {
                     if (prefs[key] is Int?) {
@@ -922,13 +903,6 @@ class BackupRestorer(
         }
     }
 
-    /**
-     * Called to update dialog in [BackupConst]
-     *
-     * @param progress restore progress
-     * @param amount total restoreAmount of manga
-     * @param title title of restored manga
-     */
     private fun showRestoreProgress(
         progress: Int,
         amount: Int,

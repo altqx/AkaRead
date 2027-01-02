@@ -234,7 +234,6 @@ class MigrationListController(
                 doneCount = items.count { it.migrationStatus != MigrationStatus.RUNNUNG },
                 totalCount = items.size,
                 allDone = adapter?.allMangasDone() == true,
-                skippedCount = adapter?.mangasSkipped() ?: 0,
                 batchMigration = uiState.batchMigration,
             )
         val toLoad = ArrayList<Pair<MigratingManga, String>>()
@@ -278,7 +277,6 @@ class MigrationListController(
         }
         return MigrationProcessRowUi(
             mangaId = migrating.mangaId,
-            status = migrating.migrationStatus,
             from = fromCard,
             to = toCard,
             hasResult = hasResult,
@@ -309,7 +307,6 @@ class MigrationListController(
             manga = manga,
             sourceName = sourceName,
             latestText = latestText,
-            chapterCount = chapters.size,
         )
     }
 
@@ -617,21 +614,6 @@ class MigrationListController(
         }
     }
 
-    override fun onMenuItemClick(
-        position: Int,
-        item: MenuItem,
-    ) {
-        val action =
-            when (item.itemId) {
-                R.id.action_search_manually -> MigrationProcessAction.SEARCH_MANUALLY
-                R.id.action_skip -> MigrationProcessAction.SKIP
-                R.id.action_migrate_now -> MigrationProcessAction.MIGRATE_NOW
-                R.id.action_copy_now -> MigrationProcessAction.COPY_NOW
-                else -> return
-            }
-        onProcessAction(position, action)
-    }
-
     fun onProcessAction(
         position: Int,
         action: MigrationProcessAction,
@@ -718,7 +700,6 @@ class MigrationListController(
 
                     db.insertManga(result).executeOnIO()
                 } catch (e: CancellationException) {
-                    // Ignore cancellations
                     throw e
                 } catch (e: Exception) {
                 }
@@ -777,7 +758,6 @@ class MigrationListController(
                                                     total = progress.total,
                                                     currentTitle = progress.currentTitle,
                                                     isCopy = copy,
-                                                    failedCount = progress.failedCount,
                                                 ),
                                         )
                                 }
@@ -879,8 +859,6 @@ class MigrationListController(
     }
 
     override fun onPrepareOptionsMenu(menu: Menu) {
-        // Initialize menu items.
-
         val allMangasDone = adapter?.allMangasDone() ?: return
 
         val menuCopy = menu.findItem(R.id.action_copy_manga)
@@ -901,7 +879,7 @@ class MigrationListController(
         val tintColor = activity?.getResourceColor(R.attr.actionBarTintColor) ?: Color.WHITE
         val translucentWhite = ColorUtils.setAlphaComponent(tintColor, 127)
         menuCopy.icon?.setTint(if (allMangasDone) tintColor else translucentWhite)
-        menuMigrate?.icon?.setTint(if (allMangasDone) tintColor else translucentWhite)
+        menuMigrate.icon?.setTint(if (allMangasDone) tintColor else translucentWhite)
         menuCopy.isEnabled = allMangasDone
         menuMigrate.isEnabled = allMangasDone
     }

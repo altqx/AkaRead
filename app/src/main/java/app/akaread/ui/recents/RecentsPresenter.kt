@@ -110,7 +110,7 @@ class RecentsPresenter(
                     }
                 } else {
                     setDownloadedChapters(recentItems)
-                    withContext(Dispatchers.Main) { view?.showLists(recentItems, false) }
+                    withContext(Dispatchers.Main) { view?.showLists(recentItems) }
                 }
             }
         }
@@ -182,7 +182,7 @@ class RecentsPresenter(
             finished = true
             setDownloadedChapters(if (updatePageCount) pendingDownloadItems + mutatedExistingItems else recentItems)
             withContext(Dispatchers.Main) {
-                view?.showLists(recentItems, false)
+                view?.showLists(recentItems)
                 isLoading = false
             }
             return
@@ -500,7 +500,6 @@ class RecentsPresenter(
         pendingDownloadItems.addAll(newItems)
 
         val newCount = itemCount + newItems.size + newItems.sumOf { it.mch.extraChapters.size } + extraCount
-        val hasNewItems = newItems.isNotEmpty()
         if (updatePageCount &&
             (newCount < if (limit > 0) limit else 25) &&
             (viewType != RecentsViewType.GroupedAll || query.isNotEmpty()) &&
@@ -526,7 +525,7 @@ class RecentsPresenter(
                 }
             setDownloadedChapters(targetsToResolve)
             withContext(Dispatchers.Main) {
-                view?.showLists(recentItems, hasNewItems, shouldMoveToTop)
+                view?.showLists(recentItems, shouldMoveToTop)
                 isLoading = false
                 shouldMoveToTop = false
             }
@@ -563,7 +562,6 @@ class RecentsPresenter(
             sortedChapters = chapters.sortedWith(sort).toMutableList()
             firstChapter = sortedChapters.firstOrNull { !it.read }
                 ?: sortedChapters.run { if (reverseRead) last() else first() }
-            sortedChapters.last()
             sortedChapters.remove(firstChapter)
             sortedChapters =
                 (
@@ -615,11 +613,6 @@ class RecentsPresenter(
         }
     }
 
-    /**
-     * Finds and assigns the list of downloaded chapters.
-     *
-     * @param chapters the list of chapter from the database.
-     */
     private fun setDownloadedChapters(chapters: List<RecentMangaItem>) {
         val hasQueue = downloadManager.hasQueue()
         val cacheInitialized = downloadManager.isCacheInitialized
@@ -680,7 +673,7 @@ class RecentsPresenter(
         presenterScope.launch {
             setDownloadedChapters(recentItems)
             withContext(Dispatchers.Main) {
-                view?.showLists(recentItems, true)
+                view?.showLists(recentItems)
                 view?.updateDownloadStatus(!downloadManager.isPaused())
             }
         }
@@ -717,10 +710,6 @@ class RecentsPresenter(
         }
     }
 
-    /**
-     * Deletes the given list of chapter.
-     * @param chapter the chapter to delete.
-     */
     fun deleteChapter(
         chapter: Chapter,
         manga: Manga,
@@ -760,16 +749,10 @@ class RecentsPresenter(
                 }
             }
 
-            view?.showLists(recentItems, true)
+            view?.showLists(recentItems)
         }
     }
 
-    /**
-     * Get date as time key
-     *
-     * @param date desired date
-     * @return date as time key
-     */
     private fun getMapKey(date: Long): Date {
         val cal = Calendar.getInstance()
         cal.time = Date(date)
@@ -780,10 +763,6 @@ class RecentsPresenter(
         return cal.time
     }
 
-    /**
-     * Downloads the given list of chapters with the manager.
-     * @param chapter the chapter to download.
-     */
     fun downloadChapter(
         manga: Manga,
         chapter: Chapter,
@@ -795,10 +774,6 @@ class RecentsPresenter(
         downloadManager.startDownloadNow(chapter)
     }
 
-    /**
-     * Mark the selected chapter list as read/unread.
-     * @param read whether to mark chapters as read or unread.
-     */
     fun markChapterRead(
         chapter: Chapter,
         read: Boolean,
@@ -916,17 +891,11 @@ class RecentsPresenter(
                 }
             }
             withContext(Dispatchers.Main) {
-                view?.showLists(recentItems, true)
+                view?.showLists(recentItems)
             }
         }
     }
 
-    // History
-
-    /**
-     * Reset last read of chapter to 0L
-     * @param history history belonging to chapter
-     */
     fun removeFromHistory(history: History) {
         presenterScope.launchIO {
             history.last_read = 0L
@@ -938,10 +907,6 @@ class RecentsPresenter(
         }
     }
 
-    /**
-     * Removes all chapters belonging to manga from history.
-     * @param mangaId id of manga
-     */
     fun removeAllFromHistory(mangaId: Long) {
         presenterScope.launchIO {
             val history = db.getHistoryByMangaId(mangaId).executeAsBlocking()

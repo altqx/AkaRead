@@ -1,6 +1,5 @@
 package app.akaread.data.image.coil
 
-import android.content.Context
 import android.widget.ImageView
 import androidx.palette.graphics.Palette
 import coil3.Image
@@ -22,7 +21,7 @@ open class LibraryMangaImageTarget(
 ) : ImageViewTarget(view) {
     override fun onError(error: Image?) {
         super.onError(error)
-        checkForCorruptedCover(view.context, manga)
+        checkForCorruptedCover(manga)
     }
 }
 
@@ -32,7 +31,6 @@ open class LibraryMangaImageTarget(
  * just [LibraryMangaImageTarget].
  */
 fun checkForCorruptedCover(
-    context: Context,
     manga: Manga,
 ) {
     if (!manga.favorite) return

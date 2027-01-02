@@ -205,7 +205,6 @@ import kotlin.math.min
 import kotlin.math.roundToLong
 import kotlin.time.Duration.Companion.seconds
 
-@SuppressLint("ResourceType")
 open class MainActivity : BaseActivity<MainActivityBinding>() {
     protected lateinit var router: Router
     private var recreatingForSettingsChange = false
@@ -235,8 +234,6 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         }
     private var continueSwitchingTabs = false
     private var shellActionModeCallback: ActionMode.Callback? = null
-    private var lastMenuSignature = ""
-    private var lastActionModeSignature = ""
 
     fun observeShellSyncRequests(): SharedFlow<Unit> = shellSyncRequests.asSharedFlow()
 
@@ -701,7 +698,6 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
 
         val content: ViewGroup = binding.mainContent
         DownloadJob.downloadFlow.onEach(::downloadStatusChanged).launchIn(lifecycleScope)
-        lifecycleScope
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setSupportActionBar(binding.toolbar)
         supportActionBar?.setDisplayShowCustomEnabled(true)
@@ -783,7 +779,6 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         }
 
         if (!router.hasRootController()) {
-            // Set start screen
             if (!handleIntentAction(intent)) {
                 goToStartingTab()
             }
@@ -956,7 +951,6 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         (router.backstack.lastOrNull()?.controller as? SettingsController)?.setTitle()
 
         if (savedInstanceState == null && this !is SearchActivity) {
-            // Reset Incognito Mode on relaunch
             preferences.incognitoMode().set(false)
 
             val previousVersionCode = preferences.lastVersionCode().get()
@@ -1088,19 +1082,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             (returnToStart && !isOnStartingTab())
     }
 
-    fun isOnStartingTab(): Boolean =
-        if (startingTab() == R.id.nav_recents) {
-            currentTabId() in
-                listOf(
-                    R.id.nav_summary,
-                    R.id.nav_ungrouped,
-                    R.id.nav_history,
-                    R.id.nav_updates,
-                    R.id.nav_recents,
-                )
-        } else {
-            startingTab() == currentTabId()
-        }
+    fun isOnStartingTab(): Boolean = startingTab() == currentTabId()
 
     // The nav view no longer keeps its selected id up to date, so go by what is on screen
     @IdRes
@@ -1360,7 +1342,6 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
             window?.decorView?.findViewById<View>(androidx.appcompat.R.id.action_mode_bar)?.isVisible = false
         }
         window?.decorView?.findViewById<View>(androidx.appcompat.R.id.action_mode_bar)?.isVisible = false
-        lastActionModeSignature = ""
         shellState.actionModeActive = actionMode != null
         syncActionModeSnapshot()
         reEnableBackPressedCallBack()
@@ -1492,7 +1473,6 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                         val url = result.release.downloadLink
                         val isBeta = result.release.preRelease == true
 
-                        // Create confirmation window
                         withContext(Dispatchers.Main) {
                             if (!isFinishing && !isDestroyed && ::router.isInitialized) {
                                 showNotificationPermissionPrompt()
@@ -2260,7 +2240,6 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {
         when (item.itemId) {
-            // Initialize option to open catalogue settings.
             R.id.action_more -> {
                 if (overflowDialog != null) return false
                 val overflowDialog = OverflowDialog(this)
@@ -2304,8 +2283,6 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
 
                 val extRect: Rect? = if (extraViewForUndo != null) Rect() else null
                 extraViewForUndo?.getGlobalVisibleRect(extRect)
-                // This way the snackbar will only be dismissed if
-                // the user clicks outside it.
                 if (canDismissSnackBar &&
                     !sRect.contains(ev.x.toInt(), ev.y.toInt()) &&
                     (extRect == null || !extRect.contains(ev.x.toInt(), ev.y.toInt()))
@@ -2344,10 +2321,6 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
      */
     fun currentIncognitoSourceId(): Long? = if (this::router.isInitialized) router.currentIncognitoSourceId() else null
 
-    /**
-     * Updates the toolbar incognito badge, taking into account both the global incognito
-     * toggle and any per-extension incognito state for the source currently on screen.
-     */
     private fun updateIncognitoBadge() {
         if (!isBindingInitialized) return
         val sourceId = currentIncognitoSourceId()
@@ -3115,27 +3088,23 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         if (title != shellState.actionModeTitle) {
             shellState.actionModeTitle = title
         }
-        if (lastActionModeSignature.isNotEmpty() && menuMatchesSnapshot(mode.menu, shellState.actionModeItems, excludeSearch = false)) {
+        if (menuMatchesSnapshot(mode.menu, shellState.actionModeItems, excludeSearch = false)) {
             return
         }
-        val items = menuSnapshotFrom(mode.menu, excludeSearch = false)
-        lastActionModeSignature = "synced"
-        shellState.actionModeItems = items
+        shellState.actionModeItems = menuSnapshotFrom(mode.menu, excludeSearch = false)
     }
 
     private fun refreshMenuSnapshot() {
         if (!isBindingInitialized) return
         val menu = currentToolbar?.menu ?: binding.toolbar.menu
-        if (lastMenuSignature.isNotEmpty() && menuMatchesSnapshot(menu, shellState.menuItems, excludeSearch = true)) {
+        if (menuMatchesSnapshot(menu, shellState.menuItems, excludeSearch = true)) {
             val hasSearch = currentSearchItem() != null
             if (hasSearch != shellState.hasSearch) {
                 shellState.hasSearch = hasSearch
             }
             return
         }
-        val items = menuSnapshotFrom(menu, excludeSearch = true)
-        lastMenuSignature = "synced"
-        shellState.menuItems = items
+        shellState.menuItems = menuSnapshotFrom(menu, excludeSearch = true)
         val hasSearch = currentSearchItem() != null
         if (hasSearch != shellState.hasSearch) {
             shellState.hasSearch = hasSearch
@@ -3400,9 +3369,6 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         // Matches AppCompat's unset ViewPropertyAnimator default (ValueAnimator.DURATION) used to fade mActionModeView
         private const val ACTION_MODE_FADE_DURATION = 300L
 
-        const val MAIN_ACTIVITY = "app.akaread.ui.main.MainActivity"
-
-        // Shortcut actions
         const val SHORTCUT_LIBRARY = "eu.kanade.tachiyomi.SHOW_LIBRARY"
         const val SHORTCUT_RECENTS = "eu.kanade.tachiyomi.SHOW_RECENTS"
         const val SHORTCUT_RECENTLY_UPDATED = "eu.kanade.tachiyomi.SHOW_RECENTLY_UPDATED"

@@ -60,11 +60,6 @@ class SettingsDownloadController : ComposeSettingsController() {
             preference {
                 key = Keys.downloadsDirectory
                 titleRes = R.string.download_location
-                onClick {
-                    if (activity != null) {
-                        DownloadDirectoriesDialog(this@SettingsDownloadController).show()
-                    }
-                }
 
                 preferences.downloadsDirectory().asImmediateFlowIn(viewScope) { path ->
                     val dir = UniFile.fromUri(context, path.toUri())
@@ -246,7 +241,6 @@ class SettingsDownloadController : ComposeSettingsController() {
                             Intent.FLAG_GRANT_WRITE_URI_PERMISSION
 
                     runCatching {
-                        @Suppress("NewApi")
                         context.contentResolver.takePersistableUriPermission(uri, flags)
                     }
 
@@ -298,7 +292,7 @@ class SettingsDownloadController : ComposeSettingsController() {
         private fun getExternalDirs(): List<File> {
             val defaultDir =
                 Environment.getExternalStorageDirectory().absolutePath +
-                    File.separator + activity.resources?.getString(R.string.app_name) +
+                    File.separator + activity.resources.getString(R.string.app_name) +
                     File.separator + "downloads"
 
             return mutableListOf(File(defaultDir)) +

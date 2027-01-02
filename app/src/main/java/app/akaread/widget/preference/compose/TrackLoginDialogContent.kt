@@ -16,7 +16,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
-import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
@@ -29,7 +28,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,8 +58,6 @@ fun TrackLoginDialogContent(
     modifier: Modifier = Modifier,
     @StringRes passwordLabelRes: Int? = null,
     isUriKeyboard: Boolean = false,
-    errorMessage: String? = null,
-    onDismiss: (() -> Unit)? = null,
 ) {
     var username by remember(initialUsername) { mutableStateOf(initialUsername) }
     var password by remember(initialPassword) { mutableStateOf(initialPassword) }
@@ -106,36 +102,6 @@ fun TrackLoginDialogContent(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-            }
-        }
-        if (!errorMessage.isNullOrBlank()) {
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.errorContainer,
-                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(top = 14.dp),
-            ) {
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.ErrorOutline,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = errorMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
             }
         }
         OutlinedTextField(
@@ -210,25 +176,11 @@ fun TrackLoginDialogContent(
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (onDismiss != null) {
-                TextButton(
-                    onClick = onDismiss,
-                    enabled = !isLoggingIn,
-                    shape = RoundedCornerShape(20.dp),
-                ) {
-                    Text(text = stringResource(android.R.string.cancel))
-                }
-            }
             Button(
                 onClick = { onLoginClick(username, password) },
                 enabled = !isLoggingIn,
                 shape = RoundedCornerShape(20.dp),
-                modifier =
-                    if (onDismiss == null) {
-                        Modifier.fillMaxWidth().height(46.dp)
-                    } else {
-                        Modifier.height(40.dp)
-                    },
+                modifier = Modifier.fillMaxWidth().height(46.dp),
             ) {
                 if (isLoggingIn) {
                     LoadingIndicator(

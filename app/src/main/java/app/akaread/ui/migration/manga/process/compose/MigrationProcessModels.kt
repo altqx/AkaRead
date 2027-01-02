@@ -15,7 +15,6 @@ data class BatchMigrationUiState(
     val total: Int = 0,
     val currentTitle: String = "",
     val isCopy: Boolean = false,
-    val failedCount: Int = 0,
 )
 
 data class MigrationProcessUiState(
@@ -25,7 +24,6 @@ data class MigrationProcessUiState(
     val doneCount: Int = 0,
     val totalCount: Int = 0,
     val allDone: Boolean = false,
-    val skippedCount: Int = 0,
     val batchMigration: BatchMigrationUiState? = null,
 )
 
@@ -33,12 +31,10 @@ data class MigrationProcessCardUi(
     val manga: Manga,
     val sourceName: String,
     val latestText: String,
-    val chapterCount: Int,
 )
 
 data class MigrationProcessRowUi(
     val mangaId: Long,
-    val status: Int,
     val from: MigrationProcessCardUi? = null,
     val to: MigrationProcessCardUi? = null,
     val hasResult: Boolean = false,

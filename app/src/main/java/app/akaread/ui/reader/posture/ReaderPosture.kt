@@ -58,9 +58,6 @@ sealed interface ReaderPosture {
         val hingeTopPx: Int,
         val hingeBottomPx: Int,
     ) : ReaderPosture {
-        val hingeHeightPx: Int
-            get() = (hingeBottomPx - hingeTopPx).coerceAtLeast(0)
-
         val topPaneHeightPx: Int
             get() = hingeTopPx.coerceAtLeast(0)
 

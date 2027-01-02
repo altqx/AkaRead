@@ -32,9 +32,6 @@ class CategoryPresenter(
 
     private var categories: List<Category> = emptyList()
 
-    /**
-     * Called when the presenter is created.
-     */
     fun getCategories() {
         if (categories.isNotEmpty()) {
             controller.setCategories(categories.map(::CategoryItem))
@@ -112,11 +109,6 @@ class CategoryPresenter(
         return true
     }
 
-    /**
-     * Deletes the given categories from the database.
-     *
-     * @param category The category to delete.
-     */
     fun deleteCategory(category: Category?) {
         val safeCategory = category ?: return
         categories = categories.filterNot { it.id == safeCategory.id }
@@ -133,11 +125,6 @@ class CategoryPresenter(
         }
     }
 
-    /**
-     * Reorders the given categories in the database.
-     *
-     * @param categories The list of categories to reorder.
-     */
     fun reorderCategories(categories: List<Category>) {
         val snapshot = categories.toList()
         scope.launch {
@@ -164,21 +151,12 @@ class CategoryPresenter(
         }
     }
 
-    /**
-     * Renames a category.
-     *
-     * @param category The category to rename.
-     * @param name The new name of the category.
-     */
     fun renameCategory(
         category: Category,
         name: String,
     ): Boolean {
         if (categoryExists(name, category.id)) {
             controller.onCategoryExistsError()
-            return false
-        }
-        if (name.isBlank()) {
             return false
         }
 

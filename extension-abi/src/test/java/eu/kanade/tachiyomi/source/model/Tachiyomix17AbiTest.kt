@@ -1,6 +1,5 @@
 package eu.kanade.tachiyomi.source.model
 
-import eu.kanade.tachiyomi.source.ResolvableSource
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.SourceMigrator
 import eu.kanade.tachiyomi.source.SourceMigrators
@@ -281,9 +280,6 @@ class Tachiyomix17AbiTest {
             assertEquals(manga, mixed.mangaProvider().invoke())
             assertEquals(listOf(chapter), mixed.chaptersProvider().invoke())
             assertEquals(listOf(manga), SMangaUpdate(manga, listOf(chapter), listOf(manga)).related?.invoke())
-
-            val resource: ResolvableSource.Resource = ResolvableSource.Resource.Manga(manga, chapter)
-            assertTrue(resource is ResolvableSource.Resource.Manga)
         }
 
     @Test

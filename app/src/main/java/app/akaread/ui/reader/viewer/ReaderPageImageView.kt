@@ -80,8 +80,6 @@ open class ReaderPageImageView
             }
         }
 
-        private var config: Config? = null
-
         var onImageLoaded: (() -> Unit)? = null
         var onImageLoadError: (() -> Unit)? = null
         var onScaleChanged: ((newScale: Float) -> Unit)? = null
@@ -113,7 +111,6 @@ open class ReaderPageImageView
             drawable: Drawable,
             config: Config,
         ) {
-            this.config = config
             if (drawable is Animatable) {
                 prepareAnimatedImageView()
                 setAnimatedImage(drawable, config)
@@ -141,7 +138,6 @@ open class ReaderPageImageView
             byteBuffer: ByteBuffer,
             config: Config,
         ) {
-            this.config = config
             prepareAnimatedImageView()
             setAnimatedImage(byteBuffer, config)
         }
@@ -208,7 +204,6 @@ open class ReaderPageImageView
                                 newCenter: PointF?,
                                 origin: Int,
                             ) {
-                                // Not used
                             }
                         },
                     )
@@ -219,7 +214,6 @@ open class ReaderPageImageView
         }
 
         protected fun SubsamplingScaleImageView.setupZoom(config: Config?) {
-            // 5x zoom
             maxScale = scale * MAX_ZOOM_SCALE
             setDoubleTapZoomScale(scale * 2)
 
@@ -309,7 +303,6 @@ open class ReaderPageImageView
             setOnImageEventListener(
                 object : SubsamplingScaleImageView.DefaultOnImageEventListener() {
                     override fun onReady() {
-                        // 5x zoom
                         setupZoom(config)
                         this@ReaderPageImageView.onNeedsLandscapeZoom()
                         this@ReaderPageImageView.onImageLoaded()

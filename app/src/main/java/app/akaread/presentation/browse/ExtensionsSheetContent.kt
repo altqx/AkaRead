@@ -313,8 +313,6 @@ data class ExtensionsSheetState(
     val selectedTab: ExtensionsSheetTab = ExtensionsSheetTab.INSTALLED,
     val updateCount: Int = 0,
     val availableBadgeCount: Int? = null,
-    val installedTabTitle: String? = null,
-    val availableTabTitle: String? = null,
     val query: String = "",
     val isLoading: Boolean = false,
     val installPrivately: Boolean = false,
@@ -350,13 +348,13 @@ fun ExtensionsSheetContent(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             ExtensionsFilterPill(
-                label = state.installedTabTitle ?: stringResource(R.string.installed),
+                label = stringResource(R.string.installed),
                 badgeCount = state.updateCount,
                 selected = state.selectedTab == ExtensionsSheetTab.INSTALLED,
                 onClick = { onTabSelected(ExtensionsSheetTab.INSTALLED) },
             )
             ExtensionsFilterPill(
-                label = state.availableTabTitle ?: "Available",
+                label = "Available",
                 badgeCount = state.availableBadgeCount ?: 0,
                 selected = state.selectedTab == ExtensionsSheetTab.AVAILABLE,
                 onClick = { onTabSelected(ExtensionsSheetTab.AVAILABLE) },
@@ -1013,7 +1011,6 @@ private fun previewExtensionsState() =
             ),
         selectedTab = ExtensionsSheetTab.INSTALLED,
         updateCount = 1,
-        availableTabTitle = "Available",
     )
 
 @Preview(name = "ExtensionsSheet", showBackground = true)

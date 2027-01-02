@@ -5,26 +5,19 @@ import android.text.Spannable
 import android.text.SpannableString
 import android.text.SpannableStringBuilder
 import android.text.Spanned
-import android.text.SpannedString
 import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
-import android.text.style.TextAppearanceSpan
 import androidx.annotation.ColorInt
-import androidx.annotation.StringRes
 import androidx.core.text.bold
 import androidx.core.text.buildSpannedString
 import androidx.core.text.color
-import androidx.core.text.inSpans
 import androidx.core.text.parseAsHtml
 import androidx.core.text.scale
 import androidx.core.text.superscript
 import app.akaread.R
 import app.akaread.util.system.getResourceColor
 import net.greypanther.natsort.CaseInsensitiveSimpleNaturalComparator
-import java.net.URI
-import java.net.URISyntaxException
 import java.util.Locale
-import kotlin.math.floor
 
 /**
  * Replaces the given string to have at most [count] characters using [replacement] at its end.
@@ -76,23 +69,6 @@ fun String.trimOrNull(): String? {
     return if (trimmed.isBlank()) null else trimmed
 }
 
-/**
- * Replaces the given string to have at most [count] characters using [replacement] near the center.
- * If [replacement] is longer than [count] an exception will be thrown when `length > count`.
- */
-fun String.truncateCenter(
-    count: Int,
-    replacement: String = "...",
-): String {
-    if (length <= count) {
-        return this
-    }
-
-    val pieceLength: Int = floor((count - replacement.length).div(2.0)).toInt()
-
-    return "${take(pieceLength)}$replacement${takeLast(pieceLength)}"
-}
-
 fun String.capitalizeWords(): String {
     val firstReplace =
         split(" ").joinToString(" ") {
@@ -135,23 +111,6 @@ fun String.highlightText(
     return wordToSpan
 }
 
-fun String.asButton(
-    context: Context,
-    disabled: Boolean = false,
-): SpannedString =
-    buildSpannedString {
-        val buttonSpan: SpannableStringBuilder.() -> Unit = {
-            inSpans(
-                TextAppearanceSpan(context, R.style.TextAppearance_Tachiyomi_Button),
-            ) { append(this@asButton) }
-        }
-        if (disabled) {
-            color(context.getColor(R.color.material_on_surface_disabled), buttonSpan)
-        } else {
-            buttonSpan()
-        }
-    }
-
 fun String.indexesOf(
     substr: String,
     ignoreCase: Boolean = true,
@@ -173,27 +132,6 @@ fun String.withColor(
     @ColorInt colorInt: Int,
 ) = buildSpannedString { color(colorInt) { append(this@withColor) } }
 
-fun String.withSubtitle(
-    context: Context,
-    @StringRes subtitleRes: Int,
-) = withSubtitle(context, context.getString(subtitleRes))
-
-fun String.withSubtitle(subtitle: Spanned): Spanned = SpannableStringBuilder(this + "\n").append(subtitle)
-
-fun String.withSubtitle(
-    context: Context,
-    subtitle: String,
-): Spanned {
-    val spannable = SpannableStringBuilder(this + "\n" + subtitle)
-    spannable.setSpan(
-        ForegroundColorSpan(context.getResourceColor(android.R.attr.textColorSecondary)),
-        this.length + 1,
-        spannable.length,
-        Spannable.SPAN_EXCLUSIVE_EXCLUSIVE,
-    )
-    return spannable
-}
-
 fun String.addBetaTag(
     context: Context,
     useSuperScript: Boolean = true,
@@ -210,21 +148,6 @@ fun String.addBetaTag(
 }
 
 fun String.toNormalized(): String = replace('’', '\'').replace('`', '\'')
-
-fun String.getUrlWithoutDomain(): String =
-    try {
-        val uri = URI(this.replace(" ", "%20"))
-        var out = uri.path
-        if (uri.query != null) {
-            out += "?" + uri.query
-        }
-        if (uri.fragment != null) {
-            out += "#" + uri.fragment
-        }
-        out
-    } catch (e: URISyntaxException) {
-        this
-    }
 
 /**
  * HTML-decode the string

@@ -66,7 +66,6 @@ ExpandedAppBarLayout@JvmOverloads
 
         var compactSearchMode = false
 
-        /** Defines how the toolbar layout should be */
         private var toolbarMode = ToolbarState.EXPANDED
             set(value) {
                 field = value
@@ -390,10 +389,10 @@ ExpandedAppBarLayout@JvmOverloads
             }
             // If toolbar is expanded, we want to fade out the big view, then later the main toolbar
             val alpha =
-                (bigHeight + newY * 2) / (bigHeight) + 0.45f // (realHeight.toFloat() + newY * 5) / realHeight.toFloat() + .33f
+                (bigHeight + newY * 2) / (bigHeight) + 0.45f
             bigView?.alpha = MathUtils.clamp(if (alpha.isNaN()) 1f else alpha, 0f, 1f)
-            val toolbarTextView = mainToolbar?.toolbarTitle ?: return
-            toolbarTextView.setTextColorAlpha(
+            val mainToolbar = mainToolbar ?: return
+            mainToolbar.toolbarTitle.setTextColorAlpha(
                 (
                     MathUtils.clamp(
                         (1 - ((if (alpha.isNaN()) 1f else alpha) + 0.95f)) * 2,
@@ -402,7 +401,6 @@ ExpandedAppBarLayout@JvmOverloads
                     ) * 255
                 ).roundToInt(),
             )
-            val mainToolbar = mainToolbar ?: return
             mainToolbar.alpha =
                 MathUtils.clamp(
                     (mainToolbar.bottom + mainToolbar.translationY + y - paddingTop) / mainToolbar.height,
@@ -444,13 +442,13 @@ ExpandedAppBarLayout@JvmOverloads
         ): Float {
             val halfWay = compactAppBarHeight / 2
             val shortAnimationDuration =
-                resources?.getInteger(
+                resources.getInteger(
                     if (toolbarMode != ToolbarState.EXPANDED) {
                         android.R.integer.config_shortAnimTime
                     } else {
                         android.R.integer.config_longAnimTime
                     },
-                ) ?: 0
+                )
             val realHeight = preLayoutHeightWhileSearching + paddingTop
             val closerToTop = abs(y) > realHeight - halfWay
             val atTop = !(scrollView as View).canScrollVertically(-1)
@@ -470,13 +468,15 @@ ExpandedAppBarLayout@JvmOverloads
                     animate()
                         .y(lastY)
                         .setDuration(shortAnimationDuration.toLong())
-                yAnimator?.setUpdateListener {
-                    if (controller?.isControllerVisible == true) {
-                        updateAppBarAfterY(scrollView, false)
-                        callback?.invoke()
-                    }
-                }
-                yAnimator?.start()
+                        .apply {
+                            setUpdateListener {
+                                if (controller?.isControllerVisible == true) {
+                                    updateAppBarAfterY(scrollView, false)
+                                    callback?.invoke()
+                                }
+                            }
+                            start()
+                        }
                 useSearchToolbarForMenu(true)
                 lastY
             } else {

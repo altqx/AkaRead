@@ -15,7 +15,6 @@ import app.akaread.data.track.model.TrackSearch
 import app.akaread.data.track.parseMangaUpdatesId
 import app.akaread.data.track.updateNewTrackInfo
 import eu.kanade.tachiyomi.network.HttpException
-import kotlinx.coroutines.CancellationException
 
 class MangaUpdates(
     private val context: Context,
@@ -120,8 +119,6 @@ class MangaUpdates(
             val (series, rating) = api.getSeriesListItem(track)
             track.copyFrom(series, rating)
             update(track)
-        } catch (e: CancellationException) {
-            throw e
         } catch (e: HttpException) {
             if (e.code == 404) {
                 track.score = 0f

@@ -92,7 +92,6 @@ import app.akaread.ui.main.compose.blurBarBackground
 import app.akaread.ui.main.compose.blurBarSource
 import app.akaread.ui.main.compose.slideBlurBarVertically
 import app.akaread.util.view.numberOfRowsForValue
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlin.math.roundToInt
 

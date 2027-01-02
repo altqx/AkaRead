@@ -8,11 +8,6 @@ import app.akaread.data.preference.PreferencesHelper
 import app.akaread.extension.util.ExtensionInstaller
 import app.akaread.ui.extension.ExtensionAdapter.OnButtonClickListener
 
-/**
- * Adapter that holds the catalogue cards.
- *
- * @param listener instance of [OnButtonClickListener].
- */
 class ExtensionAdapter(
     val listener: OnButtonClickListener,
 ) : FlexibleAdapter<IFlexible<*>>(null, listener, true) {

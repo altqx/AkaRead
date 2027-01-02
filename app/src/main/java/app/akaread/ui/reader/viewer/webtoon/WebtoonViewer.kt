@@ -78,29 +78,14 @@ class WebtoonViewer(
      */
     val recycler = WebtoonRecyclerView(activity)
 
-    /**
-     * Frame containing the recycler view.
-     */
     private val frame = WebtoonFrame(activity)
 
-    /**
-     * Layout manager of the recycler view.
-     */
     private val layoutManager = WebtoonLayoutManager(activity)
 
-    /**
-     * Adapter of the recycler view.
-     */
     private val adapter = WebtoonAdapter(this)
 
-    /**
-     * Distance to scroll when the user taps on one side of the recycler view.
-     */
     private var scrollDistance = activity.resources.displayMetrics.heightPixels * 3 / 4
 
-    /**
-     * Currently active item. It can be a chapter page or a chapter transition.
-     */
     private var currentPage: Any? = null
 
     /**
@@ -239,18 +224,13 @@ class WebtoonViewer(
     }
 
     private fun checkAllowPreload(page: ReaderPage?): Boolean {
-        // Page is transition page - preload allowed
         page ?: return true
 
-        // Initial opening - preload allowed
         currentPage ?: return true
 
         val nextItem = adapter.items.getOrNull(adapter.items.size - 1)
         val nextChapter = (nextItem as? ChapterTransition.Next)?.to ?: (nextItem as? ReaderPage)?.chapter
 
-        // Allow preload for
-        // 1. Going between pages of same chapter
-        // 2. Next chapter page
         return when (page.chapter) {
             (currentPage as? ReaderPage)?.chapter -> true
             nextChapter -> true
@@ -272,10 +252,6 @@ class WebtoonViewer(
         scope.cancel()
     }
 
-    /**
-     * Called from the RecyclerView listener when a [page] is marked as active. It notifies the
-     * activity of the change and requests the preload of the next chapter if this is the last page.
-     */
     private fun onPageSelected(
         page: ReaderPage,
         allowPreload: Boolean,
@@ -284,7 +260,6 @@ class WebtoonViewer(
 
         val pages = page.chapter.pages ?: return
         Timber.d("onReaderPageSelected: ${page.number}/${pages.size}")
-        // Preload next chapter once we're within the last 5 pages of the current chapter
         val inPreloadRange = pages.size - page.number < 5
         if (inPreloadRange && allowPreload && page.chapter == adapter.currentChapter) {
             Timber.d("Request preload next chapter because we're at page ${page.number} of ${pages.size}")
@@ -297,10 +272,6 @@ class WebtoonViewer(
         }
     }
 
-    /**
-     * Called from the RecyclerView listener when a [transition] is marked as active. It requests the
-     * preload of the destination chapter of the transition.
-     */
     private fun onTransitionSelected(transition: ChapterTransition) {
         Timber.d("onTransitionSelected: $transition")
         val toChapter = transition.to
@@ -718,11 +689,9 @@ class WebtoonViewer(
                 }
             }
 
-            // Gamepad shoulder buttons scroll up/down.
             KeyEvent.KEYCODE_BUTTON_L1 -> if (isInitialDown) moveToPrevious()
             KeyEvent.KEYCODE_BUTTON_R1 -> if (isInitialDown) moveToNext()
 
-            // Gamepad X/Y zoom the recycler in/out, repeating while held.
             KeyEvent.KEYCODE_BUTTON_Y -> if (isDown) zoomIn()
             KeyEvent.KEYCODE_BUTTON_X -> if (isDown) zoomOut()
             else -> return false
@@ -799,10 +768,6 @@ class WebtoonViewer(
             }
     }
 
-    /**
-     * Notifies adapter of changes around the current page to trigger a relayout in the recycler.
-     * Used when an image configuration is changed.
-     */
     private fun refreshAdapter() {
         val position = layoutManager.findLastEndVisibleItemPosition()
         val start = max(0, position - 3)

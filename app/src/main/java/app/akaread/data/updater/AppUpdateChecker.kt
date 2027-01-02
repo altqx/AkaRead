@@ -44,7 +44,6 @@ class AppUpdateChecker(
                                     githubReleases.take(10).filter {
                                         !it.downloadLinkOrNull.isNullOrBlank() && isNewVersion(it.version)
                                     }
-                                // Check if any of the latest versions are newer than the current version
                                 val release =
                                     releases
                                         .maxWithOrNull { r1, r2 ->

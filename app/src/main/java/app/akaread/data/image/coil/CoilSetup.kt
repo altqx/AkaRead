@@ -13,7 +13,6 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.allowHardware
 import coil3.request.allowRgb565
 import coil3.request.crossfade
-import eu.kanade.tachiyomi.network.NetworkHelper
 import app.akaread.di.AppGraph
 
 class CoilSetup(
@@ -58,7 +57,6 @@ internal object CoilDiskCache {
     fun get(context: Context): DiskCache =
         instance ?: run {
             val safeCacheDir = context.cacheDir.apply { mkdirs() }
-            // Create the singleton disk cache instance.
             DiskCache
                 .Builder()
                 .directory(safeCacheDir.resolve(FOLDER_NAME))

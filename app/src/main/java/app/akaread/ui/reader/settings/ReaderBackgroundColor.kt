@@ -18,8 +18,6 @@ enum class ReaderBackgroundColor(
     val isSmartColor get() = this == SMART_PAGE || this == SMART_THEME
 
     companion object {
-        fun indexFromPref(preference: Int) = entries.indexOf(fromPreference(preference))
-
         fun fromPreference(preference: Int): ReaderBackgroundColor = entries.find { it.prefValue == preference } ?: SMART_PAGE
     }
 }

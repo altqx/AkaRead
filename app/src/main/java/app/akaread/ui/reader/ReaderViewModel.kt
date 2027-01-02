@@ -105,9 +105,6 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.util.Date
 
-/**
- * Presenter used by the activity to perform background operations.
- */
 class ReaderViewModel(
     private val savedState: SavedStateHandle = SavedStateHandle(),
     private val db: DatabaseHelper = AppGraph.get().databaseHelper,
@@ -213,8 +210,6 @@ class ReaderViewModel(
         chaptersForReader.sortedWith(chapterSort.sortComparator(true)).map(::ReaderChapter)
     }
 
-    private var chapterItems = emptyList<ReaderChapterItem>()
-
     private var hasTrackers: Boolean = false
 
     @Volatile
@@ -234,7 +229,6 @@ class ReaderViewModel(
 
     init {
         var secondRun = false
-        // To save state
         state
             .map { it.viewerChapters?.currChapter }
             .distinctUntilChanged()
@@ -293,15 +287,8 @@ class ReaderViewModel(
         }
     }
 
-    /**
-     * Whether this presenter is initialized yet.
-     */
     fun needsInit(): Boolean = manga == null
 
-    /**
-     * Initializes this presenter with the given [mangaId] and [initialChapterId]. This method will
-     * fetch the manga from the database and initialize the initial chapter.
-     */
     suspend fun tryArchivePassphrase(
         password: CharArray,
         saveForArchive: Boolean = false,
@@ -424,7 +411,6 @@ class ReaderViewModel(
                     loadChapter(loader!!, chapterList.first { chapterId == it.chapter.id })
                     Result.success(true)
                 } else {
-                    // Unlikely but okay
                     Result.success(false)
                 }
             } catch (e: Throwable) {
@@ -438,37 +424,34 @@ class ReaderViewModel(
 
     suspend fun getChapters(): List<ReaderChapterItem> {
         val manga = manga ?: return emptyList()
-        chapterItems =
-            withContext(Dispatchers.IO) {
-                pendingChapterProgressJob?.join()
-                val chapterSort = ChapterSort(manga, chapterFilter, preferences)
-                val dbChapters = db.getChapters(manga).executeAsBlocking()
-                val currentChapter = getCurrentChapter()?.chapter
-                val currentId = currentChapter?.id ?: chapterId
-                val sorted =
-                    chapterSort.getChaptersSorted(
-                        dbChapters,
-                        filterForReader = true,
-                        currentChapter = currentChapter,
-                    )
-                val visible =
-                    if (isOfflineSession && manga.source != LocalSource.ID) {
-                        sorted.filter { ch ->
-                            ch.id == currentId || downloadManager.isChapterDownloaded(ch, manga, skipCache = false)
-                        }
-                    } else {
-                        sorted
+        return withContext(Dispatchers.IO) {
+            pendingChapterProgressJob?.join()
+            val chapterSort = ChapterSort(manga, chapterFilter, preferences)
+            val dbChapters = db.getChapters(manga).executeAsBlocking()
+            val currentChapter = getCurrentChapter()?.chapter
+            val currentId = currentChapter?.id ?: chapterId
+            val sorted =
+                chapterSort.getChaptersSorted(
+                    dbChapters,
+                    filterForReader = true,
+                    currentChapter = currentChapter,
+                )
+            val visible =
+                if (isOfflineSession && manga.source != LocalSource.ID) {
+                    sorted.filter { ch ->
+                        ch.id == currentId || downloadManager.isChapterDownloaded(ch, manga, skipCache = false)
                     }
-                visible.map {
-                    ReaderChapterItem(
-                        it,
-                        manga,
-                        it.id == currentId,
-                    )
+                } else {
+                    sorted
                 }
+            visible.map {
+                ReaderChapterItem(
+                    it,
+                    manga,
+                    it.id == currentId,
+                )
             }
-
-        return chapterItems
+        }
     }
 
     fun canLoadUrl(uri: Uri): Boolean {
@@ -657,7 +640,7 @@ class ReaderViewModel(
         Timber.d("Loading adjacent ${chapter.chapter.url}")
         var lastPage: Int? = if (chapter.chapter.pages_left <= 1) 0 else chapter.chapter.last_page_read
         chapter.requestedPageScrollFraction =
-            if (lastPage == 0 && chapter.chapter.pages_left <= 1) {
+            if (chapter.chapter.pages_left <= 1) {
                 0f
             } else if (!chapter.chapter.read) {
                 chapter.chapter.last_page_scroll_fraction.coerceIn(0f, 1f)
@@ -669,7 +652,7 @@ class ReaderViewModel(
             withIOContext {
                 loadChapter(loader, chapter)
             }
-            if (lastPage == 0 && chapter.chapter.pages_left <= 1) {
+            if (chapter.chapter.pages_left <= 1) {
                 chapter.requestedPageScrollFraction = 0f
             }
         } catch (e: Throwable) {
@@ -795,7 +778,6 @@ class ReaderViewModel(
         if (pageChanged && selectedChapter == currentChapters.currChapter) {
             outlierSessionTracker.onPageSelected(page.index)
         }
-        // Save last page read and mark as read if needed
         selectedChapter.chapter.last_page_read = page.index
         if (pageChanged && selectedChapter.requestedPage != page.index) {
             selectedChapter.chapter.last_page_scroll_fraction = 0f
@@ -1854,7 +1836,6 @@ class ReaderViewModel(
                         val context = AppGraph.get().application
                         coverCache.deleteFromCache(manga)
                         LocalSource.updateCover(context, manga, stream())
-                        R.string.cover_updated
                         SetAsCoverResult.Success
                     } else {
                         if (manga.favorite) {
@@ -1940,7 +1921,6 @@ class ReaderViewModel(
         val manga: Manga? = null,
         val viewerChapters: ViewerChapters? = null,
         val isLoadingAdjacentChapter: Boolean = false,
-        val lastPage: Int? = null,
     )
 
     sealed class Event {

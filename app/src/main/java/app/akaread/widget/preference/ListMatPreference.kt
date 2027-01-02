@@ -1,6 +1,5 @@
 package app.akaread.widget.preference
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.util.AttributeSet
@@ -62,7 +61,6 @@ open class ListMatPreference
                 setListItems()
             }
 
-        @SuppressLint("CheckResult")
         open fun MaterialAlertDialogBuilder.setListItems() {
             val count = minOf(entries.size, entryValues.size)
             val safeEntries = entries.take(count)

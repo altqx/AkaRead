@@ -12,12 +12,10 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.IBinder
 import androidx.core.content.ContextCompat
-import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import app.akaread.BuildConfig
 import app.akaread.R
 import app.akaread.extension.shizuku.IShellInterface
 import app.akaread.extension.shizuku.ShellInterface
-import app.akaread.extension.util.ExtensionInstaller.Companion.EXTRA_DOWNLOAD_ID
 import app.akaread.util.system.isPackageInstalled
 import app.akaread.di.fromAppGraph
 import kotlinx.coroutines.CoroutineScope
@@ -39,7 +37,6 @@ class ShizukuInstaller(
     private var waitingInstall: Entry? = null
     private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var receiverRegistered = false
-    private var cancelReceiverRegistered = false
 
     // Raw shell execution via Shizuku.newProcess was removed upstream (made private) in
     // shizuku-api 13.1.x, so installs now go through a bound UserService that talks to the
@@ -97,17 +94,6 @@ class ShizukuInstaller(
             }
         }
 
-    private val cancelReceiver =
-        object : BroadcastReceiver() {
-            override fun onReceive(
-                context: Context,
-                intent: Intent,
-            ) {
-                val downloadId = intent.getLongExtra(EXTRA_DOWNLOAD_ID, -1).takeIf { it >= 0 } ?: return
-                cancelQueue(downloadId)
-            }
-        }
-
     data class Entry(
         val downloadId: Long,
         val pkgName: String,
@@ -121,8 +107,6 @@ class ShizukuInstaller(
             Timber.d("Shizuku was killed prematurely")
             finishedQueue(this)
         }
-
-    fun isInQueue(pkgName: String) = synchronized(queueLock) { queue.any { it.pkgName == pkgName } }
 
     private val shizukuPermissionListener =
         object : Shizuku.OnRequestPermissionResultListener {
@@ -156,12 +140,6 @@ class ShizukuInstaller(
             )
             receiverRegistered = true
 
-            LocalBroadcastManager.getInstance(context).registerReceiver(
-                cancelReceiver,
-                IntentFilter(ACTION_CANCEL_INSTALL),
-            )
-            cancelReceiverRegistered = true
-
             require(Shizuku.pingBinder() && (context.isPackageInstalled(shizukuPkgName) || Sui.isSui())) {
                 context.getString(R.string.ext_installer_shizuku_stopped)
             }
@@ -194,12 +172,6 @@ class ShizukuInstaller(
         }
     }
 
-    /**
-     * Checks the queue. The provided service will be stopped if the queue is empty.
-     * Will not be run when not ready.
-     *
-     * @see ready
-     */
     fun checkQueue() {
         val nextEntry: Entry?
         val shouldFinish: Boolean
@@ -225,11 +197,6 @@ class ShizukuInstaller(
         }
     }
 
-    /**
-     * Tells the queue to continue processing the next entry and updates the install step
-     * of the completed entry ([waitingInstall]) to [ExtensionManager].
-     * @see waitingInstall
-     */
     fun continueQueue(succeeded: Boolean) {
         val completedEntry =
             synchronized(queueLock) {
@@ -241,12 +208,6 @@ class ShizukuInstaller(
         }
     }
 
-    /**
-     * Add an item to install queue.
-     *
-     * @param downloadId Download ID as known by [ExtensionManager]
-     * @param uri Uri of APK to install
-     */
     fun addToQueue(
         downloadId: Long,
         pkgName: String,
@@ -257,32 +218,6 @@ class ShizukuInstaller(
         }
         checkQueue()
     }
-
-    /**
-     * Cancels queue for the provided download ID if exists.
-     *
-     * @param downloadId Download ID as known by [ExtensionManager]
-     */
-    private fun cancelQueue(downloadId: Long) {
-        val cancelled =
-            synchronized(queueLock) {
-                val active = waitingInstall
-                val target = queue.find { it.downloadId == downloadId }
-                if (target != null && target != active) {
-                    queue.remove(target)
-                    target
-                } else {
-                    null
-                }
-            }
-        if (cancelled != null) {
-            extensionManager.setInstallationResult(cancelled.downloadId, false)
-        }
-    }
-
-    fun cancelEntry(entry: Entry): Boolean = getActiveEntry() != entry
-
-    fun getActiveEntry(): Entry? = synchronized(queueLock) { waitingInstall }
 
     fun onDestroy() {
         Shizuku.removeBinderDeadListener(shizukuDeadListener)
@@ -299,10 +234,6 @@ class ShizukuInstaller(
             runCatching { context.unregisterReceiver(installResultReceiver) }
         }
         ioScope.cancel()
-        if (cancelReceiverRegistered) {
-            cancelReceiverRegistered = false
-            runCatching { LocalBroadcastManager.getInstance(context).unregisterReceiver(cancelReceiver) }
-        }
         val active: Entry?
         val remaining: List<Entry>
         synchronized(queueLock) {
@@ -324,7 +255,6 @@ class ShizukuInstaller(
         const val downloadLink = "https://shizuku.rikka.app/download"
         private const val SHIZUKU_PERMISSION_REQUEST_CODE = 14045
         private const val ACTION_INSTALL_RESULT = "${BuildConfig.APPLICATION_ID}.ACTION_SHIZUKU_INSTALL_RESULT"
-        private const val ACTION_CANCEL_INSTALL = "${BuildConfig.APPLICATION_ID}.ACTION_SHIZUKU_CANCEL_INSTALL"
 
         fun isShizukuRunning(): Boolean = Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
     }

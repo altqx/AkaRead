@@ -51,9 +51,6 @@ class ReaderTransitionView
             missingChapterWarning(transition)
         }
 
-        /**
-         * Binds a previous chapter transition on this view and subscribes to the page load status.
-         */
         private fun bindPrevChapterTransition(
             transition: ChapterTransition,
             downloadManager: DownloadManager,
@@ -84,9 +81,6 @@ class ReaderTransitionView
             }
         }
 
-        /**
-         * Binds a next chapter transition on this view and subscribes to the load status.
-         */
         private fun bindNextChapterTransition(
             transition: ChapterTransition,
             downloadManager: DownloadManager,

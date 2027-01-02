@@ -166,10 +166,7 @@ class StatsDetailsPresenter(
         statisticDataJob = null
     }
 
-    /**
-     * Get the data of the selected stat
-     */
-    fun getStatisticData(keepAdapter: Boolean = false) {
+    fun getStatisticData() {
         val stat = selectedStat ?: return
         val sort = selectedStatsSort ?: return
 
@@ -232,7 +229,7 @@ class StatsDetailsPresenter(
                         historyByDayAndManga = groupedHistory
                     }
                     currentStats = computedStats
-                    view?.updateStats(keepAdapter = keepAdapter)
+                    view?.updateStats()
                 }
             }
     }
@@ -531,9 +528,6 @@ class StatsDetailsPresenter(
         return stats
     }
 
-    /**
-     * Filter the stat data according to the chips selected
-     */
     private fun List<LibraryManga>.filterByChip(snapshot: StatsQuerySnapshot): List<LibraryManga> =
         this
             .filterByCategory(snapshot, snapshot.stat == Stats.CATEGORY)
@@ -639,11 +633,6 @@ class StatsDetailsPresenter(
         }
     }
 
-    private fun Manga.getTags(): List<String> = genres
-
-    /**
-     * Get language name of a manga
-     */
     private fun LibraryManga.getLanguage(): String {
         val code =
             if (isLocal()) {
@@ -654,9 +643,6 @@ class StatsDetailsPresenter(
         return LocaleHelper.getDisplayName(code)
     }
 
-    /**
-     * Get mean score rounded to two decimal of a list of manga
-     */
     private fun List<LibraryManga>.getMeanScoreRounded(): Double? {
         val mangaTracks = this.map { it to getTracks(it) }
         val scoresList =
@@ -666,9 +652,6 @@ class StatsDetailsPresenter(
         return if (scoresList.isEmpty()) null else scoresList.average().roundToTwoDecimal()
     }
 
-    /**
-     * Get mean score rounded to int of a single manga
-     */
     private fun LibraryManga.getMeanScoreToInt(): Int? {
         val mangaTracks = getTracks(this)
         val scoresList =
@@ -678,9 +661,6 @@ class StatsDetailsPresenter(
         return if (scoresList.isEmpty()) null else scoresList.average().roundToInt().coerceIn(1..10)
     }
 
-    /**
-     * Get mean score of a tracker
-     */
     private fun List<Track?>.getMeanScoreByTracker(): Double? {
         val scoresList =
             this
@@ -689,9 +669,6 @@ class StatsDetailsPresenter(
         return if (scoresList.isEmpty()) null else scoresList.average()
     }
 
-    /**
-     * Convert the score to a 10 point score
-     */
     private fun Track.get10PointScore(): Float? {
         val service = trackManager.getService(this.sync_id)
         return service?.get10PointScore(this.score)
@@ -732,9 +709,6 @@ class StatsDetailsPresenter(
         return sumOf { manga -> manga.id?.let { statsMap[it]?.totalReadDuration } ?: 0L }
     }
 
-    /**
-     * Get the manga and history grouped by day during the selected period
-     */
     fun getMangaHistoryGroupedByDay(): Map<Calendar, List<MangaChapterHistory>> =
         getMangaHistoryGroupedByDay(startDate.timeInMillis, endDate.timeInMillis, daysRange)
 
@@ -793,9 +767,6 @@ class StatsDetailsPresenter(
         return ChronoUnit.DAYS.between(start, end) + 1
     }
 
-    /**
-     * Update the start date and end date according to time selected
-     */
     fun updateReadDurationPeriod(
         startMillis: Long,
         endMillis: Long,

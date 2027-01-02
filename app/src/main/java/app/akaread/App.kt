@@ -1,6 +1,5 @@
 package app.akaread
 
-import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
@@ -76,7 +75,6 @@ open class App :
 
     private val latestOnlineSources = AtomicReference<List<HttpSource>>(emptyList())
 
-    @SuppressLint("LaunchActivityFromNotification")
     override fun onCreate() {
         super<Application>.onCreate()
         ExtensionSafeMode.markProcessStarted()
@@ -203,7 +201,6 @@ open class App :
             }
         }
 
-        // Show notification to disable Incognito Mode when it's enabled
         var wasIncognitoEnabled = false
         preferences
             .incognitoMode()

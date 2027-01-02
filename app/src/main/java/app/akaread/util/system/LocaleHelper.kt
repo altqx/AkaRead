@@ -6,9 +6,6 @@ import app.akaread.R
 import app.akaread.ui.source.SourcePresenter
 import java.util.Locale
 
-/**
- * Utility class to change the application's language in runtime.
- */
 object LocaleHelper {
     /**
      * Returns Display name of a string language code
@@ -44,9 +41,6 @@ object LocaleHelper {
         return locale.getDisplayName(locale).replaceFirstChar { it.uppercase(locale) }
     }
 
-    /**
-     * Return Locale from string language code
-     */
     private fun getLocale(lang: String): Locale {
         val sp = lang.split("_", "-")
         return when (sp.size) {

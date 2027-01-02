@@ -679,7 +679,6 @@ class ChapterDiscussionService(
         data class AniListMediaMatch(
             val id: Long,
             val malId: Long? = null,
-            val romajiTitle: String? = null,
         )
 
         data class MalMangaMatch(
@@ -819,7 +818,7 @@ class ChapterDiscussionService(
                     val exact = titles.any { normalizeTitle(it) == target }
                     val related = exact || titles.any { titlesLooselyMatch(it, target, simpleTarget) }
                     Candidate(
-                        match = AniListMediaMatch(id = id, malId = malId, romajiTitle = romaji),
+                        match = AniListMediaMatch(id = id, malId = malId),
                         popularity = popularity,
                         exact = exact,
                         related = related,
@@ -1063,12 +1062,6 @@ class ChapterDiscussionService(
             )
         }
 
-        fun parseMangaDexMangaSearchMatch(
-            payload: String,
-            seriesTitle: String,
-            json: Json = DEFAULT_JSON,
-        ): String? = parseMangaDexMangaSearchMatchDetails(payload, seriesTitle, json)?.uuid
-
         fun parseMangaDexMangaSearchMatchDetails(
             payload: String,
             seriesTitle: String,
@@ -1139,11 +1132,6 @@ class ChapterDiscussionService(
                     MangaDexChapterMeta(uuid = id, translatedLanguage = lang, title = title)
                 }.distinctBy { it.uuid }
         }
-
-        fun parseMangaDexFeedChapterUuids(
-            payload: String,
-            json: Json = DEFAULT_JSON,
-        ): List<String> = parseMangaDexFeedChapters(payload, json).map { it.uuid }
 
         fun parseMangaDexForumSearchHtml(
             html: String,

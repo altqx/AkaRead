@@ -16,8 +16,7 @@ abstract class BaseCoroutineController<VB : ViewBinding, PS : BaseCoroutinePrese
         presenter.onCreate()
     }
 
-    @Suppress("UNCHECKED_CAST")
-    private fun <View> BaseCoroutinePresenter<View>.takeView(view: Any) = attachView(view as? View)
+    private fun <V> BaseCoroutinePresenter<V>.takeView(view: Any) = attachView(view as? V)
 
     override fun onDestroy() {
         super.onDestroy()

@@ -13,7 +13,6 @@ import app.akaread.core.database.dao.StubSourceDao
 import app.akaread.core.database.dao.TrackDao
 import app.akaread.core.database.entity.MangaEntity
 import app.akaread.data.database.DatabaseHelper
-import app.akaread.data.database.models.Manga
 import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject

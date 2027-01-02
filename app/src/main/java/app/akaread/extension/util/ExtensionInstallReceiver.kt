@@ -55,10 +55,6 @@ internal class ExtensionInstallReceiver(
             addDataScheme("package")
         }
 
-    /**
-     * Called when one of the events of the [filter] is received. When the package is an extension,
-     * it's loaded in background and it notifies the [listener] when finished.
-     */
     override fun onReceive(
         context: Context,
         intent: Intent?,
@@ -99,19 +95,8 @@ internal class ExtensionInstallReceiver(
         }
     }
 
-    /**
-     * Returns true if this package is performing an update.
-     *
-     * @param intent The intent that triggered the event.
-     */
     private fun isReplacing(intent: Intent): Boolean = intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
 
-    /**
-     * Returns the extension triggered by the given intent.
-     *
-     * @param context The application context.
-     * @param intent The intent containing the package name of the extension.
-     */
     private suspend fun getExtensionFromIntent(
         context: Context,
         intent: Intent?,
@@ -127,9 +112,6 @@ internal class ExtensionInstallReceiver(
             .await()
     }
 
-    /**
-     * Returns the package name of the installed, updated or removed application.
-     */
     private fun getPackageNameFromIntent(intent: Intent?): String? {
         return intent?.data?.encodedSchemeSpecificPart ?: return null
     }

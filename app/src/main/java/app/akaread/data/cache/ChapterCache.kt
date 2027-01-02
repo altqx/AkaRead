@@ -19,13 +19,6 @@ class ChapterCache(
     preferences: PreferencesHelper = AppGraph.get().preferencesHelper,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
-    companion object {
-        const val PARAMETER_CACHE_DIRECTORY = ChapterDiskCache.PARAMETER_CACHE_DIRECTORY
-        const val PARAMETER_APP_VERSION = ChapterDiskCache.PARAMETER_APP_VERSION
-        const val PARAMETER_VALUE_COUNT = ChapterDiskCache.PARAMETER_VALUE_COUNT
-        const val PARAMETER_CACHE_SIZE = ChapterDiskCache.PARAMETER_CACHE_SIZE
-    }
-
     private val delegate =
         ChapterDiskCache(
             context = context,

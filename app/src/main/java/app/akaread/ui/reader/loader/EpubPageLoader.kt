@@ -12,9 +12,6 @@ import java.io.IOException
 class EpubPageLoader(
     file: File,
 ) : PageLoader() {
-    /**
-     * The epub file.
-     */
     private val epub = EpubFile(file)
 
     /**
@@ -25,9 +22,6 @@ class EpubPageLoader(
         epub.close()
     }
 
-    /**
-     * Returns the pages found on this zip archive ordered with a natural comparator.
-     */
     override suspend fun getPages(): List<ReaderPage> =
         epub
             .getImagesFromPages()
@@ -44,9 +38,6 @@ class EpubPageLoader(
                 }
             }
 
-    /**
-     * No additional action required to load the page
-     */
     override suspend fun loadPage(page: ReaderPage) {
         check(!isRecycled)
     }

@@ -129,8 +129,6 @@ class LibraryBadge
                 return
             }
 
-            // Update the unread count and its visibility.
-
             val colors = colors
             unreadFill =
                 if (showTotalChapters) {
@@ -155,7 +153,6 @@ class LibraryBadge
                 )
             }
 
-            // Update the download count or local status and its visibility.
             with(binding.downloadText) {
                 isVisible = downloads == -2 || downloads > 0
                 if (!isVisible) {
@@ -205,7 +202,6 @@ class LibraryBadge
                 applyShape(visibleCount, hasUnreadDot, changeShape, langVisible)
             }
 
-            // Show the badge card if unread or downloads exists
             isVisible = visibleCount > 0
 
             // Leave room for the divider slant between two parts

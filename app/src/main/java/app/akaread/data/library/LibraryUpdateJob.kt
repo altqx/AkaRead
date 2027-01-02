@@ -47,7 +47,6 @@ import app.akaread.data.track.autoBindSourceTrackers
 import app.akaread.extension.ExtensionUpdateJob
 import app.akaread.source.LocalSource
 import app.akaread.source.SourceManager
-import eu.kanade.tachiyomi.source.UnmeteredSource
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import eu.kanade.tachiyomi.source.online.HttpSource
@@ -159,7 +158,6 @@ class LibraryUpdateJob(
 
     private val requestSemaphore = Semaphore(25)
 
-    // For updates delete removed chapters if not preference is set as well
     private val deleteRemoved by lazy { preferences.deleteRemovedChapters().get() != 1 }
 
     private val notifier = LibraryUpdateNotifier(context.localeContext, notifierScope)
@@ -181,7 +179,6 @@ class LibraryUpdateJob(
                 return Result.retry()
             }
 
-            // Find a running manual worker. If exists, try again later
             if (instance != null) {
                 return Result.retry()
             }
@@ -379,12 +376,6 @@ class LibraryUpdateJob(
         }
     }
 
-    /**
-     * Method that updates the details of the given list of manga. It's called in a background
-     * thread, so it's safe to do heavy operations or network calls here.
-     *
-     * @param mangaToUpdate the list to update
-     */
     private suspend fun updateDetails(mangaToUpdate: List<LibraryManga>) =
         coroutineScope {
             val count = AtomicInteger(0)
@@ -523,10 +514,6 @@ class LibraryUpdateJob(
         return previousStatus
     }
 
-    /**
-     * Method that updates the metadata of the connected tracking services. It's called in a
-     * background thread, so it's safe to do heavy operations or network calls here.
-     */
     private suspend fun updateTrackings(mangaToUpdate: List<LibraryManga>) {
         val loggedServicesById = trackManager.services.filter { it.isLogged }.associateBy { it.id }
         if (loggedServicesById.isEmpty() || mangaToUpdate.isEmpty()) {
@@ -664,17 +651,6 @@ class LibraryUpdateJob(
         if (runExtensionUpdatesAfter && !DownloadJob.isRunning(context)) {
             ExtensionUpdateJob.runJobAgain(context, NetworkType.CONNECTED)
             runExtensionUpdatesAfter = false
-        }
-    }
-
-    private fun checkIfMassiveUpdate() {
-        val largestSourceSize =
-            synchronized(queueLock) { mangaToUpdate.toList() }
-                .groupBy { it.source }
-                .filterKeys { sourceManager.get(it) !is UnmeteredSource }
-                .maxOfOrNull { it.value.size } ?: 0
-        if (largestSourceSize > MANGA_PER_SOURCE_QUEUE_WARNING_THRESHOLD) {
-            notifier.showQueueSizeWarningNotification()
         }
     }
 
@@ -1021,12 +997,6 @@ class LibraryUpdateJob(
         return getMangaToUpdate(categoryId)
     }
 
-    /**
-     * Returns the list of manga to be updated.
-     *
-     * @param categoryId the category to update
-     * @return a list of manga to update
-     */
     private fun getMangaToUpdate(categoryId: Int): List<LibraryManga> {
         val libraryManga = db.getLibraryMangas().executeAsBlocking()
 
@@ -1068,9 +1038,6 @@ class LibraryUpdateJob(
         }
     }
 
-    /**
-     * Writes basic file of update errors to cache dir.
-     */
     private fun writeErrorFile(
         errors: Map<Manga, String?>,
         fileName: String = "errors",
@@ -1149,11 +1116,11 @@ class LibraryUpdateJob(
     }
 
     enum class Target {
-        CHAPTERS, // Manga chapters
+        CHAPTERS,
 
-        DETAILS, // Manga metadata
+        DETAILS,
 
-        TRACKING, // Tracking metadata
+        TRACKING,
     }
 
     companion object {
@@ -1162,20 +1129,11 @@ class LibraryUpdateJob(
         private const val WORK_TAG_SCHEDULER_V2 = "LibraryUpdate-auto-v2"
         private const val WORK_NAME_MANUAL = "LibraryUpdate-manual"
 
-        private const val ERROR_LOG_HELP_URL = "https://mihon.app/docs/guides/troubleshooting/"
-
-        private const val MANGA_PER_SOURCE_QUEUE_WARNING_THRESHOLD = 60
         internal const val TRACKER_CONCURRENCY_PER_SERVICE = 4
 
-        /**
-         * Key for category to update.
-         */
         private const val KEY_CATEGORY = "category"
         const val STARTING_UPDATE_SOURCE = -5L
 
-        /**
-         * Key that defines what should be updated.
-         */
         private const val KEY_TARGET = "target"
 
         private const val KEY_MANGAS = "mangas"
@@ -1357,11 +1315,9 @@ class LibraryUpdateJob(
             wm
                 .getWorkInfos(workQuery)
                 .get()
-                // Should only return one work but just in case
                 .forEach {
                     wm.cancelWorkById(it.id)
 
-                    // Re-enqueue cancelled scheduled work
                     if (it.tags.contains(WORK_NAME_AUTO)) {
                         setupTask(context)
                     }

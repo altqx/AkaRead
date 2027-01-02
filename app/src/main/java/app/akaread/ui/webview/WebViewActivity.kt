@@ -47,7 +47,6 @@ open class WebViewActivity : BaseWebViewActivity() {
     private val localProxyRelay by fromAppGraph { it.localProxyRelay }
     private val webViewProxyBridge by fromAppGraph { it.webViewProxyBridge }
     private val webViewAdBlockEngine by fromAppGraph { it.webViewAdBlockEngine }
-    private var bundle: Bundle? = null
     private var originalOrigin: String? = null
     private var lastSourceUrl: String? = null
     private var activeSourceId: Long = -1L
@@ -97,33 +96,31 @@ open class WebViewActivity : BaseWebViewActivity() {
         backPressedCallback = onBackPressedDispatcher.addCallback(enabled = false) { backCallback() }
         adBlockEnabled = networkPreferences.webViewAdBlockEnabled().get()
         webViewProxyBridge.syncWithConfig()
-        if (bundle == null) {
-            val extras = intent.extras ?: return
-            val rawUrl = extras.getString(URL_KEY) ?: return
-            val sourceId = extras.getLong(SOURCE_KEY, -1L)
-            activeSourceId = sourceId
-            val url =
-                if (sourceId != -1L) {
-                    sourceUrlOverrideRegistry.effectiveHomeUrl(sourceId, rawUrl)
-                } else {
-                    rawUrl
-                }
-            originalOrigin = url.toHttpUrlOrNull()?.webViewOrigin()
-            lastSourceUrl = url
-            currentPageHttpUrl.set(url.toHttpUrlOrNull())
-            updateAdBlockSiteState(url)
-            if (sourceId != -1L && sourceId != LocalSource.ID && !sourceManager.isLoaded && sourceManager.get(sourceId) == null) {
-                progressIndeterminate = true
-                progressVisible = true
-                lifecycleScope.launch {
-                    sourceManager.awaitLoaded()
-                    if (!isRendererGone && !isFinishing && !isDestroyed) {
-                        loadInitialUrl(url, sourceId)
-                    }
-                }
+        val extras = intent.extras ?: return
+        val rawUrl = extras.getString(URL_KEY) ?: return
+        val sourceId = extras.getLong(SOURCE_KEY, -1L)
+        activeSourceId = sourceId
+        val url =
+            if (sourceId != -1L) {
+                sourceUrlOverrideRegistry.effectiveHomeUrl(sourceId, rawUrl)
             } else {
-                loadInitialUrl(url, sourceId)
+                rawUrl
             }
+        originalOrigin = url.toHttpUrlOrNull()?.webViewOrigin()
+        lastSourceUrl = url
+        currentPageHttpUrl.set(url.toHttpUrlOrNull())
+        updateAdBlockSiteState(url)
+        if (sourceId != -1L && sourceId != LocalSource.ID && !sourceManager.isLoaded && sourceManager.get(sourceId) == null) {
+            progressIndeterminate = true
+            progressVisible = true
+            lifecycleScope.launch {
+                sourceManager.awaitLoaded()
+                if (!isRendererGone && !isFinishing && !isDestroyed) {
+                    loadInitialUrl(url, sourceId)
+                }
+            }
+        } else {
+            loadInitialUrl(url, sourceId)
         }
     }
 

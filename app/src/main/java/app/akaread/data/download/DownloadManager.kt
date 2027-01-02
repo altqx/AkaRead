@@ -44,9 +44,6 @@ import java.util.Locale
 class DownloadManager(
     val context: Context,
 ) {
-    /**
-     * The sources manager.
-     */
     private val sourceManager by fromAppGraph { it.sourceManager }
 
     private val preferences by fromAppGraph { it.preferencesHelper }
@@ -61,21 +58,12 @@ class DownloadManager(
 
     private val downloadIndexRepository: DownloadIndexRepository by fromAppGraph { it.downloadIndexRepository }
 
-    /**
-     * Downloads provider, used to retrieve the folders where the chapters are or should be stored.
-     */
     private val provider = DownloadProvider(context)
 
-    /**
-     * Cache of downloaded chapters.
-     */
     private val cache = DownloadCache(context, provider, sourceManager)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /**
-     * Downloader whose only task is to download chapters.
-     */
     private val downloader = Downloader(context, provider, cache, sourceManager)
 
     val isRunning: Boolean get() = downloader.isRunning
@@ -91,9 +79,6 @@ class DownloadManager(
 
     suspend fun awaitRestored() = downloader.awaitRestored()
 
-    /**
-     * Queue to delay the deletion of a list of chapters until triggered.
-     */
     private val pendingDeleter by lazy { DownloadPendingDeleter(context) }
 
     /**
@@ -454,10 +439,6 @@ class DownloadManager(
      */
     fun getDownloadCount(manga: Manga): Int = cache.getDownloadCount(manga)
 
-    /*fun renameCache(from: String, to: String, source: Long) {
-        cache.renameFolder(from, to, source)
-    }*/
-
     /**
      * Calls delete chapter, which deletes temp downloads
      *  @param downloads list of downloads to cancel
@@ -495,7 +476,7 @@ class DownloadManager(
         source: Source,
         force: Boolean = false,
     ) {
-        val filteredChapters = if (force) chapters else getChaptersToDelete(chapters, manga)
+        val filteredChapters = if (force) chapters else getChaptersToDelete(chapters)
         if (filteredChapters.isEmpty()) return
         scope.launch {
             downloader.queue.remove(filteredChapters)
@@ -656,7 +637,7 @@ class DownloadManager(
         chapters: List<Chapter>,
         manga: Manga,
     ) {
-        pendingDeleter.addChapters(getChaptersToDelete(chapters, manga), manga)
+        pendingDeleter.addChapters(getChaptersToDelete(chapters), manga)
     }
 
     /**
@@ -754,7 +735,6 @@ class DownloadManager(
         return bytes to pages
     }
 
-    // forceRefresh the download cache
     fun refreshCache() {
         cache.forceRenewCache()
     }
@@ -763,15 +743,10 @@ class DownloadManager(
 
     fun removeListener(listener: DownloadQueue.DownloadListener) = queue.removeListener(listener)
 
-    private fun getChaptersToDelete(
-        chapters: List<Chapter>,
-        manga: Manga,
-    ): List<Chapter> {
-        // Retrieve the categories that are set to exclude from being deleted on read
-        return if (!preferences.removeBookmarkedChapters().get()) {
+    private fun getChaptersToDelete(chapters: List<Chapter>): List<Chapter> =
+        if (!preferences.removeBookmarkedChapters().get()) {
             chapters.filterNot { it.bookmark }
         } else {
             chapters
         }
-    }
 }

@@ -8,15 +8,12 @@ import java.util.Locale
 internal fun HttpUrl.safeTopPrivateDomain(): String? {
     val hostLower = host.lowercase(Locale.ROOT).trimEnd('.')
     if (hostLower.isEmpty() || parseNumericIpLiteral(hostLower) != null) return null
-    val okHttpResult =
-        try {
-            return topPrivateDomain()?.lowercase(Locale.ROOT)
-        } catch (_: IllegalStateException) {
-            // OkHttp's Android AssetPublicSuffixList throws in plain JVM tests without AssetManager.
-            null
-        }
-    if (okHttpResult != null) return okHttpResult
-    return fallbackTopPrivateDomain(hostLower)
+    return try {
+        topPrivateDomain()?.lowercase(Locale.ROOT)
+    } catch (_: IllegalStateException) {
+        // OkHttp's Android AssetPublicSuffixList throws in plain JVM tests without AssetManager.
+        fallbackTopPrivateDomain(hostLower)
+    }
 }
 
 internal fun safeTopPrivateDomainForHost(rawHost: String): String? {

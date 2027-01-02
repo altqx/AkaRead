@@ -8,7 +8,6 @@ object ChapterSanitizer {
 
     private val CHAPTER_TRIM_CHARS =
         arrayOf(
-            // Whitespace
             ' ',
             '\u0009',
             '\u000A',
@@ -35,7 +34,6 @@ object ChapterSanitizer {
             '\u202F',
             '\u205F',
             '\u3000',
-            // Separators
             '-',
             '_',
             ',',

@@ -358,8 +358,6 @@ class KitsuApi(
             }
         }
 
-    suspend fun getCurrentUser(): Pair<String, String?> = getCurrentUserProfile().let { (id, ratingSystem, _) -> id to ratingSystem }
-
     suspend fun getCurrentUserProfile(): Triple<String, String?, String> =
         withIOContext {
             val url =

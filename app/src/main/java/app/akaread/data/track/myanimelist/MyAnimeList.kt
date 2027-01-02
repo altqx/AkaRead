@@ -173,13 +173,6 @@ class MyAnimeList(
         const val PLAN_TO_READ = 6
         const val REREADING = 7
 
-        const val DEFAULT_STATUS = READING
-        const val DEFAULT_SCORE = 0
-
         private const val SEARCH_LIST_PREFIX = "my:"
-
-        const val BASE_URL = "https://myanimelist.net"
-        const val USER_SESSION_COOKIE = "MALSESSIONID"
-        const val LOGGED_IN_COOKIE = "is_logged_in"
     }
 }

@@ -3,7 +3,6 @@ package app.akaread.ui.reader.loader
 import android.app.Application
 import app.akaread.R
 import app.akaread.data.database.models.Manga
-import app.akaread.data.download.DownloadManager
 import app.akaread.data.download.DownloadProvider
 import app.akaread.di.fromAppGraph
 import app.akaread.source.LocalSource
@@ -31,11 +30,9 @@ class DownloadPageLoader(
     private val chapter: ReaderChapter,
     private val manga: Manga,
     private val source: Source,
-    private val downloadManager: DownloadManager,
     private val downloadProvider: DownloadProvider,
     private val preResolvedChapterDir: UniFile? = null,
 ) : PageLoader() {
-    // Needed to open input streams
     private val context: Application by fromAppGraph { it.application }
 
     private var archivePageLoader: ArchivePageLoader? = null

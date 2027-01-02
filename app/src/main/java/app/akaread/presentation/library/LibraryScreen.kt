@@ -558,7 +558,6 @@ fun LibraryScreen(
         }
     }
 
-    val libraryBlurState: HazeState? = null
     val blurBarsEnabled = LocalBlurBarsEnabled.current
 
     Surface(
@@ -654,7 +653,6 @@ fun LibraryScreen(
                                 onGlobalSearchClick = onGlobalSearchClick,
                                 onPageScrollStateChanged = handlePageScrollStateChanged,
                                 onFastScrollDraggingChanged = { isFastScrolling = it },
-                                blurState = libraryBlurState,
                             )
                         }
                     }
@@ -684,7 +682,6 @@ fun LibraryScreen(
                             onGlobalSearchClick = onGlobalSearchClick,
                             onPageScrollStateChanged = handlePageScrollStateChanged,
                             onFastScrollDraggingChanged = { isFastScrolling = it },
-                            blurState = libraryBlurState,
                         )
                     }
                 }
@@ -756,10 +753,10 @@ fun LibraryScreen(
                 val hairlineColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
                 Surface(
                     color =
-                        when {
-                            libraryBlurState != null -> Color.Transparent
-                            blurBarsEnabled -> MaterialTheme.colorScheme.surface.copy(alpha = 0.84f)
-                            else -> MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
+                        if (blurBarsEnabled) {
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.84f)
+                        } else {
+                            MaterialTheme.colorScheme.surface.copy(alpha = 0.94f)
                         },
                     modifier =
                         Modifier
@@ -767,10 +764,7 @@ fun LibraryScreen(
                             .fillMaxWidth()
                             .padding(top = topPadding)
                             .graphicsLayer { translationY = -collapsibleHeaderPx * appBarScrollProgress }
-                            .blurBarBackground(
-                                libraryBlurState,
-                                MaterialTheme.colorScheme.surface.copy(alpha = 0.74f),
-                            ).drawBehind {
+                            .drawBehind {
                                 if (blurBarsEnabled) {
                                     val strokePx = 0.5.dp.toPx()
                                     drawLine(
@@ -832,7 +826,6 @@ fun LibraryScreen(
                 CategoryHopper(
                     categories = categories,
                     selectedIndex = activeCategoryIndex,
-                    blurState = libraryBlurState,
                     onSelect = handleTabClick,
                     onLongPress = onCategoryLongPress,
                 )
@@ -967,7 +960,6 @@ fun LibraryScreen(
                 BulkActionBar(
                     visible = state.selectionMode.isActive,
                     actions = selectionActions,
-                    blurState = libraryBlurState,
                     onActionClick = { actionId ->
                         LibrarySelectionAction.entries.firstOrNull { it.name == actionId }?.let(onSelectionAction)
                     },
@@ -1347,7 +1339,6 @@ private fun LibraryContinuousContent(
     onGlobalSearchClick: () -> Unit,
     onPageScrollStateChanged: (categoryIndex: Int, isAtTop: Boolean, isScrolling: Boolean) -> Unit,
     onFastScrollDraggingChanged: (Boolean) -> Unit,
-    blurState: HazeState? = null,
 ) {
     val showCategoryHeaders = state.showCategoryHeaders || state.categories.size > 1
     val isSingleCategory = state.categories.size <= 1
@@ -1520,7 +1511,6 @@ private fun LibraryContinuousContent(
                 bottomPadding = baseBottom,
                 labelForIndex = labelForContinuousIndex,
                 onDraggingChanged = onFastScrollDraggingChanged,
-                blurState = blurState,
             )
         }
     } else {
@@ -1671,7 +1661,6 @@ private fun LibraryContinuousContent(
                     bottomPadding = baseBottom,
                     labelForIndex = labelForContinuousIndex,
                     onDraggingChanged = onFastScrollDraggingChanged,
-                    blurState = blurState,
                 )
             } else {
                 val gridState = rememberLazyGridState()
@@ -1798,7 +1787,6 @@ private fun LibraryContinuousContent(
                     bottomPadding = baseBottom,
                     labelForIndex = labelForContinuousIndex,
                     onDraggingChanged = onFastScrollDraggingChanged,
-                    blurState = blurState,
                 )
             }
         }
@@ -1836,7 +1824,6 @@ private fun LibraryCategoryPage(
     onGlobalSearchClick: () -> Unit,
     onPageScrollStateChanged: (categoryIndex: Int, isAtTop: Boolean, isScrolling: Boolean) -> Unit,
     onFastScrollDraggingChanged: (Boolean) -> Unit,
-    blurState: HazeState? = null,
 ) {
     val items = state.itemsFor(categoryIndex)
     val globalSearchQuery = state.globalSearchQuery
@@ -1952,7 +1939,6 @@ private fun LibraryCategoryPage(
                 bottomPadding = baseBottom,
                 labelForIndex = labelForPageIndex,
                 onDraggingChanged = onFastScrollDraggingChanged,
-                blurState = blurState,
             )
         }
     } else {
@@ -2037,7 +2023,6 @@ private fun LibraryCategoryPage(
                     bottomPadding = baseBottom,
                     labelForIndex = labelForPageIndex,
                     onDraggingChanged = onFastScrollDraggingChanged,
-                    blurState = blurState,
                 )
             } else {
                 val gridState = rememberLazyGridState()
@@ -2098,7 +2083,6 @@ private fun LibraryCategoryPage(
                     bottomPadding = baseBottom,
                     labelForIndex = labelForPageIndex,
                     onDraggingChanged = onFastScrollDraggingChanged,
-                    blurState = blurState,
                 )
             }
         }

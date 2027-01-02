@@ -43,21 +43,6 @@ data class StorageUsage(
 }
 
 @Composable
-fun StorageInfo(
-    usages: List<StorageUsage>,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        usages.forEach { usage ->
-            StorageUsageCard(usage = usage)
-        }
-    }
-}
-
-@Composable
 fun StorageUsageCard(
     usage: StorageUsage,
     modifier: Modifier = Modifier,

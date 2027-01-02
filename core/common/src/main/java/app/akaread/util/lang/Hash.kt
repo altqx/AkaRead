@@ -29,8 +29,6 @@ object Hash {
 
     fun sha256(bytes: ByteArray): String = encodeHex(SHA256.digest(bytes))
 
-    fun sha256(string: String): String = sha256(string.toByteArray())
-
     fun md5(bytes: ByteArray): String = encodeHex(MD5.digest(bytes))
 
     fun md5(string: String): String = md5(string.toByteArray())

@@ -36,7 +36,6 @@ sealed interface AkaNavKey : NavKey {
     data class MangaDetails(
         val mangaId: Long,
         val fromCatalogue: Boolean = false,
-        val coverOrigin: String? = null,
     ) : AkaNavKey
 
     @Serializable

@@ -2,7 +2,6 @@ package app.akaread.presentation.browse
 
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridState
@@ -27,8 +26,6 @@ fun LazyGridState.scrollOffsetFromTopPx(): Int =
 
 fun LazyStaggeredGridState.scrollOffsetFromTopPx(): Int =
     if (firstVisibleItemIndex == 0) firstVisibleItemScrollOffset else Int.MAX_VALUE
-
-fun ScrollState.scrollOffsetFromTopPx(): Int = value
 
 fun computeNextAppBarProgress(
     currentProgress: Float,

@@ -1,12 +1,10 @@
 package app.akaread.data.track.suwayomi
 
-import android.app.Application
 import android.content.SharedPreferences
 import app.akaread.data.database.models.Track
 import app.akaread.data.track.TrackManager
 import app.akaread.data.track.model.TrackSearch
 import eu.kanade.tachiyomi.network.GET
-import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.PUT
 import eu.kanade.tachiyomi.network.awaitSuccess
 import eu.kanade.tachiyomi.network.parseAs

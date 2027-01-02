@@ -13,7 +13,6 @@ import kotlin.math.roundToInt
 class LinearLayoutManagerAccurateOffset(
     context: Context?,
 ) : LinearLayoutManager(context) {
-    // map of child adapter position to its height.
     private val childSizesMap = HashMap<Int, Int>()
     private val childTypeMap = HashMap<Int, Int>()
     private val childTypeHeightMap = HashMap<Int, HashMap<Int, Int>>()

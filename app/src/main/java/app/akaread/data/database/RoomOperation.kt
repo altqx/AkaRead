@@ -16,10 +16,6 @@ data class DbPutResult(
     val numberOfRowsUpdated: Int? = null,
 ) {
     fun insertedId(): Long? = insertedId
-
-    fun wasInserted(): Boolean = insertedId != null
-
-    fun wasUpdated(): Boolean = numberOfRowsUpdated != null && numberOfRowsUpdated > 0
 }
 
 data class DbPutResults<T>(

@@ -41,7 +41,6 @@ fun UpdatesMangaCover(
                 contentScale = ContentScale.Crop,
             )
         } else {
-            // Enjoy placeholder
             Image(
                 provider = ImageProvider(R.drawable.appwidget_cover_error),
                 contentDescription = null,

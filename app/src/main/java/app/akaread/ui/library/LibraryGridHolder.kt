@@ -26,14 +26,6 @@ import app.akaread.util.view.backgroundColor
 import app.akaread.util.view.setCards
 import app.akaread.widget.AutofitRecyclerView
 
-/**
- * Class used to hold the displayed data of a manga in the library, like the cover or the title.
- * All the elements from the layout file "item_catalogue_grid" are available in this class.
- *
- * @param view the inflated view for this holder.
- * @param adapter the adapter handling this holder.
- * @constructor creates a new library holder.
- */
 class LibraryGridHolder(
     private val view: View,
     adapter: LibraryCategoryAdapter,
@@ -127,12 +119,6 @@ class LibraryGridHolder(
         }
     }
 
-    /**
-     * Method called from [LibraryCategoryAdapter.onBindViewHolder]. It updates the data for this
-     * holder with the given manga.
-     *
-     * @param item the manga item to bind.
-     */
     override fun onSetValues(item: LibraryItem) {
         applyOutline()
         // Only the view that started a transition keeps a name, dropped once it shows another manga
@@ -194,9 +180,7 @@ class LibraryGridHolder(
             }
         }
 
-        // Update the cover.
         binding.coverThumbnail.dispose()
-//        binding.coverThumbnail.setImageDrawable(null)
         setCover(item.manga)
     }
 

@@ -47,15 +47,12 @@ internal class TriStateMultiChoiceDialogAdapter(
                 val current = value[index]
                 when {
                     current == TriStateCheckBox.State.CHECKED.ordinal && previous != TriStateCheckBox.State.CHECKED.ordinal -> {
-                        // This value was selected
                         notifyItemChanged(index, CheckPayload)
                     }
                     current == TriStateCheckBox.State.IGNORE.ordinal && previous != TriStateCheckBox.State.IGNORE.ordinal -> {
-                        // This value was inverse selected
                         notifyItemChanged(index, InverseCheckPayload)
                     }
                     current == TriStateCheckBox.State.UNCHECKED.ordinal && previous != TriStateCheckBox.State.UNCHECKED.ordinal -> {
-                        // This value was unselected
                         notifyItemChanged(index, UncheckPayload)
                     }
                 }
@@ -69,7 +66,6 @@ internal class TriStateMultiChoiceDialogAdapter(
             when (currentSelection[index]) {
                 TriStateCheckBox.State.CHECKED.ordinal -> TriStateCheckBox.State.IGNORE.ordinal
                 TriStateCheckBox.State.IGNORE.ordinal -> TriStateCheckBox.State.UNCHECKED.ordinal
-                // UNCHECKED
                 else -> defaultOrdinal
             }
         currentSelection = newSelection.toIntArray()
@@ -104,11 +100,6 @@ internal class TriStateMultiChoiceDialogAdapter(
 
         holder.controlView.state = states.getOrNull(currentSelection[position]) ?: TriStateCheckBox.State.UNCHECKED
         holder.controlView.text = items[position]
-//        holder.itemView.background = dialog.getItemSelector()
-
-//        if (dialog.bodyFont != null) {
-//            holder.titleView.typeface = dialog.bodyFont
-//        }
     }
 
     override fun onBindViewHolder(

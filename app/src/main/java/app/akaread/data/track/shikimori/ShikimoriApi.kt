@@ -256,9 +256,6 @@ class ShikimoriApi(
         private const val loginUrl = "$baseUrl/oauth/authorize"
 
         private const val redirectUrl = "tachiyomi://shikimori-auth"
-        private const val baseMangaUrl = "$apiUrl/mangas"
-
-        fun mangaUrl(remoteId: Int): String = "$baseMangaUrl/$remoteId"
 
         internal fun jsonToSearch(obj: JsonObject): TrackSearch =
             TrackSearch.create(TrackManager.SHIKIMORI).apply {

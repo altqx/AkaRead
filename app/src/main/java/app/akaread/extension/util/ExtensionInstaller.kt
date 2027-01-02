@@ -47,11 +47,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration.Companion.milliseconds
 
-/**
- * The installer which installs, updates and uninstalls the extensions.
- *
- * @param context The application context.
- */
 internal class ExtensionInstaller(
     private val context: Context,
 ) {

@@ -37,12 +37,7 @@ class ProxyRoutingInterceptor(
 
         val endpoint = resolved.endpoint
         return when (endpoint.type) {
-            ProxyType.DIRECT -> {
-                chain
-                    .withProxy(Proxy.NO_PROXY)
-                    .withProxyAuthenticator(Authenticator.NONE)
-                    .proceed(cleanRequest)
-            }
+            ProxyType.DIRECT -> error("Direct endpoint should have been handled by resolved.isDirect")
             ProxyType.HTTP -> {
                 val httpProxy = Proxy(Proxy.Type.HTTP, InetSocketAddress.createUnresolved(endpoint.host, endpoint.port))
                 val proxyAuth =

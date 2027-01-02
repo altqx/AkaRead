@@ -20,14 +20,8 @@ class DownloadPendingDeleter(
 ) {
     private val json: Json by fromAppGraph { it.json }
 
-    /**
-     * Preferences used to store the list of chapters to delete.
-     */
     private val preferences = context.getSharedPreferences("chapters_to_delete", Context.MODE_PRIVATE)
 
-    /**
-     * Last added chapter, used to avoid decoding from the preference too often.
-     */
     private var lastAddedEntry: Entry? = null
 
     /**
@@ -148,9 +142,6 @@ class DownloadPendingDeleter(
         }
     }
 
-    /**
-     * Returns a copy of chapter entries ensuring no duplicates by chapter id.
-     */
     private fun List<ChapterEntry>.addUniqueById(chapters: List<Chapter>): List<ChapterEntry> {
         val newList = toMutableList()
         for (chapter in chapters) {
@@ -161,18 +152,12 @@ class DownloadPendingDeleter(
         return newList
     }
 
-    /**
-     * Class used to save an entry of chapters with their manga into preferences.
-     */
     @Serializable
     private data class Entry(
         val chapters: List<ChapterEntry>,
         val manga: MangaEntry,
     )
 
-    /**
-     * Class used to save an entry for a chapter into preferences.
-     */
     @Serializable
     private data class ChapterEntry(
         val id: Long,
@@ -181,9 +166,6 @@ class DownloadPendingDeleter(
         val scanlator: String? = null,
     )
 
-    /**
-     * Class used to save an entry for a manga into preferences.
-     */
     @Serializable
     private data class MangaEntry(
         val id: Long,
@@ -192,27 +174,15 @@ class DownloadPendingDeleter(
         val source: Long,
     )
 
-    /**
-     * Returns a manga entry from a manga model.
-     */
     private fun Manga.toEntry(): MangaEntry = MangaEntry(id!!, url, originalTitle, source)
 
-    /**
-     * Returns a chapter entry from a chapter model.
-     */
     private fun Chapter.toEntry(): ChapterEntry = ChapterEntry(id!!, url, name, scanlator)
 
-    /**
-     * Returns a manga model from a manga entry.
-     */
     private fun MangaEntry.toModel(): Manga =
         Manga.create(url, title, source).also {
             it.id = id
         }
 
-    /**
-     * Returns a chapter model from a chapter entry.
-     */
     private fun ChapterEntry.toModel(): Chapter =
         Chapter.create().also {
             it.id = id

@@ -2,10 +2,7 @@ package app.akaread.core.database.dao
 
 import androidx.room.ColumnInfo
 import androidx.room.Dao
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
-import androidx.room.Update
 import androidx.room.Upsert
 import app.akaread.core.database.entity.MangaEntity
 import kotlinx.coroutines.flow.Flow
@@ -141,12 +138,6 @@ interface MangaDao {
 
     @Upsert
     fun upsertAllBlocking(mangas: List<MangaEntity>): List<Long>
-
-    @Insert(onConflict = OnConflictStrategy.ABORT)
-    suspend fun insert(manga: MangaEntity): Long
-
-    @Update
-    suspend fun update(manga: MangaEntity)
 
     @Query("UPDATE mangas SET favorite = :favorite, date_added = :dateAdded WHERE _id = :id")
     suspend fun updateFavorite(

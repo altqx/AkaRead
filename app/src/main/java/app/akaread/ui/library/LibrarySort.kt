@@ -78,24 +78,20 @@ enum class LibrarySort(
     companion object {
         fun deserialize(serialized: String): LibrarySort {
             if (serialized.isEmpty()) return Title
-            return try {
-                val values = serialized.split(",")
-                when (values[0]) {
-                    "ALPHABETICAL" -> Title
-                    "LAST_READ" -> LastRead
-                    "LAST_MANGA_UPDATE" -> LastUpdate
-                    "UNREAD_COUNT" -> Unread
-                    "TOTAL_CHAPTERS" -> TotalChapters
-                    "LATEST_CHAPTER" -> LatestChapter
-                    "CHAPTER_FETCH_DATE" -> DateFetched
-                    "DATE_ADDED" -> DateAdded
-                    "TRACKER_MEAN" -> TrackerMean
-                    "RANDOM" -> Random
-                    "AUTHOR" -> Author
-                    else -> Title
-                }
-            } catch (e: Exception) {
-                Title
+            val values = serialized.split(",")
+            return when (values[0]) {
+                "ALPHABETICAL" -> Title
+                "LAST_READ" -> LastRead
+                "LAST_MANGA_UPDATE" -> LastUpdate
+                "UNREAD_COUNT" -> Unread
+                "TOTAL_CHAPTERS" -> TotalChapters
+                "LATEST_CHAPTER" -> LatestChapter
+                "CHAPTER_FETCH_DATE" -> DateFetched
+                "DATE_ADDED" -> DateAdded
+                "TRACKER_MEAN" -> TrackerMean
+                "RANDOM" -> Random
+                "AUTHOR" -> Author
+                else -> Title
             }
         }
 

@@ -106,8 +106,6 @@ enum class ReaderColorFilterMode(
             } else {
                 listOf(Default, Multiply, Screen)
             }
-
-        fun fromPrefValue(value: Int): ReaderColorFilterMode = entries.firstOrNull { it.prefValue == value } ?: Default
     }
 }
 
@@ -163,7 +161,6 @@ data class ReaderSettingsState(
     val webtoonDoubleTapZoomEnabled: Boolean = true,
     val webtoonEnableZoomOut: Boolean = false,
     val webtoonPageLayout: Int = 0,
-    val ambientEdgeBackground: Boolean = false,
     val magnifyingLoupeEnabled: Boolean = false,
     val magnifyingLoupeZoom: Float = 2.5f,
     val bookFoldShadowEnabled: Boolean = false,
@@ -323,7 +320,6 @@ fun ReaderSettingsSheetContent(
                                 onReadingModeChange = onReadingModeChange,
                                 onOrientationChange = onOrientationChange,
                                 onBackgroundColorChange = onBackgroundColorChange,
-                                onAmbientEdgeBackgroundChange = onAmbientEdgeBackgroundChange,
                                 onMagnifyingLoupeEnabledChange = onMagnifyingLoupeEnabledChange,
                                 onMagnifyingLoupeZoomChange = onMagnifyingLoupeZoomChange,
                                 onReaderMicroStatusBarChange = onReaderMicroStatusBarChange,
@@ -403,7 +399,6 @@ private fun GeneralTab(
     onReadingModeChange: (Int) -> Unit,
     onOrientationChange: (Int) -> Unit,
     onBackgroundColorChange: (Int) -> Unit,
-    onAmbientEdgeBackgroundChange: (Boolean) -> Unit,
     onMagnifyingLoupeEnabledChange: (Boolean) -> Unit,
     onMagnifyingLoupeZoomChange: (Float) -> Unit,
     onReaderMicroStatusBarChange: (Boolean) -> Unit,

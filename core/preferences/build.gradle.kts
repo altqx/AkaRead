@@ -12,7 +12,6 @@ dependencies {
     api(project(":core:common"))
     api(project(":core:model"))
     implementation(libs.kotlinx.coroutines.core)
-    implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.androidx.preference)
     implementation(libs.androidx.core.ktx)

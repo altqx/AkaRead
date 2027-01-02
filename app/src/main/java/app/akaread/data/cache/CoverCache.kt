@@ -69,9 +69,6 @@ class CoverCache(
 
     fun getCoverCacheSize(): String = Formatter.formatFileSize(context, storage.coverCacheSizeBytes())
 
-    @Deprecated("Use getCoverCacheSize()", ReplaceWith("getCoverCacheSize()"))
-    fun getChapterCacheSize(): String = getCoverCacheSize()
-
     fun getOnlineCoverCacheSize(): String = Formatter.formatFileSize(context, storage.onlineCoverCacheSizeBytes())
 
     suspend fun deleteOldCovers(): Long {
@@ -170,24 +167,6 @@ class CoverCache(
      * @return cover image.
      */
     fun getCoverFile(manga: Manga): File = storage.getCoverFile(manga.thumbnail_url, manga.favorite)
-
-    /**
-     * Deletes [file] if it is a downloaded cover (library or online cover cache). Custom covers
-     * and files outside the cover caches are left alone.
-     *
-     * @return whether the file was deleted.
-     */
-    fun deleteCachedCoverFile(file: File): Boolean = storage.deleteCachedCoverFile(file)
-
-    /**
-     * Deletes [file] if it belongs to the managed cover caches and fails [isDecodable].
-     *
-     * @return whether a corrupt cover file was evicted.
-     */
-    fun evictIfCorrupt(
-        file: File,
-        isDecodable: (File) -> Boolean = CoverCache::isDecodableImage,
-    ): Boolean = storage.evictIfCorrupt(file, isDecodable)
 
     /**
      * Evicts [manga]'s cached cover file and clears its memory cache entry if [isDecodable] fails.

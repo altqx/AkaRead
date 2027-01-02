@@ -39,7 +39,6 @@ fun syncChaptersWithSource(
 
     val downloadManager: DownloadManager = AppGraph.get().downloadManager
     val preferences: PreferencesHelper = AppGraph.get().preferencesHelper
-    // Chapters from db.
     val dbChapters = db.getChapters(manga).executeAsBlocking()
 
     val markDuplicateAsRead =
@@ -92,7 +91,6 @@ fun syncChaptersWithSource(
         }
     }
 
-    // Return if there's nothing to add, delete or change, avoid unnecessary db transactions.
     if (toAdd.isEmpty() && toDelete.isEmpty() && toChange.isEmpty() && toFixSourceOrder.isEmpty()) {
         val newestDate = dbChapters.maxOfOrNull { it.date_upload } ?: 0L
         if (newestDate != 0L && newestDate != manga.last_update) {
@@ -126,7 +124,6 @@ fun syncChaptersWithSource(
             db.fixChaptersSourceOrder(toFixSourceOrder).executeAsBlocking()
         }
 
-        // Set this manga as updated since chapters were changed
         val updatedChapters = db.getChapters(manga).executeAsBlocking()
         val newestChapterDate = updatedChapters.maxOfOrNull { it.date_upload } ?: 0L
         if (newestChapterDate == 0L) {

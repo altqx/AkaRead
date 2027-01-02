@@ -1,10 +1,5 @@
 package app.akaread.ui.source.searchhistory
 
-import android.graphics.Typeface
-import android.text.Spannable
-import android.text.SpannableString
-import android.text.TextPaint
-import android.text.style.MetricAffectingSpan
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
 import app.akaread.util.system.toInt
@@ -81,27 +76,6 @@ sealed class SavedFilter {
     companion object {
         const val ASCENDING_ARROW = '↑'
         const val DESCENDING_ARROW = '↓'
-    }
-}
-
-private class BoldUprightSpan : MetricAffectingSpan() {
-    override fun updateDrawState(tp: TextPaint) = replace(tp)
-
-    override fun updateMeasureState(tp: TextPaint) = replace(tp)
-
-    private fun replace(tp: TextPaint) {
-        tp.typeface = Typeface.create(tp.typeface, Typeface.BOLD)
-    }
-}
-
-fun CharSequence.unitalicizeArrows(): CharSequence {
-    if (SavedFilter.ASCENDING_ARROW !in this && SavedFilter.DESCENDING_ARROW !in this) return this
-    return SpannableString(this).apply {
-        indices.forEach { i ->
-            if (this[i] == SavedFilter.ASCENDING_ARROW || this[i] == SavedFilter.DESCENDING_ARROW) {
-                setSpan(BoldUprightSpan(), i, i + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-        }
     }
 }
 

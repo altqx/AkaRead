@@ -82,7 +82,6 @@ class BackupNotifier(
             setContentTitle(context.getString(R.string.backup_created))
             setContentText(unifile.filePath ?: unifile.name)
 
-            // Clear old actions if they exist
             clearActions()
 
             addAction(
@@ -119,7 +118,6 @@ class BackupNotifier(
                 )
                 setOnlyAlertOnce(true)
 
-                // Clear old actions if they exist
                 clearActions()
 
                 addAction(
@@ -182,7 +180,6 @@ class BackupNotifier(
             setContentTitle(context.getString(R.string.restore_completed))
             setContentText(context.resources.getQuantityString(R.plurals.restore_completed_message, errorCount, timeString, errorCount))
 
-            // Clear old actions if they exist
             clearActions()
 
             if (errorCount > 0 && !path.isNullOrEmpty() && !file.isNullOrEmpty()) {

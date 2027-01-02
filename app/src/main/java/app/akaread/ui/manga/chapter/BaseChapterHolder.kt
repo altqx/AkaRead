@@ -40,15 +40,11 @@ open class BaseChapterHolder(
             }
         } else {
             downloadButton.post {
-                // Create a PopupMenu, giving it the clicked view for an anchor
                 val popup = PopupMenu(downloadButton.context, downloadButton)
-
-                // Inflate our menu resource into the PopupMenu's Menu
                 popup.menuInflater.inflate(R.menu.chapter_download, popup.menu)
 
                 popup.menu.findItem(R.id.action_start).isVisible = chapterStatus == Download.State.QUEUE
 
-                // Hide download and show delete if the chapter is downloaded
                 if (chapterStatus != Download.State.DOWNLOADED) {
                     popup.menu.findItem(R.id.action_delete).title =
                         downloadButton.context.getString(
@@ -56,7 +52,6 @@ open class BaseChapterHolder(
                         )
                 }
 
-                // Set a listener so we are notified if a menu item is clicked
                 popup.setOnMenuItemClickListener { item ->
                     when (item.itemId) {
                         R.id.action_delete -> {
@@ -79,7 +74,6 @@ open class BaseChapterHolder(
                     true
                 }
 
-                // Finally show the PopupMenu
                 popup.show()
             }
         }

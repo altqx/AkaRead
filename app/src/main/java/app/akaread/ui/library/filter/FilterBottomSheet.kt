@@ -54,9 +54,6 @@ class FilterBottomSheet
         attrs: AttributeSet? = null,
     ) : LinearLayout(context, attrs),
         FilterTagGroupListener {
-        /**
-         * Preferences helper.
-         */
         private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
 
         private lateinit var binding: FilterBottomSheetBinding
@@ -499,8 +496,6 @@ class FilterBottomSheet
                     }
                 }
         }
-
-        private fun addForClear(): Int = if (clearButton.parent != null) 1 else 0
 
         private fun mapOfFilters(char: Char): FilterTagGroup? =
             when (Filters.filterOf(char)) {

@@ -27,9 +27,6 @@ class SortTextView constructor(
             updateDrawable()
         }
 
-    val isSorting: Boolean
-        get() = state != State.NONE
-
     private val binding =
         SortTextViewBinding.inflate(
             LayoutInflater.from(context),
@@ -72,12 +69,6 @@ class SortTextView constructor(
         }
     }
 
-    /**
-     * Register a callback to be invoked when the checked state of this button
-     * changes.
-     *
-     * @param listener the callback to call on checked state change
-     */
     fun setOnSortChangeListener(listener: OnSortChangeListener?) {
         mOnSortChangeListener = listener
     }
@@ -104,17 +95,7 @@ class SortTextView constructor(
         NONE,
     }
 
-    /**
-     * Interface definition for a callback to be invoked when the checked state
-     * of a compound button changed.
-     */
     fun interface OnSortChangeListener {
-        /**
-         * Called when the checked state of a compound button has changed.
-         *
-         * @param buttonView The compound button view whose state has changed.
-         * @param state The new checked state of buttonView.
-         */
         fun onSortChanged(
             buttonView: SortTextView,
             state: State,

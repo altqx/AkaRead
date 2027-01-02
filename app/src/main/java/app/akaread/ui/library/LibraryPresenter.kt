@@ -9,7 +9,6 @@ import app.akaread.data.database.models.Chapter
 import app.akaread.data.database.models.Chapter.Companion.copy
 import app.akaread.data.database.models.LibraryManga
 import app.akaread.data.database.models.Manga
-import app.akaread.data.database.models.MangaCategory
 import app.akaread.data.download.DownloadManager
 import app.akaread.data.download.model.Download
 import app.akaread.data.download.model.DownloadQueue
@@ -46,7 +45,6 @@ import app.akaread.util.isLocal
 import app.akaread.util.lang.capitalizeWords
 import app.akaread.util.lang.chopByWords
 import app.akaread.util.lang.removeArticles
-import app.akaread.util.manga.MangaCoverMetadata
 import app.akaread.ui.library.smart.CategoryAutoMoveEngine
 import app.akaread.util.mapStatus
 import app.akaread.util.system.executeOnIO
@@ -134,7 +132,6 @@ class LibraryPresenter(
     var allCategories: List<Category> = emptyList()
         private set
 
-    /** List of all manga to update the */
     var libraryItems: List<LibraryItem> = emptyList()
     private var sectionedLibraryItems: Map<Int, List<LibraryItem>> = emptyMap()
 
@@ -459,11 +456,6 @@ class LibraryPresenter(
         }
     }
 
-    /**
-     * Applies library filters to the given list of manga.
-     *
-     * @param items the items to filter.
-     */
     private fun applyFilters(items: List<LibraryItem>): List<LibraryItem> {
         val filterDownloaded = preferences.filterDownloaded().get()
 
@@ -591,7 +583,6 @@ class LibraryPresenter(
         if (filterUnread == STATE_INCLUDE && item.manga.unread == 0) return false
         if (filterUnread == STATE_EXCLUDE && item.manga.unread > 0) return false
 
-        // Filter for unread chapters
         if (filterUnread == 3 && !(item.manga.unread > 0 && !item.manga.hasRead)) return false
         if (filterUnread == 4 && !(item.manga.unread > 0 && item.manga.hasRead)) return false
 
@@ -609,7 +600,6 @@ class LibraryPresenter(
             }
         }
 
-        // Filter for completed status of manga
         if (filterCompleted == STATE_INCLUDE && item.manga.status != SManga.COMPLETED) return false
         if (filterCompleted == STATE_EXCLUDE && item.manga.status == SManga.COMPLETED) return false
 
@@ -619,7 +609,6 @@ class LibraryPresenter(
                 .orEmpty()
         if (!LibraryTrackerFilter.matches(mangaTrackIds, filterTracked, perTrackerStates, loggedTrackerIds)) return false
 
-        // Filter for downloaded manga
         if (filterDownloaded != STATE_IGNORE) {
             val isDownloaded =
                 when {
@@ -708,19 +697,13 @@ class LibraryPresenter(
             val chapters = db.getHistoryByMangaId(id!!).executeAsBlocking().filter { it.last_read > 0 }
             val date = chapters.minOfOrNull { it.last_read } ?: return -1
             val cal = Calendar.getInstance().apply { timeInMillis = date }
-            return if (date <= 0L) -1 else cal.get(Calendar.YEAR)
+            return cal.get(Calendar.YEAR)
         }
         return -1
     }
 
-    /**
-     * Sets downloaded chapter count to each manga.
-     *
-     * @param itemList the map of manga.
-     */
     private fun setDownloadCount(itemList: List<LibraryItem>) {
         if (!preferences.downloadBadge().get()) {
-            // Unset download count if the preference is not enabled.
             for (item in itemList) {
                 item.downloadCount = -1
             }
@@ -755,11 +738,6 @@ class LibraryPresenter(
             }
         }
 
-    /**
-     * Applies library sorting to the given list of manga.
-     *
-     * @param itemList the map to sort.
-     */
     private fun applySort(itemList: List<LibraryItem>): List<LibraryItem> {
         val lastReadManga by lazy {
             var counter = 0
@@ -938,10 +916,6 @@ class LibraryPresenter(
         return itemList.sortedWith(Comparator(sortFn))
     }
 
-    /** Gets the category by id
-     *
-     * @param categoryId id of the category to get
-     */
     private fun getCategory(categoryId: Int): Category {
         val category = categories.find { categoryId == it.id } ?: createDefaultCategory()
         category.isAlone = categories.size <= 1
@@ -961,11 +935,6 @@ class LibraryPresenter(
         val hiddenByCategory: Map<Int, List<LibraryItem>>,
     )
 
-    /**
-     * Get the categories and all its manga from the database.
-     *
-     * @return an list of all the manga in a itemized form.
-     */
     private fun getLibraryFromDB(prefetchedCategories: List<Category>? = null): LoadedLibrary {
         removeArticles = preferences.removeArticles().get()
         val categories = (prefetchedCategories ?: db.getCategories().executeAsBlocking()).toMutableList()
@@ -1108,7 +1077,6 @@ class LibraryPresenter(
     ): LoadedCustomLibrary {
         val tagItems: MutableMap<String, LibraryHeaderItem> = mutableMapOf()
 
-        // internal function to make headers
         fun makeOrGetHeader(
             name: String,
             checkNameSwap: Boolean = false,
@@ -1409,7 +1377,6 @@ class LibraryPresenter(
      */
     fun removeMangaFromLibrary(mangas: List<Manga>) {
         presenterScope.launch {
-            // Create a set of the list
             val mangaToDelete = mangas.distinctBy { it.id }
             mangaToDelete.forEach { it.favorite = false }
 
@@ -1715,64 +1682,7 @@ class LibraryPresenter(
         }
     }
 
-    /** Shift a manga's category via drag & drop */
-    fun moveMangaToCategory(
-        manga: LibraryManga,
-        catId: Int?,
-        mangaIds: List<Long>,
-    ) {
-        presenterScope.launch {
-            val categoryId = catId ?: return@launch
-            val category = categories.find { catId == it.id } ?: return@launch
-            if (category.isDynamic) return@launch
-
-            val oldCatId = manga.category
-            manga.category = categoryId
-
-            val mc = ArrayList<MangaCategory>()
-            val categories =
-                if (catId == 0) {
-                    emptyList()
-                } else {
-                    db
-                        .getCategoriesForManga(manga)
-                        .executeOnIO()
-                        .filter { it.id != oldCatId } + listOf(category)
-                }
-
-            for (cat in categories) {
-                mc.add(MangaCategory.create(manga, cat))
-            }
-
-            db.setMangaCategories(mc, listOf(manga))
-
-            if (category.mangaSort == null) {
-                val ids = mangaIds.toMutableList()
-                if (!ids.contains(manga.id!!)) ids.add(manga.id!!)
-                category.mangaOrder = ids
-                if (category.id == 0) {
-                    preferences
-                        .defaultMangaOrder()
-                        .set(mangaIds.joinToString("/"))
-                } else {
-                    db.insertCategory(category).executeAsBlocking()
-                }
-            }
-            getLibrary()
-        }
-    }
-
-    /** Returns if manga is in a category by id */
-    fun mangaIsInCategory(
-        manga: LibraryManga,
-        catId: Int?,
-    ): Boolean {
-        val categories = db.getCategoriesForManga(manga).executeAsBlocking().map { it.id }
-        return catId in categories
-    }
-
     fun toggleCategoryVisibility(categoryId: Int) {
-        // if (categories.find { it.id == categoryId }?.isDynamic == true) return
         if (groupType == BY_DEFAULT) {
             val categoriesHidden =
                 preferences
@@ -1843,11 +1753,6 @@ class LibraryPresenter(
         } else {
             categories.none { it.isHidden }
         }
-
-    /** download All unread */
-    fun downloadUnread(mangaList: List<Manga>) {
-        downloadChapters(mangaList, BulkDownloadOption.UNREAD)
-    }
 
     fun downloadChapters(
         mangaList: List<Manga>,
@@ -2001,14 +1906,8 @@ class LibraryPresenter(
         private val randomTags = arrayOf(0, 1, 2)
         private const val randomSource = 4
         private const val randomTitle = 3
-
-        @Suppress("unused")
-        private const val randomTag = 0
         private val randomGroupOfTags = arrayOf(1, 2)
         private const val randomGroupOfTagsNormal = 1
-
-        @Suppress("unused")
-        private const val randomGroupOfTagsNegate = 2
 
         fun onLowMemory() {
             lastLibraryItems = null
@@ -2082,55 +1981,6 @@ class LibraryPresenter(
                 preferences.showLibrarySearchSuggestions().set(true)
             }
             preferences.lastLibrarySuggestion().set(Date().time)
-        }
-
-        /** Give library manga to a date added based on min chapter fetch */
-        fun updateDB() {
-            val db: DatabaseHelper = AppGraph.get().databaseHelper
-            db.inTransaction {
-                val libraryManga = db.getLibraryMangas().executeAsBlocking()
-                libraryManga.forEach { manga ->
-                    if (manga.date_added == 0L) {
-                        val chapters = db.getChapters(manga).executeAsBlocking()
-                        manga.date_added = chapters.minByOrNull { it.date_fetch }?.date_fetch ?: 0L
-                        db.insertManga(manga).executeAsBlocking()
-                    }
-                }
-            }
-        }
-
-        suspend fun updateRatiosAndColors() {
-            val db: DatabaseHelper = AppGraph.get().databaseHelper
-            val libraryManga = db.getFavoriteMangas().executeOnIO()
-            libraryManga.forEach { manga ->
-                try {
-                    MangaCoverMetadata.setRatioAndColors(manga)
-                } catch (_: Exception) {
-                }
-            }
-            MangaCoverMetadata.savePrefs()
-        }
-
-        fun updateCustoms() {
-            val db: DatabaseHelper = AppGraph.get().databaseHelper
-            val cc: CoverCache = AppGraph.get().coverCache
-            db.inTransaction {
-                val libraryManga = db.getLibraryMangas().executeAsBlocking()
-                libraryManga.forEach { manga ->
-                    if (manga.thumbnail_url?.startsWith("custom", ignoreCase = true) == true) {
-                        val file = cc.getCoverFile(manga)
-                        if (file.exists()) {
-                            val target = cc.getCustomCoverFile(manga)
-                            if (file.renameTo(target)) {
-                                cc.recordCustomCoverFile(target)
-                            }
-                        }
-                        manga.thumbnail_url =
-                            manga.thumbnail_url!!.lowercase(Locale.ROOT).substringAfter("custom-")
-                        db.insertManga(manga).executeAsBlocking()
-                    }
-                }
-            }
         }
     }
 

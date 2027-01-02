@@ -31,8 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.core.content.edit
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnLayout
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
@@ -100,12 +98,9 @@ import app.akaread.util.manga.FetchInterval
 import app.akaread.util.manga.ReleaseScheduleFormatter
 import app.akaread.util.moveCategories
 import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
-import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import java.time.LocalDate
 import java.time.ZoneId
 import app.akaread.util.system.addCheckBoxPrompt
-import app.akaread.util.system.ignoredSystemInsets
 import app.akaread.util.system.isPromptChecked
 import app.akaread.util.system.isTablet
 import app.akaread.util.system.launchIO
@@ -115,7 +110,6 @@ import app.akaread.util.system.setCustomTitleAndMessage
 import app.akaread.util.system.toast
 import app.akaread.util.system.withUIContext
 import app.akaread.util.view.activityBinding
-import app.akaread.util.view.fullAppBarHeight
 import app.akaread.util.view.getText
 import app.akaread.util.view.isControllerVisible
 import app.akaread.util.view.requestApplyInsetsWhenAttached
@@ -124,7 +118,6 @@ import app.akaread.util.view.setOnQueryTextChangeListener
 import app.akaread.util.view.snack
 import app.akaread.util.view.withFadeTransaction
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.debounce
@@ -136,7 +129,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.util.Locale
-import kotlin.math.max
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -175,11 +167,7 @@ class RecentsController(
         },
     )
     private var activeDownloadMenuKey by mutableStateOf<String?>(null)
-    private var topPaddingPx by mutableIntStateOf(0)
-    private var bottomPaddingPx by mutableIntStateOf(0)
     private var scrollToTopToken by mutableIntStateOf(0)
-    private var lastSystemTopPx = 0
-    private var lastSystemBottomPx = 0
     private var hasLoadedOnce = false
     private var isRefreshingFromLibrary = false
     private var actionMode: ActionMode? = null
@@ -254,10 +242,6 @@ class RecentsController(
         markUpdatesSeenIfNeeded()
         super.onViewCreated(view)
         activity?.let { binding.setOwnersFrom(it) }
-        (activity as? MainActivity)?.cachedSystemInsets?.let {
-            lastSystemTopPx = it.top
-            lastSystemBottomPx = it.bottom
-        }
         activityBinding?.appBar?.apply {
             lockYPos = false
             y = 0f
@@ -265,18 +249,10 @@ class RecentsController(
             setToolbarModeBy(this@RecentsController)
             hideBigView(false)
         }
-        ViewCompat.setOnApplyWindowInsetsListener(binding.composeView) { _, insets ->
-            updateContentPadding(insets)
-            insets
-        }
         binding.composeView.requestApplyInsetsWhenAttached()
         activityBinding?.appBar?.doOnLayout {
             if (isBindingInitialized) binding.composeView.requestApplyInsets()
         }
-        activityBinding?.bottomNav?.doOnLayout {
-            if (isBindingInitialized) updateContentPadding()
-        }
-        binding.composeView.doOnLayout { updateContentPadding() }
 
         collectDisplayPreferenceFlows()
         presenter.downloadManager.isInitializing
@@ -288,7 +264,6 @@ class RecentsController(
         if (uiState.isLoading) {
             rebuildUiState()
         }
-        updateContentPadding()
 
         binding.composeView.setContent {
             AppComposeTheme {
@@ -528,24 +503,6 @@ class RecentsController(
             }
     }
 
-    private fun updateContentPadding(insets: WindowInsetsCompat? = null) {
-        if (insets != null) {
-            val systemInsets = insets.ignoredSystemInsets
-            lastSystemTopPx = systemInsets.top
-            lastSystemBottomPx = systemInsets.bottom
-        }
-        topPaddingPx = lastSystemTopPx + (fullAppBarHeight ?: 0)
-        bottomPaddingPx = max(lastSystemBottomPx, activityBinding?.bottomNav?.height ?: 0)
-    }
-
-    private fun setBottomPadding() {
-        updateContentPadding()
-    }
-
-    fun setPadding(sheetIsHidden: Boolean) {
-        updateContentPadding()
-    }
-
     fun updateTitleAndMenu() {
         if (isControllerVisible) {
             val activity = (activity as? MainActivity) ?: return
@@ -629,7 +586,6 @@ class RecentsController(
         if (!presenter.isLoading) {
             refresh()
         }
-        setBottomPadding()
         updateDownloadStatus(!presenter.downloadManager.isPaused())
     }
 
@@ -706,10 +662,9 @@ class RecentsController(
 
     fun showLists(
         recents: List<RecentMangaItem>,
-        hasNewItems: Boolean,
         shouldMoveToTop: Boolean = false,
     ) {
-        val view = view ?: return
+        view ?: return
         if (hasLoadedOnce && recents.isNotEmpty()) {
             (activity as? MainActivity)?.showNotificationPermissionPrompt()
         }
@@ -750,8 +705,6 @@ class RecentsController(
             presenter.recentItems.find {
                 id == it.chapter.id || it.mch.extraChapters.any { ch -> ch.id == id }
             } ?: return
-        val isExtra = item.chapter.id != id
-        if (isExtra && item.mch.extraChapters.none { it.id == id }) return
         val patched =
             mapper().patchDownload(
                 state = uiState,
@@ -821,8 +774,6 @@ class RecentsController(
 
     fun getViewType(): RecentsViewType = presenter.viewType
 
-    fun scope(): CoroutineScope = viewScope
-
     private fun alwaysExpanded(): Boolean = query.isNotEmpty() || (presenter.viewType.isHistory && !presenter.groupHistory.isByTime)
 
     private fun isSearching() = query.isNotEmpty()
@@ -862,7 +813,7 @@ class RecentsController(
                     manga to ch
                 }
             if (series != null && chapter != null) {
-                openChapter(null, series, chapter)
+                openChapter(series, chapter)
             }
         }
     }
@@ -878,7 +829,7 @@ class RecentsController(
             showLockedChapterSnackbar(located.item.mch.manga, located.chapter)
             return
         }
-        openChapter(null, located.item.mch.manga, located.chapter)
+        openChapter(located.item.mch.manga, located.chapter)
     }
 
     private fun showLockedChapterSnackbar(
@@ -896,7 +847,7 @@ class RecentsController(
                             formatScheduledUnlock(context, access.unlockAt, now),
                         )
                     } else {
-                        openChapter(null, manga, chapter)
+                        openChapter(manga, chapter)
                         return
                     }
                 else -> context.getString(R.string.chapter_locked_snackbar)
@@ -1196,22 +1147,12 @@ class RecentsController(
     }
 
     private fun openChapter(
-        view: View?,
         manga: Manga,
         chapter: Chapter,
     ) {
         val activity = activity ?: return
-        activity.apply {
-            if (view != null) {
-                val (intent, bundle) =
-                    ReaderActivity
-                        .newIntentWithTransitionOptions(activity, manga, chapter, view)
-                startActivity(intent, bundle)
-            } else {
-                val intent = ReaderActivity.newIntent(activity, manga, chapter)
-                startActivity(intent)
-            }
-        }
+        val intent = ReaderActivity.newIntent(activity, manga, chapter)
+        activity.startActivity(intent)
     }
 
     private fun showRemoveHistoryDialog(
@@ -1951,7 +1892,6 @@ class RecentsController(
             }
             snack?.dismiss()
         }
-        setBottomPadding()
     }
 
     companion object {
@@ -1987,9 +1927,6 @@ class RecentsController(
         type: ControllerChangeType,
     ) {
         super.onChangeEnded(handler, type)
-        if (type == ControllerChangeType.POP_ENTER) {
-            setBottomPadding()
-        }
         if (type.isEnter && isControllerVisible) {
             updateTitleAndMenu()
         }

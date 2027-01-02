@@ -8,7 +8,6 @@ import androidx.core.content.edit
 import androidx.core.text.buildSpannedString
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import app.akaread.R
-import app.akaread.ui.setting.defaultValue
 import app.akaread.util.system.setTriStateItems
 import app.akaread.widget.TriStateCheckBox
 

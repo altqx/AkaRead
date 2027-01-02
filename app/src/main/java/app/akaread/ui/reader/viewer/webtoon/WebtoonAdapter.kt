@@ -17,9 +17,6 @@ import app.akaread.ui.reader.viewer.hasMissingChapters
 class WebtoonAdapter(
     val viewer: WebtoonViewer,
 ) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
-    /**
-     * List of currently set items.
-     */
     var items: List<Any> = emptyList()
         private set
 
@@ -81,14 +78,8 @@ class WebtoonAdapter(
         result.dispatchUpdatesTo(this)
     }
 
-    /**
-     * Returns the amount of items of the adapter.
-     */
     override fun getItemCount(): Int = items.size
 
-    /**
-     * Returns the view type for the item at the given [position].
-     */
     override fun getItemViewType(position: Int): Int =
         when (val item = items[position]) {
             is ReaderPage -> PAGE_VIEW
@@ -96,9 +87,6 @@ class WebtoonAdapter(
             else -> error("Unknown view type for ${item.javaClass}")
         }
 
-    /**
-     * Creates a new view holder for an item with the given [viewType].
-     */
     override fun onCreateViewHolder(
         parent: ViewGroup,
         viewType: Int,
@@ -115,9 +103,6 @@ class WebtoonAdapter(
             else -> error("Unknown view type")
         }
 
-    /**
-     * Binds an existing view [holder] with the item at the given [position].
-     */
     override fun onBindViewHolder(
         holder: RecyclerView.ViewHolder,
         position: Int,
@@ -129,9 +114,6 @@ class WebtoonAdapter(
         }
     }
 
-    /**
-     * Recycles an existing view [holder] before adding it to the view pool.
-     */
     override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
         when (holder) {
             is WebtoonPageHolder -> holder.recycle()
@@ -139,16 +121,10 @@ class WebtoonAdapter(
         }
     }
 
-    /**
-     * Diff util callback used to dispatch delta updates instead of full dataset changes.
-     */
     private class Callback(
         private val oldItems: List<Any>,
         private val newItems: List<Any>,
     ) : DiffUtil.Callback() {
-        /**
-         * Returns true if these two items are the same.
-         */
         override fun areItemsTheSame(
             oldItemPosition: Int,
             newItemPosition: Int,
@@ -159,34 +135,19 @@ class WebtoonAdapter(
             return oldItem == newItem
         }
 
-        /**
-         * Returns true if the contents of the items are the same.
-         */
         override fun areContentsTheSame(
             oldItemPosition: Int,
             newItemPosition: Int,
         ): Boolean = true
 
-        /**
-         * Returns the size of the old list.
-         */
         override fun getOldListSize(): Int = oldItems.size
 
-        /**
-         * Returns the size of the new list.
-         */
         override fun getNewListSize(): Int = newItems.size
     }
 
     private companion object {
-        /**
-         * View holder type of a chapter page view.
-         */
         const val PAGE_VIEW = 0
 
-        /**
-         * View holder type of a chapter transition view.
-         */
         const val TRANSITION_VIEW = 1
     }
 }

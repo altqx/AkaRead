@@ -41,10 +41,6 @@ class PagerTransitionHolder(
     override val item: Any
         get() = transition
 
-    /**
-     * View container of the current status of the transition page. Child views will be added
-     * dynamically.
-     */
     private var pagesContainer =
         LinearLayout(context).apply {
             layoutParams = LayoutParams(MATCH_PARENT, WRAP_CONTENT)
@@ -74,9 +70,6 @@ class PagerTransitionHolder(
         }
     }
 
-    /**
-     * Called when this view is detached from the window. Unsubscribes any active subscription.
-     */
     override fun onDetachedFromWindow() {
         super.onDetachedFromWindow()
         stateJob?.cancel()
@@ -96,17 +89,12 @@ class PagerTransitionHolder(
                         when (state) {
                             is ReaderChapter.State.Loading -> setLoading()
                             is ReaderChapter.State.Error -> setError(state.error)
-                            is ReaderChapter.State.Wait, is ReaderChapter.State.Loaded -> {
-                                // No additional view is added
-                            }
+                            is ReaderChapter.State.Wait, is ReaderChapter.State.Loaded -> Unit
                         }
                     }
             }
     }
 
-    /**
-     * Sets the loading state on the pages container.
-     */
     private fun setLoading() {
         val progress = LoadingIndicator(context, null)
 
@@ -120,9 +108,6 @@ class PagerTransitionHolder(
         pagesContainer.addView(textView)
     }
 
-    /**
-     * Sets the error state on the pages container.
-     */
     private fun setError(error: Throwable) {
         val textView =
             AppCompatTextView(context).apply {
@@ -147,9 +132,6 @@ class PagerTransitionHolder(
         pagesContainer.addView(retryBtn)
     }
 
-    /**
-     * Extension method to set layout params to wrap content on this view.
-     */
     private fun View.wrapContent() {
         layoutParams = ViewGroup.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
     }

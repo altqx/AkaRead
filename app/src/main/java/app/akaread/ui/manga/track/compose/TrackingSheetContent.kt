@@ -92,8 +92,6 @@ fun TrackingSheetListContent(
     onStatusClick: (TrackItem) -> Unit,
     onChaptersClick: (TrackItem) -> Unit,
     onScoreClick: (TrackItem) -> Unit,
-    onStartDateClick: (TrackItem) -> Unit,
-    onFinishDateClick: (TrackItem) -> Unit,
     onAddPrivatelyClick: (TrackItem) -> Unit,
     onOverflowAction: (TrackItem, TrackOverflowAction) -> Unit,
     onDateEditClick: (TrackItem, TrackingBottomSheet.ReadingDate) -> Unit,

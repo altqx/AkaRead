@@ -22,11 +22,9 @@ class MangaHolder(
     }
 
     fun bind(item: MangaItem) {
-        // Update the title of the manga.
         binding.title.text = item.manga.title
         binding.subtitle.text = ""
 
-        // Update the cover.
         binding.coverThumbnail.dispose()
         binding.coverThumbnail.loadManga(item.manga)
     }

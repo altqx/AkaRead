@@ -38,7 +38,6 @@ internal class ExtensionIndexReader(
     suspend fun resolve(url: String): ExtensionIndex {
         val parsed = url.toHttpUrl()
         val candidates = mutableListOf(url)
-        // S97 saved just the directory. Some older repositories only publish the JSON array.
         if (parsed.query == null && '.' !in parsed.pathSegments.last()) {
             val base = url.trimEnd('/')
             candidates += "$base/repo.json"

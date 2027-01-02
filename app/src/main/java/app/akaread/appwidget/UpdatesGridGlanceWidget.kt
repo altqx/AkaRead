@@ -50,7 +50,6 @@ import app.akaread.di.fromAppGraph
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
-import kotlin.math.min
 
 open class UpdatesGridGlanceWidget : GlanceAppWidget() {
     private val app: Application by fromAppGraph { it.application }
@@ -78,7 +77,6 @@ open class UpdatesGridGlanceWidget : GlanceAppWidget() {
         id: GlanceId,
     ) {
         provideContent {
-            // If app lock enabled, don't do anything
             if (preferences.useBiometrics().get()) {
                 LockedWidget()
             } else {
@@ -123,7 +121,7 @@ open class UpdatesGridGlanceWidget : GlanceAppWidget() {
                         maxColumns = maxColumns,
                     )
                 val cellCount = minOf(rowCount * columnCount, maxCoversForMemoryBudget())
-                val processList = RecentsPresenter.getRecentManga(customAmount = min(50, cellCount))
+                val processList = RecentsPresenter.getRecentManga(customAmount = cellCount)
                 loadCovers(
                     processList
                         .sortedByDescending { it.second }
@@ -160,7 +158,6 @@ open class UpdatesGridGlanceWidget : GlanceAppWidget() {
      */
     suspend fun loadData(list: List<Pair<Manga, Long>>? = null) =
         withContext(Dispatchers.IO) {
-            // Don't show anything when lock is active
             if (preferences.useBiometrics().get()) {
                 updateAll(app)
                 return@withContext
@@ -185,7 +182,7 @@ open class UpdatesGridGlanceWidget : GlanceAppWidget() {
             // reported as low as ~13MB on some devices) and throws rather than degrading, so cap
             // how many covers we ever decode by an actual byte budget, not just a cell count.
             val cellCount = minOf(rowCount * columnCount, maxCoversForMemoryBudget())
-            val processList = list ?: RecentsPresenter.getRecentManga(customAmount = min(50, cellCount))
+            val processList = list ?: RecentsPresenter.getRecentManga(customAmount = cellCount)
             val encoded =
                 processList
                     .sortedByDescending { it.second }
@@ -208,7 +205,6 @@ open class UpdatesGridGlanceWidget : GlanceAppWidget() {
         }
 
     private suspend fun loadCovers(mangaList: List<Manga>): List<Pair<Long, Bitmap?>> {
-        // Resize to cover size
         val widthPx = coverWidth.value.toInt().dpToPx
         val heightPx = coverHeight.value.toInt().dpToPx
         val roundPx = app.resources.getDimension(R.dimen.appwidget_inner_radius)
@@ -226,7 +222,7 @@ open class UpdatesGridGlanceWidget : GlanceAppWidget() {
                         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
                             it.transformations(RoundedCornersTransformation(roundPx))
                         } else {
-                            it // Handled by system
+                            it
                         }
                     }.build()
             Pair(

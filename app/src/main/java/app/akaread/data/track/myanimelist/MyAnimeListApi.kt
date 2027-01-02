@@ -69,7 +69,7 @@ class MyAnimeListApi internal constructor(
             val formBody: RequestBody =
                 FormBody
                     .Builder()
-                    .add("client_id", clientId)
+                    .add("client_id", CLIENT_ID)
                     .add("code", authCode)
                     .add("code_verifier", oauthState.consumeCodeVerifier())
                     .add("grant_type", "authorization_code")
@@ -160,12 +160,8 @@ class MyAnimeListApi internal constructor(
                     .add("is_rereading", (track.status == MyAnimeList.REREADING).toString())
                     .add("score", track.score.toInt().toString())
                     .add("num_chapters_read", track.last_chapter_read.toInt().toString())
-            convertToIsoDate(track.started_reading_date)?.let {
-                formBodyBuilder.add("start_date", it)
-            }
-            convertToIsoDate(track.finished_reading_date)?.let {
-                formBodyBuilder.add("finish_date", it)
-            }
+            formBodyBuilder.add("start_date", convertToIsoDate(track.started_reading_date))
+            formBodyBuilder.add("finish_date", convertToIsoDate(track.finished_reading_date))
 
             val request =
                 Request
@@ -308,16 +304,12 @@ class MyAnimeListApi internal constructor(
             0L
         }
 
-    private fun convertToIsoDate(epochTime: Long): String? {
+    private fun convertToIsoDate(epochTime: Long): String {
         if (epochTime <= 0L) {
             return ""
         }
-        return try {
-            val outputDf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-            outputDf.format(epochTime)
-        } catch (e: Exception) {
-            null
-        }
+        val outputDf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+        return outputDf.format(epochTime)
     }
 
     suspend fun remove(track: Track): Boolean =
@@ -342,7 +334,6 @@ class MyAnimeListApi internal constructor(
     companion object {
         // Registered under Saud-97's MAL account
         internal const val CLIENT_ID = "96b709ebf441e6daf9887156459ae568"
-        private const val clientId = CLIENT_ID
 
         private const val baseOAuthUrl = "https://myanimelist.net/v1/oauth2"
         private const val BASE_API_URL = "https://api.myanimelist.net/v2"
@@ -382,7 +373,7 @@ class MyAnimeListApi internal constructor(
             return "$baseOAuthUrl/authorize"
                 .toUri()
                 .buildUpon()
-                .appendQueryParameter("client_id", clientId)
+                .appendQueryParameter("client_id", CLIENT_ID)
                 .appendQueryParameter("code_challenge", verifier)
                 .appendQueryParameter("response_type", "code")
                 .appendQueryParameter("state", state)
@@ -391,19 +382,11 @@ class MyAnimeListApi internal constructor(
 
         fun verifyOAuthState(state: String?): Boolean = oauthState.verify(state)
 
-        fun mangaUrl(id: Long): Uri =
-            "$BASE_API_URL/manga"
-                .toUri()
-                .buildUpon()
-                .appendPath(id.toString())
-                .appendPath("my_list_status")
-                .build()
-
         fun refreshTokenRequest(oauth: OAuth): Request {
             val formBody: RequestBody =
                 FormBody
                     .Builder()
-                    .add("client_id", clientId)
+                    .add("client_id", CLIENT_ID)
                     .add("refresh_token", oauth.refresh_token)
                     .add("grant_type", "refresh_token")
                     .build()

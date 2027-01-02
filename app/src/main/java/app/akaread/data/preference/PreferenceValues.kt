@@ -3,7 +3,6 @@ package app.akaread.data.preference
 import androidx.annotation.StringRes
 import app.akaread.R
 
-// Library
 const val MANGA_NON_COMPLETED = "manga_ongoing"
 const val MANGA_HAS_UNREAD = "manga_fully_read"
 const val MANGA_NON_READ = "manga_started"
@@ -12,7 +11,6 @@ const val MANGA_OUTSIDE_RELEASE_PERIOD = "outside_release_period"
 const val MARK_DUPLICATE_CHAPTER_READ_NEW = "new"
 const val MARK_DUPLICATE_CHAPTER_READ_EXISTING = "existing"
 
-// Device
 const val DEVICE_ONLY_ON_WIFI = "wifi"
 const val DEVICE_NETWORK_NOT_METERED = "network_not_metered"
 const val DEVICE_CHARGING = "ac"

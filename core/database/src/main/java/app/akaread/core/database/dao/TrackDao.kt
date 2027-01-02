@@ -70,19 +70,6 @@ interface TrackDao {
     }
 
     @Transaction
-    fun upsertBlocking(track: TrackEntity): Long {
-        val existingId = getIdByMangaIdAndSyncIdBlocking(track.mangaId, track.syncId)
-        return when {
-            existingId != null -> {
-                updateRawBlocking(track.copy(id = existingId))
-                -1L
-            }
-            track.id != 0L && updateRawBlocking(track) > 0 -> -1L
-            else -> insertRawBlocking(track)
-        }
-    }
-
-    @Transaction
     suspend fun upsertAll(tracks: List<TrackEntity>): List<Long> =
         tracks.map { track ->
             val existingId = getIdByMangaIdAndSyncId(track.mangaId, track.syncId)
@@ -93,20 +80,6 @@ interface TrackDao {
                 }
                 track.id != 0L && updateRaw(track) > 0 -> -1L
                 else -> insertRaw(track)
-            }
-        }
-
-    @Transaction
-    fun upsertAllBlocking(tracks: List<TrackEntity>): List<Long> =
-        tracks.map { track ->
-            val existingId = getIdByMangaIdAndSyncIdBlocking(track.mangaId, track.syncId)
-            when {
-                existingId != null -> {
-                    updateRawBlocking(track.copy(id = existingId))
-                    -1L
-                }
-                track.id != 0L && updateRawBlocking(track) > 0 -> -1L
-                else -> insertRawBlocking(track)
             }
         }
 

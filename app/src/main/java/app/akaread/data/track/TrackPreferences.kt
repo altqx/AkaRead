@@ -1,13 +1,10 @@
 package app.akaread.data.track
 
 import app.akaread.data.preference.Preference
-import app.akaread.data.preference.PreferenceKeys
 import app.akaread.data.preference.PreferenceStore
-import app.akaread.data.preference.getEnum
 import app.akaread.data.track.anilist.Anilist
 import app.akaread.data.track.kitsu.Kitsu
 import app.akaread.data.track.mangabaka.MangaBaka
-import app.akaread.data.track.model.AutoTrackState
 
 class TrackPreferences(
     private val preferenceStore: PreferenceStore,
@@ -42,10 +39,6 @@ class TrackPreferences(
     fun mangabakaDefaultStatus() = preferenceStore.getString("mangabaka_default_status", MangaBaka.PREF_PTR)
 
     fun mangabakaScoreType() = preferenceStore.getString("mangabaka_score_type", MangaBaka.STEP_1)
-
-    fun autoUpdateTrack() = preferenceStore.getBoolean("pref_auto_update_manga_sync_key", true)
-
-    fun autoUpdateTrackOnMarkRead() = preferenceStore.getEnum(PreferenceKeys.autoUpdateTrackOnMarkRead, AutoTrackState.NEVER)
 
     companion object {
         fun trackUsername(syncId: Int) = Preference.privateKey("pref_mangasync_username_$syncId")

@@ -1,20 +1,15 @@
 package app.akaread.presentation.library
 
-import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
-import app.akaread.R
 
 enum class LibraryDisplayMode(
-    @StringRes val labelRes: Int,
     val prefValue: Int,
 ) {
-    LIST(R.string.list, 0),
-    COMPACT_GRID(R.string.compact_grid, 1),
-    COMFORTABLE_GRID(R.string.comfortable_grid, 2),
-    COVER_ONLY_GRID(R.string.cover_only_grid, 3),
+    LIST(0),
+    COMPACT_GRID(1),
+    COMFORTABLE_GRID(2),
+    COVER_ONLY_GRID(3),
     ;
-
-    val isGrid: Boolean get() = this != LIST
 
     companion object {
         fun fromPref(value: Int): LibraryDisplayMode = entries.firstOrNull { it.prefValue == value } ?: COMFORTABLE_GRID
@@ -41,15 +36,13 @@ enum class MangaDownloadState {
     DOWNLOADED,
 }
 
-enum class LibrarySelectionAction(
-    @StringRes val labelRes: Int,
-) {
-    DOWNLOAD_UNREAD(R.string.download_unread),
-    MARK_READ(R.string.mark_as_read),
-    MARK_UNREAD(R.string.mark_as_unread),
-    MOVE_TO_CATEGORY(R.string.move_to_categories),
-    EDIT(R.string.edit),
-    REMOVE(R.string.remove),
+enum class LibrarySelectionAction {
+    DOWNLOAD_UNREAD,
+    MARK_READ,
+    MARK_UNREAD,
+    MOVE_TO_CATEGORY,
+    EDIT,
+    REMOVE,
 }
 
 @Immutable

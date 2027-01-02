@@ -13,27 +13,17 @@ import app.akaread.util.system.notificationManager
 class ExtensionInstallNotifier(
     private val context: Context,
 ) {
-    /**
-     * Bitmap of the app for notifications.
-     */
     private val notificationBitmap by lazy {
         context.launcherIconBitmap()
     }
 
-    /**
-     * Pending intent of action that cancels the library update
-     */
     private val cancelIntent by lazy {
         NotificationReceiver.cancelExtensionUpdatePendingBroadcast(context)
     }
 
-    /**
-     * Cached progress notification to avoid creating a lot.
-     */
     val progressNotificationBuilder by lazy {
         Notifications.ensureChannelsCreated(context)
         context.notificationBuilder(Notifications.CHANNEL_EXT_PROGRESS) {
-            setContentTitle(context.getString(R.string.app_name))
             setSmallIcon(android.R.drawable.stat_sys_download)
             setLargeIcon(notificationBitmap)
             setContentTitle(context.getString(R.string.updating_extensions))
@@ -48,13 +38,6 @@ class ExtensionInstallNotifier(
         }
     }
 
-    /**
-     * Shows the notification containing the currently updating manga and the progress.
-     *
-     * @param manga the manga that's being updated.
-     * @param current the current progress.
-     * @param total the total progress.
-     */
     fun showProgressNotification(
         progress: Int,
         max: Int,

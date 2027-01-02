@@ -109,9 +109,6 @@ class Downloader(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    /**
-     * Store for persisting downloads across restarts.
-     */
     private val store by lazy { DownloadStore(context, sourceManager) }
 
     /**
@@ -121,9 +118,6 @@ class Downloader(
 
     private var pausedNotificationJob: Job? = null
 
-    /**
-     * Job deciding what to download and running it.
-     */
     private var downloaderJob: Job? = null
 
     private val activeDownloadJobs = ConcurrentHashMap<Long, Job>()
@@ -484,9 +478,6 @@ class Downloader(
         jobs.forEach { it.cancelAndJoin() }
     }
 
-    /**
-     * Stops the job that decides what to download, cancelling anything in flight.
-     */
     private fun cancelDownloaderJob() {
         downloaderJob?.cancel()
         downloaderJob = null
@@ -671,14 +662,6 @@ class Downloader(
         }
     }
 
-    /**
-     * Returns the observable which gets the image from the filesystem if it exists or downloads it
-     * otherwise.
-     *
-     * @param page the page to download.
-     * @param download the download of the page.
-     * @param tmpDir the temporary directory of the download.
-     */
     private suspend fun getOrDownloadImage(
         page: Page,
         download: Download,
@@ -718,8 +701,7 @@ class Downloader(
             // When the page is ready, set page path, progress (just in case) and status
             val success =
                 if (splitTallImages) {
-                    val splitCandidate = if (imageFile != null) imageFile else file
-                    splitTallImageIfNeeded(page, tmpDir, pageCount, splitCandidate)
+                    splitTallImageIfNeeded(page, tmpDir, pageCount, file)
                 } else {
                     true
                 }
@@ -742,14 +724,6 @@ class Downloader(
         }
     }
 
-    /**
-     * Downloads the image from network to a file in tmpDir.
-     *
-     * @param page the page to download.
-     * @param source the source of the page.
-     * @param tmpDir the temporary directory of the download.
-     * @param filename the filename of the image.
-     */
     private suspend fun downloadImage(
         page: Page,
         source: HttpSource,
@@ -798,7 +772,6 @@ class Downloader(
             tmpDirIndex.onTempRenamedToImage(filename, finalName, completedFile)
             emit(completedFile)
         }
-            // Retry 3 times, waiting 2, 4 and 8 seconds between attempts.
             .retryWhen { _, attempt ->
                 if (attempt < 3) {
                     delay((2L shl attempt.toInt()).seconds)
@@ -809,13 +782,6 @@ class Downloader(
             }.first()
     }
 
-    /**
-     * Copies the image from cache to file in tmpDir.
-     *
-     * @param cacheFile the file from cache.
-     * @param tmpDir the temporary directory of the download.
-     * @param filename the filename of the image.
-     */
     private fun moveImageFromCache(
         cacheFile: File,
         tmpDir: UniFile,
@@ -997,14 +963,6 @@ class Downloader(
         }
     }
 
-    /**
-     * Checks if the download was successful.
-     *
-     * @param download the download to check.
-     * @param mangaDir the manga directory of the download.
-     * @param tmpDir the directory where the download is currently stored.
-     * @param dirname the real (non temporary) directory name of the download.
-     */
     private fun ensureSuccessfulDownload(
         download: Download,
         mangaDir: UniFile,
@@ -1081,9 +1039,6 @@ class Downloader(
         return total
     }
 
-    /**
-     * Archive the chapter pages as a CBZ.
-     */
     private fun archiveChapter(
         mangaDir: UniFile,
         dirname: String,
@@ -1245,9 +1200,6 @@ class Downloader(
         }
     }
 
-    /**
-     * Completes a download. This method is called in the main thread.
-     */
     private fun completeDownload(download: Download) {
         if (download.status == Download.State.DOWNLOADED) {
             queue.remove(download)
@@ -1258,18 +1210,13 @@ class Downloader(
         }
     }
 
-    /**
-     * Returns true if all the queued downloads are in DOWNLOADED or ERROR state.
-     */
     private fun areAllDownloadsFinished(): Boolean = queue.none { it.status <= Download.State.DOWNLOADING }
 
     companion object {
         const val TMP_DIR_SUFFIX = "_tmp"
         const val OFFLINE_AUDIO_DIR_NAME = "audio"
         const val CHAPTERS_PER_SOURCE_QUEUE_WARNING_THRESHOLD = 15
-        private const val DOWNLOADS_QUEUED_WARNING_THRESHOLD = 30
 
-        // Arbitrary minimum required space to start a download: 200 MB
         const val MIN_DISK_SPACE = 200 * 1024 * 1024
     }
 }

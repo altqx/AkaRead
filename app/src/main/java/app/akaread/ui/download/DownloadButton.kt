@@ -164,7 +164,6 @@ class DownloadButton
                     binding.downloadProgress.isVisible = false
                     binding.downloadBorder.isVisible = true
 
-                    binding.downloadBorder.drawable.setTint(downloadedColor)
                     if (animated) {
                         binding.downloadBorder.setImageDrawable(filledAnim)
                         binding.downloadIcon.setImageDrawable(checkAnim)

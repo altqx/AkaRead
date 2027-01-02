@@ -9,34 +9,20 @@ import app.akaread.R
 import app.akaread.databinding.SourceHeaderItemBinding
 import app.akaread.ui.base.holder.BaseFlexibleViewHolder
 
-/**
- * Item that contains the selection header.
- */
 class SelectionHeader : AbstractHeaderItem<SelectionHeader.Holder>() {
-    /**
-     * Returns the layout resource of this item.
-     */
     override fun getLayoutRes(): Int = R.layout.source_header_item
 
-    /**
-     * Creates a new view holder for this item.
-     */
     override fun createViewHolder(
         view: View,
         adapter: FlexibleAdapter<IFlexible<RecyclerView.ViewHolder>>,
     ): Holder = Holder(view, adapter)
 
-    /**
-     * Binds this item to the given view holder.
-     */
     override fun bindViewHolder(
         adapter: FlexibleAdapter<IFlexible<RecyclerView.ViewHolder>>,
         holder: Holder,
         position: Int,
         payloads: MutableList<Any?>?,
-    ) {
-        // Intentionally empty
-    }
+    ) {}
 
     class Holder(
         view: View,

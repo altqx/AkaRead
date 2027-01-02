@@ -489,12 +489,11 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     val COLORIZATION_WGSL: String = colorizationWgsl()
 
     fun kaleidoEinkWgsl(preset: WebGpuEinkPreset = WebGpuEinkPreset.KALEIDO_3): String {
-        require(preset != WebGpuEinkPreset.NONE) { "Cannot generate e-ink WGSL for NONE preset" }
         val (gamma, saturation, shadowLift) =
             when (preset) {
                 WebGpuEinkPreset.KALEIDO_3 -> Triple("1.65", "1.45", "0.06")
                 WebGpuEinkPreset.GRAYSCALE_DITHER -> Triple("1.35", "0.00", "0.04")
-                WebGpuEinkPreset.NONE -> Triple("1.65", "1.45", "0.06")
+                WebGpuEinkPreset.NONE -> throw IllegalArgumentException("Cannot generate e-ink WGSL for NONE preset")
             }
         return """
 //!PARAM gamma

@@ -77,31 +77,25 @@ class ReaderNavigationOverlayView(
         }
 
     override fun onDraw(canvas: Canvas) {
-        if (navigation == null) return
+        val nav = navigation ?: return
 
-        navigation?.regions?.forEach {
-            val region = it.invert(navigation!!.invertMode)
+        nav.regions.forEach {
+            val region = it.invert(nav.invertMode)
             val rect = region.rectF
 
             canvas.save()
 
-            // Scale rect from 1f,1f to screen width and height
             canvas.scale(width.toFloat(), height.toFloat())
             val directionalRegion = region.type.directionalRegion(isLTR)
             regionPaint.color = ContextCompat.getColor(context, directionalRegion.colorRes)
             canvas.drawRect(rect, regionPaint)
 
             canvas.restore()
-            // Don't want scale anymore because it messes with drawText
             canvas.save()
 
-            // Translate origin to rect start (left, top)
             canvas.translate((width * rect.left), (height * rect.top))
 
-            // Calculate center of rect width on screen
             val x = width * (abs(rect.left - rect.right) / 2)
-
-            // Calculate center of rect height on screen
             val y = height * (abs(rect.top - rect.bottom) / 2)
 
             canvas.drawText(context.getString(directionalRegion.nameRes), x, y, textBorderPaint)
@@ -130,7 +124,6 @@ class ReaderNavigationOverlayView(
     }
 
     override fun onTouchEvent(event: MotionEvent?): Boolean {
-        // Hide overlay if user start tapping or swiping
         performClick()
         return super.onTouchEvent(event)
     }

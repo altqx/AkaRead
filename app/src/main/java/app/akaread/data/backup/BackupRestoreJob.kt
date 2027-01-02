@@ -51,7 +51,7 @@ class BackupRestoreJob(
         return try {
             val uriPath = inputData.getString(BackupConst.EXTRA_URI) ?: return Result.failure()
             val flags = inputData.getInt(BACKUP_FLAGS_KEY, BackupConst.RESTORE_ALL)
-            val uri = Uri.parse(uriPath) ?: return Result.failure()
+            val uri = Uri.parse(uriPath)
 
             if (isStopped || timeoutGuard.isExceeded()) {
                 if (wasStoppedByDataSyncTimeout() || timeoutGuard.isExceeded()) {
@@ -126,4 +126,4 @@ class BackupRestoreJob(
     }
 }
 
-private const val BACKUP_FLAGS_KEY = "restore_flags" // Int
+private const val BACKUP_FLAGS_KEY = "restore_flags"
