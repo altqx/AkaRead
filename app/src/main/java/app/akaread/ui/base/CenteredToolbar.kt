@@ -1,6 +1,5 @@
 package app.akaread.ui.base
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.util.AttributeSet
 import android.view.Gravity
@@ -11,9 +10,7 @@ import app.akaread.util.system.contextCompatDrawable
 import app.akaread.util.system.dpToPx
 import app.akaread.util.system.getResourceColor
 
-@SuppressLint("CustomViewStyleable")
-class
-CenteredToolbar
+class CenteredToolbar
     @JvmOverloads
     constructor(
         context: Context,

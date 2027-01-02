@@ -7,7 +7,6 @@ import android.os.Bundle
 import android.text.Spannable
 import android.text.SpannableString
 import android.text.style.StyleSpan
-import android.view.Gravity
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
@@ -18,7 +17,6 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.widget.PopupMenu
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -73,8 +71,7 @@ import java.util.Calendar
 class TrackingBottomSheet(
     private val controller: MangaDetailsController,
     val activity: Activity = requireNotNull(controller.activity),
-) : E2EBottomSheetDialog<TrackingBottomSheetBinding>(activity),
-    TrackAdapter.OnClickListener {
+) : E2EBottomSheetDialog<TrackingBottomSheetBinding>(activity) {
     val presenter = controller.presenter
     private var searchingItem by mutableStateOf<TrackItem?>(null)
 
@@ -191,8 +188,6 @@ class TrackingBottomSheet(
                 onStatusClick = { item -> onStatusClick(positionOf(item)) },
                 onChaptersClick = { item -> onChaptersClick(positionOf(item)) },
                 onScoreClick = { item -> onScoreClick(positionOf(item)) },
-                onStartDateClick = { item -> onStartDateClickItem(item) },
-                onFinishDateClick = { item -> onFinishDateClickItem(item) },
                 onAddPrivatelyClick = { item -> onAddPrivatelyClick(positionOf(item)) },
                 onOverflowAction = { item, action ->
                     val position = positionOf(item)
@@ -280,11 +275,11 @@ class TrackingBottomSheet(
         activity.toast(error.message)
     }
 
-    override fun onLogoClick(position: Int) {
+    private fun onLogoClick(position: Int) {
         openInBrowser(position)
     }
 
-    override fun onOpenInBrowserClick(position: Int) {
+    private fun onOpenInBrowserClick(position: Int) {
         openInBrowser(position)
     }
 
@@ -301,13 +296,13 @@ class TrackingBottomSheet(
         }
     }
 
-    override fun onCopyLinkClick(position: Int) {
+    private fun onCopyLinkClick(position: Int) {
         val track = itemAt(position)?.track ?: return
         if (track.tracking_url.isBlank()) return
         controller.copyContentToClipboard(track.tracking_url, R.string.link, true)
     }
 
-    override fun onTogglePrivateClick(position: Int) {
+    private fun onTogglePrivateClick(position: Int) {
         val item = itemAt(position) ?: return
         val track = item.track ?: return
         if (controller.isNotOnline()) {
@@ -318,7 +313,7 @@ class TrackingBottomSheet(
         presenter.setPrivate(item, !track.private)
     }
 
-    override fun onAddPrivatelyClick(position: Int) {
+    private fun onAddPrivatelyClick(position: Int) {
         val item = itemAt(position) ?: return
         if (controller.isNotOnline()) {
             dismiss()
@@ -328,7 +323,7 @@ class TrackingBottomSheet(
         showSearchView(item)
     }
 
-    override fun onTitleClick(position: Int) {
+    private fun onTitleClick(position: Int) {
         val item = itemAt(position) ?: return
         if (controller.isNotOnline()) {
             dismiss()
@@ -363,7 +358,7 @@ class TrackingBottomSheet(
         }
     }
 
-    override fun onTitleLongClick(position: Int) {
+    private fun onTitleLongClick(position: Int) {
         val title = itemAt(position)?.track?.title ?: return
         controller.copyContentToClipboard(title, R.string.title, true)
     }
@@ -517,7 +512,7 @@ class TrackingBottomSheet(
         hideSearchView()
     }
 
-    override fun onStatusClick(position: Int) {
+    private fun onStatusClick(position: Int) {
         val item = itemAt(position) ?: return
         if (item.track == null) return
         if (controller.isNotOnline()) {
@@ -542,7 +537,7 @@ class TrackingBottomSheet(
             }.show()
     }
 
-    override fun onRemoveClick(position: Int) {
+    private fun onRemoveClick(position: Int) {
         val item = itemAt(position) ?: return
         if (item.track == null) return
 
@@ -581,7 +576,7 @@ class TrackingBottomSheet(
         dialog.show()
     }
 
-    override fun onChaptersClick(position: Int) {
+    private fun onChaptersClick(position: Int) {
         val item = itemAt(position) ?: return
         if (item.track == null) return
         if (controller.isNotOnline()) {
@@ -613,7 +608,7 @@ class TrackingBottomSheet(
         dialog.show()
     }
 
-    override fun onScoreClick(position: Int) {
+    private fun onScoreClick(position: Int) {
         val item = itemAt(position) ?: return
         if (item.track == null) return
         if (controller.isNotOnline()) {
@@ -649,82 +644,6 @@ class TrackingBottomSheet(
         dialog.show()
     }
 
-    override fun onStartDateClick(
-        view: View,
-        position: Int,
-    ) {
-        val item = itemAt(position) ?: return
-        if (item.track == null) return
-
-        showMenuPicker(view, item, ReadingDate.Start, suggestedStartDate)
-    }
-
-    override fun onFinishDateClick(
-        view: View,
-        position: Int,
-    ) {
-        val item = itemAt(position) ?: return
-        if (item.track == null) return
-
-        showMenuPicker(view, item, ReadingDate.Finish, suggestedFinishDate)
-    }
-
-    private fun onStartDateClickItem(item: TrackItem) {
-        if (item.track == null) return
-        val date = item.track.started_reading_date
-        if (date <= 0L) {
-            showDatePicker(item, ReadingDate.Start, suggestedStartDate)
-        } else {
-            showMenuPicker(binding.trackRecycler, item, ReadingDate.Start, suggestedStartDate)
-        }
-    }
-
-    private fun onFinishDateClickItem(item: TrackItem) {
-        if (item.track == null) return
-        val date = item.track.finished_reading_date
-        if (date <= 0L) {
-            showDatePicker(item, ReadingDate.Finish, suggestedFinishDate)
-        } else {
-            showMenuPicker(binding.trackRecycler, item, ReadingDate.Finish, suggestedFinishDate)
-        }
-    }
-
-    private fun showMenuPicker(
-        view: View,
-        trackItem: TrackItem,
-        readingDate: ReadingDate,
-        suggestedDate: Long?,
-    ) {
-        val date =
-            if (readingDate == ReadingDate.Start) {
-                trackItem.track?.started_reading_date
-            } else {
-                trackItem.track?.finished_reading_date
-            } ?: 0L
-        if (date <= 0L) {
-            showDatePicker(trackItem, readingDate, suggestedDate)
-            return
-        }
-        val popup = PopupMenu(activity, view, Gravity.NO_GRAVITY)
-        popup.menu.add(0, 0, 0, R.string.edit)
-        getSuggestedDate(trackItem, readingDate, suggestedDate)?.let {
-            val subMenu = popup.menu.addSubMenu(0, 1, 0, R.string.use_suggested_date)
-            subMenu.add(0, 2, 0, it)
-        }
-        popup.menu.add(0, 3, 0, R.string.remove)
-
-        popup.setOnMenuItemClickListener {
-            when (it.itemId) {
-                0 -> showDatePicker(trackItem, readingDate, suggestedDate)
-                2 -> setReadingDate(trackItem, readingDate, suggestedDate!!)
-                3 -> setReadingDate(trackItem, readingDate, -1L)
-            }
-            true
-        }
-
-        popup.show()
-    }
-
     enum class ReadingDate {
         Start,
         Finish,
@@ -744,8 +663,7 @@ class TrackingBottomSheet(
                         ReadingDate.Finish -> R.string.finished_reading_date
                     },
                 ).setSelection(getCurrentDate(trackItem, readingDate, suggestedDate)?.timeInMillis)
-                .apply {
-                }.build()
+                .build()
 
         dialog.addOnPositiveButtonClickListener { utcMillis ->
             val result = utcMillis.toLocalCalendar()?.timeInMillis

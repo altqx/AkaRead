@@ -4,7 +4,6 @@ package app.akaread.util.view
 
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
-import android.app.Activity
 import android.app.Dialog
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -16,7 +15,6 @@ import android.content.res.Resources
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.Path
-import android.graphics.Point
 import android.graphics.Rect
 import android.graphics.RenderEffect
 import android.graphics.Shader
@@ -33,7 +31,6 @@ import android.view.ViewTreeObserver
 import android.view.Window
 import android.view.WindowInsets
 import android.widget.Button
-import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.annotation.AttrRes
 import androidx.annotation.Dimension
@@ -48,7 +45,6 @@ import androidx.core.animation.addListener
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.use
 import androidx.core.graphics.ColorUtils
-import androidx.core.view.OnApplyWindowInsetsListener
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsAnimationCompat
 import androidx.core.view.WindowInsetsCompat
@@ -57,7 +53,6 @@ import androidx.core.view.WindowInsetsCompat.Type.systemBars
 import androidx.core.view.children
 import androidx.core.view.descendants
 import androidx.core.view.forEach
-import androidx.core.view.marginBottom
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePaddingRelative
 import androidx.interpolator.view.animation.FastOutLinearInInterpolator
@@ -92,14 +87,6 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
-
-/**
- * Returns coordinates of view.
- * Used for animation
- *
- * @return coordinates of view
- */
-fun View.getCoordinates() = Point((left + right) / 2, (top + bottom) / 2)
 
 /**
  * Shows a snackbar in this view.
@@ -215,42 +202,12 @@ fun View.applyBottomAnimatedInsets(
     )
 }
 
-class ControllerViewWindowInsetsListener(
-    private val topHeight: Int,
-) : OnApplyWindowInsetsListener {
-    override fun onApplyWindowInsets(
-        v: View,
-        insets: WindowInsetsCompat,
-    ): WindowInsetsCompat {
-        v.updateLayoutParams<FrameLayout.LayoutParams> {
-            topMargin = insets.getInsets(systemBars()).top + topHeight
-        }
-        return insets
-    }
-}
-
-fun View.doOnApplyWindowInsets(f: (View, WindowInsets, ViewPaddingState) -> Unit) {
-    // Create a snapshot of the view's padding state
-    val paddingState = createStateForView(this)
-    setOnApplyWindowInsetsListener { v, insets ->
-        f(v, insets, paddingState)
-        insets
-    }
-    requestApplyInsetsWhenAttached()
-}
-
 fun View.doOnApplyWindowInsetsCompat(f: (View, WindowInsetsCompat, ViewPaddingState) -> Unit) {
-    // Create a snapshot of the view's padding state
     val paddingState = createStateForView(this)
     ViewCompat.setOnApplyWindowInsetsListener(this) { v, insets ->
         f(v, insets, paddingState)
         insets
     }
-    requestApplyInsetsWhenAttached()
-}
-
-fun View.applyWindowInsetsForController(topHeight: Int) {
-    ViewCompat.setOnApplyWindowInsetsListener(this, ControllerViewWindowInsetsListener(topHeight))
     requestApplyInsetsWhenAttached()
 }
 
@@ -301,21 +258,6 @@ data class ViewPaddingState(
     val start: Int,
     val end: Int,
 )
-
-fun setBottomEdge(
-    view: View,
-    activity: Activity,
-) {
-    val marginB = view.marginBottom
-    view.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-        bottomMargin = marginB +
-            (
-                activity.window.decorView.rootWindowInsetsCompat
-                    ?.getInsets(systemBars())
-                    ?.bottom ?: 0
-            )
-    }
-}
 
 fun SwipeRefreshLayout.setStyle() {
     setColorSchemeColors(context.getResourceColor(R.attr.actionBarTintColor))
@@ -402,8 +344,6 @@ fun RecyclerView.smoothScrollToTop() {
         scrollToPosition(0)
     }
 }
-
-fun View.rowsForValue(value: Float) = measuredWidth.numberOfRowsForValue(value)
 
 fun Int.numberOfRowsForValue(rawValue: Float): Int {
     val value = (rawValue / 2f) - .5f

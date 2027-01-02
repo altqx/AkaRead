@@ -36,9 +36,6 @@ import java.nio.file.Files
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.ConcurrentHashMap
 
-/**
- * Class that handles the loading of the extensions installed in the system.
- */
 @SuppressLint("PackageManagerGetSignatures")
 internal object ExtensionLoader {
     private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
@@ -192,11 +189,6 @@ internal object ExtensionLoader {
             }.toList()
     }
 
-    /**
-     * Return a list of all the installed extensions initialized concurrently.
-     *
-     * @param context The application context.
-     */
     suspend fun loadExtensions(context: Context): List<LoadResult> =
         withContext(Dispatchers.IO) {
             val filterConfig = loadContentFilterConfig()
@@ -393,12 +385,6 @@ internal object ExtensionLoader {
         }
     }
 
-    /**
-     * Loads an extension
-     *
-     * @param context The application context.
-     * @param extensionInfo The extension to load.
-     */
     private fun loadExtension(
         context: Context,
         extensionInfo: ExtensionInfo,
@@ -600,12 +586,6 @@ internal object ExtensionLoader {
         }.getOrDefault(emptyList())
     }
 
-    /**
-     * Choose which extension package to use based on version code
-     *
-     * @param shared extension installed to system
-     * @param private extension installed to data directory
-     */
     private fun selectExtensionPackage(
         shared: ExtensionInfo?,
         private: ExtensionInfo?,
@@ -635,11 +615,6 @@ internal object ExtensionLoader {
             false
         }
 
-    /**
-     * Returns true if the given package is an extension.
-     *
-     * @param pkgInfo The package info of the application.
-     */
     private fun isPackageAnExtension(pkgInfo: PackageInfo): Boolean = pkgInfo.reqFeatures.orEmpty().any { it.name == EXTENSION_FEATURE }
 
     /**
@@ -669,13 +644,13 @@ internal object ExtensionLoader {
             ?.toList()
     }
 
-    private fun parseContentWarning(metaData: Bundle?): ContentWarning =
+    private fun parseContentWarning(metaData: Bundle): ContentWarning =
         ContentWarning.fromMetadata(
             contentWarningCode =
                 metaData
-                    ?.takeIf { it.containsKey(METADATA_CONTENT_WARNING) }
+                    .takeIf { it.containsKey(METADATA_CONTENT_WARNING) }
                     ?.getInt(METADATA_CONTENT_WARNING),
-            legacyNsfwFlag = metaData?.getInt(METADATA_NSFW),
+            legacyNsfwFlag = metaData.getInt(METADATA_NSFW),
         )
 
     private fun isTrusted(

@@ -23,7 +23,7 @@ import app.akaread.ui.main.MainActivity
 @Composable
 fun LockedWidget() {
     val intent =
-        Intent(LocalContext.current, Class.forName(MainActivity.MAIN_ACTIVITY)).apply {
+        Intent(LocalContext.current, MainActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
     Box(

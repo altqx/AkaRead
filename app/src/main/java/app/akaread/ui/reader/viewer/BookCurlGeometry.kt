@@ -1,7 +1,6 @@
 package app.akaread.ui.reader.viewer
 
 import kotlin.math.PI
-import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -322,10 +321,4 @@ object BookCurlGeometry {
         val c = (brightness.coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
         return (0xFF shl 24) or (c shl 16) or (c shl 8) or c
     }
-
-    fun approxEqual(
-        a: Float,
-        b: Float,
-        eps: Float = 1e-3f,
-    ): Boolean = abs(a - b) <= eps
 }

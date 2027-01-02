@@ -12,7 +12,7 @@ data class OnboardingState(
     val totalSteps: Int = OnboardingStepId.entries.size,
 ) {
     val currentStep: OnboardingStepId
-        get() = OnboardingStepId.entries[currentIndex.coerceIn(0, (OnboardingStepId.entries.size - 1).coerceAtLeast(0))]
+        get() = OnboardingStepId.entries[currentIndex.coerceIn(0, OnboardingStepId.entries.lastIndex)]
 
     val isFirstStep: Boolean
         get() = currentIndex <= 0

@@ -31,9 +31,6 @@ class SearchController(
             ),
     ),
     BottomNavBarInterface {
-    /**
-     * Called when controller is initialized.
-     */
     init {
         setHasOptionsMenu(true)
     }
@@ -58,36 +55,25 @@ class SearchController(
     override val supportsSearchHistory: Boolean = false
 
     override fun onMangaClick(manga: Manga) {
-        if (targetController is MigrationListController) {
-            val migrationListController = targetController as? MigrationListController
-            val sourceManager: SourceManager by fromAppGraph { it.sourceManager }
-            val source = sourceManager.get(manga.source) ?: return
-            migrationListController?.useMangaForMigration(manga, source)
-            router.popCurrentController()
-            return
-        }
+        val migrationListController = targetController as? MigrationListController ?: return
+        val sourceManager: SourceManager by fromAppGraph { it.sourceManager }
+        val source = sourceManager.get(manga.source) ?: return
+        migrationListController.useMangaForMigration(manga, source)
+        router.popCurrentController()
     }
 
     override fun onMangaLongClick(
         position: Int,
         adapter: GlobalSearchCardAdapter,
     ) {
-        // Call parent's default click listener
         val manga = adapter.getItem(position)?.manga ?: return
         super.onMangaClick(manga)
     }
 
-    /**
-     * Adds items to the options menu.
-     *
-     * @param menu menu containing options.
-     * @param inflater used to load the menu xml.
-     */
     override fun onCreateOptionsMenu(
         menu: Menu,
         inflater: MenuInflater,
     ) {
-        // Inflate menu.
         inflater.inflate(R.menu.catalogue_new_list, menu)
 
         // The Compose-hosted GlobalSearchController expands the search bar from its own
@@ -104,7 +90,7 @@ class SearchController(
 
         setOnQueryTextChangeListener(activityBinding?.searchToolbar?.searchView, onlyOnSubmit = true, hideKbOnSubmit = true) {
             presenter.search(it ?: "")
-            setTitle() // Update toolbar title
+            setTitle()
             true
         }
     }

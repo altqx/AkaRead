@@ -8,9 +8,6 @@ data class TrueEinkUiPolicy(
     val animationsEnabled: Boolean = !enabled,
     val windowTransitionsEnabled: Boolean = !enabled,
     val dialogDimAmount: Float = if (enabled) 0f else 0.32f,
-    val backgroundArgb: Long = if (enabled) PURE_WHITE_ARGB else 0L,
-    val inkArgb: Long = if (enabled) PURE_BLACK_ARGB else 0L,
-    val borderWidthDp: Float = if (enabled) DEFAULT_BORDER_DP else 0f,
     val minFontSizeSp: Float = if (enabled) MIN_TYPOGRAPHY_SP else 0f,
     val boldTypography: Boolean = false,
 ) {
@@ -44,9 +41,6 @@ data class TrueEinkUiPolicy(
                     animationsEnabled = false,
                     windowTransitionsEnabled = false,
                     dialogDimAmount = 0f,
-                    backgroundArgb = PURE_WHITE_ARGB,
-                    inkArgb = PURE_BLACK_ARGB,
-                    borderWidthDp = DEFAULT_BORDER_DP,
                     minFontSizeSp = MIN_TYPOGRAPHY_SP,
                     boldTypography = boldTypography,
                 )

@@ -215,8 +215,6 @@ class HikkaApi(
                         .parseAs<HKRead>()
                 }
 
-            // Mutate and return the original track so callers that key inserts off the
-            // returned object (eg. manga_id) don't lose data to a freshly built TrackSearch.
             track.apply {
                 last_chapter_read = response.chapters.toFloat()
                 score = response.score.toFloat()

@@ -130,9 +130,7 @@ fun ExpressivePillTabRow(
     val listState = rememberLazyListState()
 
     LaunchedEffect(safeIndex, tabs.size) {
-        if (safeIndex in tabs.indices) {
-            listState.animateScrollToItem(safeIndex)
-        }
+        listState.animateScrollToItem(safeIndex)
     }
 
     LazyRow(

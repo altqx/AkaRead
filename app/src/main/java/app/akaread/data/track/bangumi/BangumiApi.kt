@@ -22,7 +22,6 @@ import okhttp3.CacheControl
 import okhttp3.FormBody
 import okhttp3.Headers.Companion.headersOf
 import okhttp3.OkHttpClient
-import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 
 class BangumiApi(
@@ -51,26 +50,6 @@ class BangumiApi(
                     ),
                 ).awaitSuccess()
                 .close()
-            track
-        }
-
-    suspend fun updateLibManga(track: Track): Track =
-        withIOContext {
-            val body =
-                buildJsonObject {
-                    put("type", track.toApiStatus())
-                    put("rate", track.score.toInt().coerceIn(0, 10))
-                    put("ep_status", track.last_chapter_read.toInt())
-                    put("private", track.private)
-                }.toString().toRequestBody()
-            val request =
-                Request
-                    .Builder()
-                    .url("$apiUrl/v0/users/-/collections/${track.media_id}")
-                    .patch(body)
-                    .headers(headersOf("Content-Type", APP_JSON))
-                    .build()
-            authClient.newCall(request).awaitSuccess().close()
             track
         }
 

@@ -135,7 +135,7 @@ class SourceImageFetcher(
             } ?: callFactoryLazy.value
 
         val response = client.newCall(newRequest(url, source)).await()
-        if (!response.isSuccessful || response.code == 304) {
+        if (!response.isSuccessful) {
             runCatching { response.body.close() }
             throw IOException("HTTP ${response.code}: ${response.message}")
         }
@@ -252,9 +252,9 @@ class SourceImageFetcher(
                 }
             }.build()
 
-    private fun resolveResourceType(url: String?): Type? =
+    private fun resolveResourceType(url: String): Type? =
         when {
-            url.isNullOrBlank() -> null
+            url.isBlank() -> null
             url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true) -> Type.URL
             url.startsWith("/") || url.startsWith("file://") -> Type.File
             else -> null

@@ -1,86 +1,11 @@
 package app.akaread.widget
 
-import android.app.Activity
 import android.content.Context
 import android.util.AttributeSet
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
 import androidx.core.view.WindowInsetsCompat.Type.systemBars
-import androidx.core.widget.NestedScrollView
 import androidx.viewpager.widget.ViewPager
-import com.google.android.material.tabs.TabLayout
-import app.akaread.databinding.TabbedBottomSheetBinding
-import app.akaread.ui.main.MainActivity
-import app.akaread.util.system.dpToPx
 import app.akaread.util.system.rootWindowInsetsCompat
-import app.akaread.util.view.expand
 import kotlin.math.max
-
-abstract class TabbedBottomSheetDialog(
-    private val activity: Activity,
-) : E2EBottomSheetDialog<TabbedBottomSheetBinding>(activity) {
-    override fun createBinding(inflater: LayoutInflater) = TabbedBottomSheetBinding.inflate(inflater)
-
-    open var offset = -1
-
-    init {
-        val height = (activity as? MainActivity)?.cachedSystemInsets?.top ?: 0
-        binding.pager.maxHeight = activity.window.decorView.height - height - 125.dpToPx
-
-        val adapter = TabbedSheetAdapter()
-        binding.pager.offscreenPageLimit = 2
-        binding.pager.adapter = adapter
-        binding.tabs.setupWithViewPager(binding.pager)
-    }
-
-    override fun onStart() {
-        super.onStart()
-        sheetBehavior.skipCollapsed = true
-        sheetBehavior.expand()
-        getTabViews().forEachIndexed { index, nestedScrollView ->
-            val view = nestedScrollView as? NestedScrollView
-            view?.isNestedScrollingEnabled = binding.pager.currentItem == index
-            view?.requestLayout()
-        }
-        binding.tabs.addOnTabSelectedListener(
-            object : TabLayout.OnTabSelectedListener {
-                override fun onTabSelected(tab: TabLayout.Tab?) {
-                    val view = getTabViews()[tab?.position ?: 0] as? NestedScrollView
-                    view?.isNestedScrollingEnabled = true
-                    view?.requestLayout()
-                }
-
-                override fun onTabUnselected(tab: TabLayout.Tab?) {
-                    val view = getTabViews()[tab?.position ?: 0] as? NestedScrollView
-                    view?.isNestedScrollingEnabled = false
-                    view?.requestLayout()
-                }
-
-                override fun onTabReselected(tab: TabLayout.Tab?) {
-                    val view = getTabViews()[tab?.position ?: 0] as? NestedScrollView
-                    view?.isNestedScrollingEnabled = true
-                    view?.requestLayout()
-                }
-            },
-        )
-    }
-
-    abstract fun getTabViews(): List<View>
-
-    abstract fun getTabTitles(): List<Int>
-
-    private inner class TabbedSheetAdapter : ViewPagerAdapter() {
-        override fun createView(
-            container: ViewGroup,
-            position: Int,
-        ): View = getTabViews()[position]
-
-        override fun getCount(): Int = getTabViews().size
-
-        override fun getPageTitle(position: Int): CharSequence = activity.resources!!.getString(getTabTitles()[position])
-    }
-}
 
 class MeasuredViewPager
     @JvmOverloads

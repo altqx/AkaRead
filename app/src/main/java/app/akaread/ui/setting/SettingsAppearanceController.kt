@@ -1,6 +1,5 @@
 package app.akaread.ui.setting
 
-import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -26,7 +25,6 @@ import com.google.android.material.color.DynamicColors
 import app.akaread.R
 import app.akaread.data.preference.PreferenceValues.RelativeTime
 import app.akaread.data.preference.PreferenceValues.TimeFormat
-import app.akaread.data.preference.asImmediateFlow
 import app.akaread.data.preference.asImmediateFlowIn
 import app.akaread.presentation.theme.AkaCustomThemeDocument
 import app.akaread.presentation.theme.CustomThemeCodec
@@ -48,18 +46,12 @@ import app.akaread.util.system.getPrefTheme
 import app.akaread.util.system.isInNightMode
 import app.akaread.util.system.toast
 import app.akaread.util.view.activityBinding
-import app.akaread.util.view.moveRecyclerViewUp
-import kotlinx.coroutines.flow.launchIn
 import java.io.File
 import java.util.Date
 import kotlin.math.max
 import app.akaread.data.preference.PreferenceKeys as Keys
 
 class SettingsAppearanceController : ComposeSettingsController() {
-    var lastThemeXLight: Int? = null
-    var lastThemeXDark: Int? = null
-    var themePreference: ThemePreference? = null
-
     override val settingsTitleRes: Int = R.string.appearance
 
     private var isThemeRecreating = false
@@ -429,7 +421,6 @@ class SettingsAppearanceController : ComposeSettingsController() {
     }
 
     // Settings search indexes via setupPreferenceScreen; the Compose UI path never calls it.
-    @SuppressLint("NotifyDataSetChanged")
     override fun setupPreferenceScreen(screen: PreferenceScreen) =
         screen.apply {
             titleRes = R.string.appearance
@@ -437,15 +428,11 @@ class SettingsAppearanceController : ComposeSettingsController() {
             preferenceCategory {
                 titleRes = R.string.app_theme
 
-                themePreference =
-                    themePreference {
-                        key = "theme_preference"
-                        titleRes = R.string.app_theme
-                        lastScrollPostionLight = lastThemeXLight
-                        lastScrollPostionDark = lastThemeXDark
-                        summary = context.getString(context.getPrefTheme(preferences).nameRes)
-                        activity = this@SettingsAppearanceController.activity
-                    }
+                preference {
+                    key = "theme_preference"
+                    titleRes = R.string.app_theme
+                    summary = context.getString(context.getPrefTheme(preferences).nameRes)
+                }
 
                 switchPreference {
                     key = "night_mode_switch"
@@ -453,23 +440,6 @@ class SettingsAppearanceController : ComposeSettingsController() {
                     titleRes = R.string.follow_system_theme
                     isChecked =
                         preferences.nightMode().get() == AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-
-                    onChange {
-                        if (it == true) {
-                            preferences.nightMode().set(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
-                            (activity as? MainActivity)?.recreateFully() ?: activity?.recreate()
-                        } else {
-                            preferences.nightMode().set(context.appDelegateNightMode())
-                            themePreference?.fastAdapterLight?.notifyDataSetChanged()
-                            themePreference?.fastAdapterDark?.notifyDataSetChanged()
-                        }
-                        true
-                    }
-                    preferences
-                        .nightMode()
-                        .asImmediateFlow { mode ->
-                            isChecked = mode == AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-                        }.launchIn(viewScope)
                 }
 
                 switchPreference {
@@ -479,15 +449,6 @@ class SettingsAppearanceController : ComposeSettingsController() {
 
                     preferences.nightMode().asImmediateFlowIn(viewScope) { mode ->
                         isVisible = mode != AppCompatDelegate.MODE_NIGHT_NO
-                    }
-
-                    onChange {
-                        if (context.isInNightMode()) {
-                            (activity as? MainActivity)?.recreateFully() ?: activity?.recreate()
-                        } else {
-                            themePreference?.fastAdapterDark?.notifyDataSetChanged()
-                        }
-                        true
                     }
                 }
                 switchPreference {
@@ -519,26 +480,6 @@ class SettingsAppearanceController : ComposeSettingsController() {
                     bindTo(preferences.useLargeToolbar())
                     titleRes = R.string.expanded_toolbar
                     summaryRes = R.string.show_larger_toolbar
-
-                    onChange {
-                        val useLarge = it as Boolean
-                        activityBinding?.appBar?.setToolbarModeBy(this@SettingsAppearanceController, !useLarge)
-                        activityBinding?.appBar?.hideBigView(!useLarge, !useLarge)
-                        activityBinding?.toolbar?.alpha = 1f
-                        activityBinding?.toolbar?.translationY = 0f
-                        activityBinding?.toolbar?.isVisible = true
-                        activityBinding?.appBar?.doOnNextLayout {
-                            listView.requestApplyInsets()
-                            listView.post {
-                                if (useLarge) {
-                                    moveRecyclerViewUp(true)
-                                } else {
-                                    activityBinding?.appBar?.updateAppBarAfterY(listView)
-                                }
-                            }
-                        }
-                        true
-                    }
                 }
             }
 

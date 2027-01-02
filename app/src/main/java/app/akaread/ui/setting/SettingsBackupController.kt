@@ -51,8 +51,6 @@ import app.akaread.util.view.requestFilePermissionsSafe
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -228,29 +226,21 @@ class SettingsBackupController : ComposeSettingsController() {
                     key = PreferenceKeys.baseStorageDirectory
                     titleRes = R.string.storage_location
                     summaryRes = R.string.storage_location_info
-
-                    onClick { onStorageDirectoryClick() }
                 }
                 preference {
                     key = "pref_storage_breakdown"
                     titleRes = R.string.storage_breakdown_title
                     summaryRes = R.string.storage_breakdown_summary
-                    onClick { router.pushController(StorageBreakdownController().withFadeTransaction()) }
                 }
                 preference {
                     key = "pref_reindex_downloads"
                     titleRes = R.string.storage_reindex_downloads
                     summaryRes = R.string.storage_reindex_downloads_summary
-                    onClick {
-                        AppGraph.get().downloadManager.refreshCache()
-                        activity?.toast(R.string.storage_reindex_started)
-                    }
                 }
                 preference {
                     key = "pref_offline_library"
                     titleRes = R.string.storage_offline_library_title
                     summaryRes = R.string.storage_offline_library_summary
-                    onClick { router.pushController(OfflineLibraryController().withFadeTransaction()) }
                 }
                 preference {
                     key = "pref_calibre_wireless_push"
@@ -263,22 +253,16 @@ class SettingsBackupController : ComposeSettingsController() {
                 key = "pref_create_backup"
                 titleRes = R.string.create_backup
                 summaryRes = R.string.can_be_used_to_restore
-
-                onClick { onCreateBackupClick() }
             }
             preference {
                 key = "pref_restore_backup"
                 titleRes = R.string.restore_backup
                 summaryRes = R.string.restore_from_backup_file
-
-                onClick { onRestoreBackupClick() }
             }
             preference {
                 key = "pref_export_library_csv"
                 titleRes = R.string.export_library_csv
                 summaryRes = R.string.export_library_csv_summary
-
-                onClick { onExportLibraryConfirm(LibraryExporter.ExportOptions()) }
             }
 
             preferenceCategory {
@@ -298,28 +282,12 @@ class SettingsBackupController : ComposeSettingsController() {
                             R.string.weekly,
                         )
                     entryValues = listOf(0, 1, 6, 12, 24, 48, 168)
-
-                    onChange { newValue ->
-                        val interval = newValue as Int
-                        BackupCreatorJob.setupTask(context, interval)
-                        true
-                    }
                 }
                 preference {
                     bindTo(preferences.backupsDirectory())
                     titleRes = R.string.backup_location
 
-                    onClick { onBackupsDirectoryClick() }
-
                     visibleIf(preferences.backupInterval()) { it > 0 }
-
-                    preferences
-                        .backupsDirectory()
-                        .asFlow()
-                        .onEach { path ->
-                            val dir = UniFile.fromUri(context, path.toUri())
-                            summary = dir?.filePath?.let { "$it/automatic" } ?: path
-                        }.launchIn(viewScope)
                 }
                 intListPreference(activity) {
                     bindTo(preferences.numberOfBackups())

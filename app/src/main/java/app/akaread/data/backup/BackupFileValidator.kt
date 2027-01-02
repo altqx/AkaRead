@@ -1,6 +1,5 @@
 package app.akaread.data.backup
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.net.Uri
 import android.os.Looper
@@ -31,7 +30,6 @@ class BackupFileValidator(
      * @throws Exception if manga cannot be found.
      * @return List of missing sources or missing trackers.
      */
-    @SuppressLint("Recycle")
     fun validate(
         context: Context,
         uri: Uri,
@@ -41,25 +39,28 @@ class BackupFileValidator(
         val trackerIds = mutableSetOf<Int>()
         val backup =
             try {
-                (
+                val inputStream =
                     context.contentResolver.openInputStream(uri)
                         ?: throw IOException("Unable to open backup file")
-                ).source()
-                    .buffer()
-                    .use { rawSource ->
-                        BackupUtil
-                            .openBackupSource(rawSource, passphrase) {
-                                context.getString(R.string.invalid_backup_file_json)
-                            }.use { source ->
-                                val reader = BackupReader(source, BackupProtoBuf)
-                                while (reader.nextEntry()) {
-                                    hasManga = true
-                                    val manga = reader.readEntry(TrackedManga.serializer())
-                                    manga.tracking.mapTo(trackerIds) { it.syncId }
+                inputStream.use { stream ->
+                    stream
+                        .source()
+                        .buffer()
+                        .use { rawSource ->
+                            BackupUtil
+                                .openBackupSource(rawSource, passphrase) {
+                                    context.getString(R.string.invalid_backup_file_json)
+                                }.use { source ->
+                                    val reader = BackupReader(source, BackupProtoBuf)
+                                    while (reader.nextEntry()) {
+                                        hasManga = true
+                                        val manga = reader.readEntry(TrackedManga.serializer())
+                                        manga.tracking.mapTo(trackerIds) { it.syncId }
+                                    }
+                                    reader.readMetadata()
                                 }
-                                reader.readMetadata()
-                            }
-                    }
+                        }
+                }
             } catch (e: Exception) {
                 throw IllegalStateException(e)
             }

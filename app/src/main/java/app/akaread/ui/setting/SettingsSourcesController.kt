@@ -36,8 +36,6 @@ class SettingsSourcesController :
     private var query by mutableStateOf("")
     private var sorting by mutableStateOf(SourcesSort.from(preferences.sourceSorting().get()) ?: SourcesSort.Alpha)
 
-    var expandActionViewFromInteraction = false
-
     override fun getSearchTitle(): String? = applicationContext?.getString(R.string.search)
 
     @Composable

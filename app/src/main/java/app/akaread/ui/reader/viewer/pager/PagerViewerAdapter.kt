@@ -21,22 +21,16 @@ import kotlin.time.Duration.Companion.milliseconds
 class PagerViewerAdapter(
     private val viewer: PagerViewer,
 ) : ViewPagerAdapter() {
-    /**
-     * Paired list of currently set items.
-     */
     var joinedItems: MutableList<Pair<Any, Any?>> = mutableListOf()
         private set
 
-    /** Single list of items */
     private var subItems: MutableList<Any> = mutableListOf()
 
     var nextTransition: ChapterTransition.Next? = null
         private set
 
-    /** Page used to start the shifted pages */
     var pageToShift: ReaderPage? = null
 
-    /** Varibles used to check if config of the pages have changed */
     private var shifted = viewer.config.shiftDoublePage
     private var doubledUp = viewer.config.doublePages
 
@@ -223,12 +217,8 @@ class PagerViewerAdapter(
                 }
                 this.joinedItems =
                     pagedItems
-                        .map {
-                            Pair<Any, Any?>(
-                                it,
-                                if ((it as? ReaderPage)?.fullPage == true) (it as? ReaderPage)?.firstHalf else null,
-                            )
-                        }.toMutableList()
+                        .map { Pair<Any, Any?>(it, null) }
+                        .toMutableList()
             } else {
                 this.joinedItems = subItems.map { Pair<Any, Any?>(it, null) }.toMutableList()
             }
@@ -239,7 +229,6 @@ class PagerViewerAdapter(
             val pagedItems = mutableListOf<MutableList<ReaderPage?>>()
             val otherItems = mutableListOf<Any>()
             pagedItems.add(mutableListOf())
-            // Step 1: segment the pages and transition pages
             subItems.forEach {
                 if (it is ReaderPage) {
                     if (pagedItems.last().lastOrNull() != null &&
@@ -260,14 +249,12 @@ class PagerViewerAdapter(
             }
             var pagedIndex = 0
             val subJoinedItems = mutableListOf<Pair<Any, Any?>>()
-            // Step 2: run through each set of pages
             pagedItems.forEach { items ->
 
                 items.forEach {
                     it?.shiftedPage = false
                     it?.firstHalf = null
                 }
-                // Step 3: If pages have been shifted,
                 if (viewer.config.shiftDoublePage) {
                     run loop@{
                         var index = items.indexOf(pageToShift)
@@ -300,7 +287,6 @@ class PagerViewerAdapter(
                     }
                 }
 
-                // Step 4: Add blanks for chunking
                 var itemIndex = 0
                 while (itemIndex < items.size) {
                     items[itemIndex]?.isolatedPage = false
@@ -326,7 +312,6 @@ class PagerViewerAdapter(
                     itemIndex++
                 }
 
-                // Step 5: chunk em
                 if (items.isNotEmpty()) {
                     subJoinedItems.addAll(
                         items.chunked(2).map { Pair(it.first()!!, it.getOrNull(1)) },
@@ -356,11 +341,6 @@ class PagerViewerAdapter(
         }
         notifyDataSetChanged()
 
-        // Step 6: Move back to our previous page or transition page
-        // The listener is likely off around now, but either way when shifting or doubling,
-        // we need to set the page back correctly
-        // We will however shift to the first page of the new chapter if the last page we were are
-        // on is not in the new chapter that has loaded
         val newPage =
             when {
                 (oldCurrent?.first as? ReaderPage)?.chapter != currentChapter &&

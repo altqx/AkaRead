@@ -62,13 +62,6 @@ class TrustExtension(
     @Volatile
     private var cachedSnapshot: CachedTrustSnapshot? = null
 
-    fun createSnapshot(): TrustSnapshot = currentSnapshot()
-
-    fun isTrusted(
-        pkgInfo: PackageInfo,
-        signatureHash: String,
-    ): Boolean = isTrusted(pkgInfo, listOf(signatureHash))
-
     fun isTrusted(
         pkgInfo: PackageInfo,
         fingerprints: List<String>,

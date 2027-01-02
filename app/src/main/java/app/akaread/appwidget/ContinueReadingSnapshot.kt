@@ -60,7 +60,7 @@ object ContinueReadingSnapshotCodec {
     ): List<ContinueReadingWidgetEntry> =
         entries
             .take(maxItems.coerceAtLeast(0))
-            .mapNotNull { entry ->
+            .map { entry ->
                 val manga = entry.coverModel as? Manga
                 ContinueReadingWidgetEntry(
                     seriesId = entry.seriesId,

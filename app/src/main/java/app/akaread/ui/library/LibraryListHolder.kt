@@ -15,15 +15,6 @@ import app.akaread.util.system.getResourceColor
 import app.akaread.util.view.makeContainerShape
 import app.akaread.util.view.setCards
 
-/**
- * Class used to hold the displayed data of a manga in the library, like the cover or the binding.title.
- * All the elements from the layout file "item_library_list" are available in this class.
- *
- * @param view the inflated view for this holder.
- * @param adapter the adapter handling this holder.
- * @constructor creates a new library holder.
- */
-
 class LibraryListHolder(
     private val view: View,
     adapter: LibraryCategoryAdapter,
@@ -54,12 +45,6 @@ class LibraryListHolder(
         binding.playLayout.setOnLongClickListener { itemView.performLongClick() }
     }
 
-    /**
-     * Method called from [LibraryCategoryAdapter.onBindViewHolder]. It updates the data for this
-     * holder with the given manga.
-     *
-     * @param item the manga item to bind.
-     */
     override fun onSetValues(item: LibraryItem) {
         binding.title.removeCallbacks(updateSubtitle)
         setCards(adapter.showOutline, binding.card, binding.unreadDownloadBadge.root)
@@ -105,7 +90,6 @@ class LibraryListHolder(
             transitionMangaId = null
         }
 
-        // Update the binding.title of the manga.
         binding.title.text = item.manga.title.highlightText(item.filter, color)
         setUnreadBadge(binding.unreadDownloadBadge.badgeView, item)
         setSourceBadge(binding.sourceBadge, item)
@@ -134,7 +118,6 @@ class LibraryListHolder(
             binding.title.post(updateSubtitle)
         }
 
-        // Update the cover.
         binding.coverThumbnail.dispose()
         binding.coverThumbnail.loadManga(item.manga)
     }

@@ -36,9 +36,6 @@ class ArchiveReader private constructor(
     private val storedPassphrases: List<CharArray> =
         if (zipBackend != null) emptyList() else passphrases.map { it.copyOf() }
 
-    internal val isRandomAccess: Boolean
-        get() = zipBackend != null
-
     constructor(
         pfd: ParcelFileDescriptor,
         passphrases: List<CharArray> = emptyList(),

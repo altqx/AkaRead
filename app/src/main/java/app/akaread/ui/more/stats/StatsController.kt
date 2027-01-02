@@ -18,7 +18,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import app.akaread.R
 import app.akaread.data.database.models.LibraryManga
-import app.akaread.data.database.models.Manga
 import app.akaread.data.database.models.Track
 import app.akaread.presentation.browse.rememberShellScrollConnection
 import app.akaread.presentation.browse.scrollOffsetFromTopPx
@@ -201,10 +200,4 @@ class StatsController : BaseController<ComposeViewBinding>() {
                     .mapNotNull { track -> presenter.get10PointScore(track) }
                     .average()
             }.filter { it > 0.0 }
-
-    class StatusDistributionItem(
-        val status: String,
-        val amount: Int,
-        val color: Int,
-    )
 }

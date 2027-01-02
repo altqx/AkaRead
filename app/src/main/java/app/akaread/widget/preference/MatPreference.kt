@@ -9,9 +9,7 @@ import androidx.annotation.StringRes
 import androidx.appcompat.app.AlertDialog
 import androidx.preference.Preference
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.preference.TypeSafeSharedPreferences
-import app.akaread.di.AppGraph
 import app.akaread.util.system.materialAlertDialog
 
 open class MatPreference
@@ -22,8 +20,6 @@ open class MatPreference
         attrs: AttributeSet? =
             null,
     ) : Preference(context, attrs) {
-        protected val prefs: PreferencesHelper = AppGraph.get().preferencesHelper
-
         // Settings widgets read/write via the AndroidX Preference framework's own
         // SharedPreferences instance, bypassing PreferencesHelper/TypeSafeSharedPreferences
         // entirely. Wrap it here so a value left with an unexpected type (e.g. by a backup

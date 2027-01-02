@@ -44,8 +44,6 @@ class ZipWriter(
         entry = openedEntry
     }
 
-    constructor(context: Context, file: UniFile) : this(context, file.openFileDescriptor(context, "wt"))
-
     fun write(file: UniFile) {
         val name = file.name ?: return
         file.openFileDescriptor(context, "r").use {

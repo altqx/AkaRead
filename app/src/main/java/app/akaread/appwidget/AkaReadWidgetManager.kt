@@ -1,6 +1,5 @@
 package app.akaread.appwidget
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
 import androidx.glance.appwidget.GlanceAppWidgetManager
@@ -11,7 +10,6 @@ import kotlinx.coroutines.CancellationException
 import timber.log.Timber
 
 class AkaReadWidgetManager {
-    @SuppressLint("CheckResult")
     suspend fun Context.init() {
         val manager = GlanceAppWidgetManager(this)
         if (manager.getGlanceIds(UpdatesGridGlanceWidget::class.java).isNotEmpty()) {

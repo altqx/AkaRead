@@ -191,7 +191,6 @@ dependencies {
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
-    testImplementation(libs.androidx.room.testing)
     testImplementation(libs.sqlite.jdbc)
     coreLibraryDesugaring(libs.desugar.jdk)
 
@@ -241,7 +240,6 @@ dependencies {
     implementation(libs.androidx.palette)
     implementation(libs.androidx.activity.ktx)
     implementation(libs.androidx.core.ktx)
-    implementation(libs.google.flexbox)
     implementation(libs.androidx.window)
     implementation(libs.androidx.swiperefreshlayout)
     implementation(libs.androidx.constraintlayout)
@@ -269,10 +267,6 @@ dependencies {
 
     // Network
     implementation(libs.okhttp.core)
-    implementation(libs.okhttp.logging)
-    implementation(libs.okhttp.dnsoverhttps)
-    implementation(libs.okhttp.brotli)
-    implementation(libs.okhttp.zstd)
     implementation(libs.okio)
 
     // Kotlin & Serialization
@@ -289,9 +283,7 @@ dependencies {
     implementation(libs.jsoup)
 
     // Disk & Archives
-    implementation(libs.disklrucache)
     implementation(libs.unifile)
-    implementation(libs.libarchive)
 
     // WorkManager
     implementation(libs.androidx.work.runtime)
@@ -299,7 +291,6 @@ dependencies {
 
     // Database (Room + SQLite)
     implementation(libs.androidx.sqlite.ktx)
-    implementation(libs.requery.sqlite)
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
 
@@ -359,14 +350,7 @@ tasks {
         )
     }
 
-    val copyHebrewStrings =
-        register<Copy>("copyHebrewStrings") {
-            from("./src/main/res/values-he")
-            into("./src/main/res/values-iw")
-            include("**/*")
-        }
-
     named("preBuild") {
-        dependsOn(named("formatKotlin"), copyHebrewStrings)
+        dependsOn(named("formatKotlin"))
     }
 }

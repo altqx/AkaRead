@@ -57,7 +57,6 @@ fun Manga.shouldDownloadNewChapters(
 ): Boolean {
     if (!favorite) return false
 
-    // Boolean to determine if user wants to automatically download new chapters.
     val downloadNewChapters = prefs.downloadNewChapters().get()
     if (!downloadNewChapters) return false
 
@@ -65,7 +64,6 @@ fun Manga.shouldDownloadNewChapters(
     val excludedCategories = prefs.excludeCategoriesInDownloadNew().get().map(String::toInt)
     if (includedCategories.isEmpty() && excludedCategories.isEmpty()) return true
 
-    // Get all categories, else default category (0)
     val categoriesForManga =
         db
             .getCategoriesForManga(this)
@@ -75,7 +73,6 @@ fun Manga.shouldDownloadNewChapters(
 
     if (categoriesForManga.any { it in excludedCategories }) return false
 
-    // Included category not selected
     if (includedCategories.isEmpty()) return true
 
     return categoriesForManga.any { it in includedCategories }
@@ -295,7 +292,7 @@ fun Manga.addOrRemoveToFavorites(
                 (
                     lastUsedCategories.isNotEmpty() ||
                         Category.lastCategoriesAddedTo.firstOrNull() == 0
-                ) -> { // last used category(s)
+                ) -> {
                 favorite = true
                 date_added = Date().time
                 autoAddTrack(db, onMangaMoved)
@@ -326,7 +323,7 @@ fun Manga.addOrRemoveToFavorites(
                     }
                 }
             }
-            defaultCategoryId == 0 || categories.isEmpty() -> { // 'Default' or no category
+            defaultCategoryId == 0 || categories.isEmpty() -> {
                 favorite = true
                 date_added = Date().time
                 autoAddTrack(db, onMangaMoved)
@@ -344,7 +341,7 @@ fun Manga.addOrRemoveToFavorites(
                     view.snack(R.string.added_to_library)
                 }
             }
-            else -> { // Always ask
+            else -> {
                 showSetCategoriesSheet(db, activity, categories, onMangaAdded, onMangaMoved)
             }
         }

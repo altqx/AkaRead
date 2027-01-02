@@ -39,8 +39,6 @@ import com.bluelinelabs.conductor.ControllerChangeHandler
 import com.bluelinelabs.conductor.ControllerChangeType
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.snackbar.Snackbar
-import eu.davidea.flexibleadapter.FlexibleAdapter
-import eu.davidea.flexibleadapter.items.IFlexible
 import app.akaread.R
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.extension.ExtensionManager
@@ -112,16 +110,11 @@ import kotlin.math.max
 
 class BrowseController :
     BaseController<ComposeViewBinding>(),
-    FlexibleAdapter.OnItemClickListener,
-    FlexibleAdapter.OnItemLongClickListener,
-    SourceAdapter.SourceListener,
     RootSearchInterface,
     FloatingSearchInterface,
     BottomSheetController {
     private val preferences: PreferencesHelper = AppGraph.get().preferencesHelper
     private val extensionManager: ExtensionManager by fromAppGraph { it.extensionManager }
-
-    private var adapter: SourceAdapter? = null
 
     val presenter = SourcePresenter(this)
 
@@ -159,11 +152,6 @@ class BrowseController :
         )
 
     private var pendingFilterEntry: SearchHistoryEntry? = null
-
-    val extQuery: String
-        get() = extSheet?.searchQuery.orEmpty()
-
-    var headerHeight = 0
 
     var showingExtensions = false
 
@@ -283,7 +271,6 @@ class BrowseController :
             topPaddingPx =
                 mainShellState?.restingTopPaddingPx?.takeIf { it > 0 }
                     ?: (systemInsets.top + (fullAppBarHeight ?: activityBinding?.appBar?.height ?: 0))
-            headerHeight = topPaddingPx
             bottomPaddingPx =
                 (
                     mainShellState?.restingBottomPaddingPx?.takeIf { it > 0 }
@@ -579,7 +566,6 @@ class BrowseController :
         }
         shellState?.restingTopPaddingPx?.takeIf { it > 0 }?.let {
             topPaddingPx = it
-            headerHeight = it
         }
         bottomPaddingPx = padding + 68.dpToPx
         if (lastHistoryTopPadding != topPaddingPx || lastHistoryBottomPadding != bottomPaddingPx) {
@@ -653,7 +639,6 @@ class BrowseController :
 
     override fun onDestroyView(view: View) {
         detachExtensionsSheetOverlay()
-        adapter = null
         lastHistoryTopPadding = -1
         lastHistoryBottomPadding = -1
         searchHistory.onDestroyView()
@@ -734,29 +719,10 @@ class BrowseController :
         }
     }
 
-    override fun onItemClick(
-        view: View,
-        position: Int,
-    ): Boolean {
-        val item = cachedSources.getOrNull(position) ?: return false
-        openCatalogue(item.source, BrowseSourceController(item.source))
-        return false
-    }
-
-    override fun onItemLongClick(position: Int) {
-        val item = cachedSources.getOrNull(position) ?: return
-        uninstallExtensionForSource(item.source)
-    }
-
     private fun uninstallExtensionForSource(source: CatalogueSource) {
         val extension =
             extensionManager.installedExtensionsFlow.value.find { it.sources.any { s -> s.id == source.id } } ?: return
         extensionManager.uninstallExtension(extension.pkgName)
-    }
-
-    fun hideCatalogue(position: Int) {
-        val source = cachedSources.getOrNull(position)?.source ?: return
-        hideCatalogue(source)
     }
 
     fun hideCatalogue(source: CatalogueSource) {
@@ -810,19 +776,6 @@ class BrowseController :
         }
 
         presenter.updateSources()
-    }
-
-    override fun onPinClick(position: Int) {
-        val item = cachedSources.getOrNull(position) ?: return
-        val isPinned =
-            item.isPinned ?: item.header?.code?.equals(SourcePresenter.PINNED_KEY)
-                ?: false
-        pinCatalogue(item.source, isPinned)
-    }
-
-    override fun onLatestClick(position: Int) {
-        val item = cachedSources.getOrNull(position) ?: return
-        openCatalogue(item.source, BrowseSourceController(item.source, useLatest = true))
     }
 
     private fun sourceForUi(ui: BrowseSourceUi): CatalogueSource? =
@@ -956,10 +909,10 @@ class BrowseController :
     }
 
     fun setSources(
-        sources: List<IFlexible<*>>,
+        sources: List<SourceItem>,
         lastUsed: SourceItem?,
     ) {
-        cachedSources = sources.filterIsInstance<SourceItem>()
+        cachedSources = sources
         cachedLastUsed = lastUsed
         sourcesLoaded = true
         rebuildSourceState()

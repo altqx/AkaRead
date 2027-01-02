@@ -59,9 +59,6 @@ class PagerConfig(
     val spreadGapPx: Int
         get() = (spreadGapDp * viewer.activity.resources.displayMetrics.density).toInt().coerceAtLeast(0)
 
-    var virtualBlankPageAtStart = preferences.virtualBlankPageAtStart().get()
-        private set
-
     var cutoutBehavior = 0
         private set
 
@@ -167,7 +164,6 @@ class PagerConfig(
             .virtualBlankPageAtStart()
             .registerSkipInitial(
                 valueAssignment = {
-                    virtualBlankPageAtStart = it
                     if (doublePages) {
                         shiftDoublePage = it
                     }

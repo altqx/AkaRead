@@ -80,11 +80,8 @@ open class GlobalSearchController(
     bundle: Bundle? = null,
 ) : BaseCoroutineController<ComposeViewBinding, GlobalSearchPresenter>(bundle),
     SearchControllerInterface,
-    GlobalSearchAdapter.OnTitleClickListener,
     GlobalSearchCardAdapter.OnMangaClickListener {
     private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
-
-    protected var adapter: GlobalSearchAdapter? = null
 
     private var customTitle: String? = null
 
@@ -144,14 +141,6 @@ open class GlobalSearchController(
         customTitle ?: presenter.query.ifBlank { view?.context?.getString(R.string.label_global_search) }
 
     override val presenter = GlobalSearchPresenter(initialQuery, extensionFilter)
-
-    override fun onTitleClick(position: Int) {
-        val item =
-            (adapter?.getItem(position) as? GlobalSearchItem)
-                ?: lastSearchResult.getOrNull(position)
-                ?: return
-        handleSourceClick(item.source, position)
-    }
 
     private fun handleSourceClick(
         source: CatalogueSource,
@@ -435,7 +424,6 @@ open class GlobalSearchController(
     override fun onDestroyView(view: View) {
         pendingUiRebuildJob?.cancel()
         pendingUiRebuildJob = null
-        adapter = null
         snack = null
         coverContext = null
         coverRequestCache.clear()
@@ -443,35 +431,6 @@ open class GlobalSearchController(
         sourceUiCache.clear()
         searchHistory.onDestroyView()
         super.onDestroyView(view)
-    }
-
-    override fun onSaveViewState(
-        view: View,
-        outState: Bundle,
-    ) {
-        super.onSaveViewState(view, outState)
-        adapter?.onSaveInstanceState(outState)
-    }
-
-    override fun onRestoreViewState(
-        view: View,
-        savedViewState: Bundle,
-    ) {
-        super.onRestoreViewState(view, savedViewState)
-        adapter?.onRestoreInstanceState(savedViewState)
-    }
-
-    private fun getHolder(source: CatalogueSource): GlobalSearchHolder? {
-        val adapter = adapter ?: return null
-
-        adapter.allBoundViewHolders.forEach { holder ->
-            val item = adapter.getItem(holder.flexibleAdapterPosition) as? GlobalSearchItem
-            if (item != null && source.id == item.source.id) {
-                return holder as GlobalSearchHolder
-            }
-        }
-
-        return null
     }
 
     fun setItems(searchResult: List<GlobalSearchItem>) {
@@ -515,8 +474,6 @@ open class GlobalSearchController(
         source: CatalogueSource,
         manga: Manga,
     ) {
-        getHolder(source)?.setImage(manga)
-        getHolder(source)?.setChaptersCount(manga)
         val id = manga.id
         if (id != null && preferences.fetchMangaChapters().get()) {
             viewScope.launchIO {

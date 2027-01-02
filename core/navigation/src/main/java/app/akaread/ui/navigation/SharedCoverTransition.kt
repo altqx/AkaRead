@@ -7,10 +7,6 @@ import kotlin.math.pow
 
 enum class CoverTransitionOrigin {
     Library,
-    Recents,
-    Browse,
-    GlobalSearch,
-    Related,
 }
 
 data class SeriesCoverSharedKey(

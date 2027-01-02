@@ -375,8 +375,6 @@ object PreferenceKeys {
 
     const val redactSensitiveHeaders = "redact_sensitive_headers"
 
-    const val useShizuku = "use_shizuku"
-
     const val forceBypassCloudflare = "pref_force_bypass_cloudflare"
 
     val flareSolverrUrl = Preference.privateKey("flaresolverr_url")

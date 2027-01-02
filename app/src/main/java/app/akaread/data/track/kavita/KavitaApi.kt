@@ -50,12 +50,6 @@ class KavitaApi internal constructor(
 
     fun getApiFromUrl(url: String): String = url.split("/api/").first() + "/api"
 
-    /*
-     * Uses url to compare against each source APIURL's to get the correct custom source preference.
-     * Now having source preference we can do getString("APIKEY")
-     * Authenticates to get the token
-     * Saves the token in the var jwtToken
-     */
     fun getNewToken(
         apiUrl: String,
         apiKey: String,
@@ -98,7 +92,6 @@ class KavitaApi internal constructor(
 
     private fun getApiVolumesUrl(url: String): String = "${getApiFromUrl(url)}/Series/volumes?seriesId=${getIdFromUrl(url)}"
 
-    // Strips serie id from URL
     private fun getIdFromUrl(url: String): Int = url.substringAfterLast("/").toInt()
 
     private suspend fun getTotalChapters(url: String): Int {

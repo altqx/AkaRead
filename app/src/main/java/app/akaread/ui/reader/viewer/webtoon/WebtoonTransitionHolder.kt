@@ -36,10 +36,6 @@ class WebtoonTransitionHolder(
 
     private val transitionView = ReaderTransitionView(context)
 
-    /**
-     * View container of the current status of the transition page. Child views will be added
-     * dynamically.
-     */
     private var pagesContainer =
         LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -88,9 +84,6 @@ class WebtoonTransitionHolder(
         stateJob = null
     }
 
-    /**
-     * Binds the given [transition] with this view holder, subscribing to its state.
-     */
     fun bind(transition: ChapterTransition) {
         this.transition = transition
         stateJob?.cancel()
@@ -100,18 +93,11 @@ class WebtoonTransitionHolder(
         transition.to?.let { observeStatus(it, transition) }
     }
 
-    /**
-     * Called when the view is recycled and being added to the view pool.
-     */
     override fun recycle() {
         transition = null
         cancelScope()
     }
 
-    /**
-     * Observes the status of the page list of the next/previous chapter. Whenever there's a new
-     * state, the pages container is cleaned up before setting the new state.
-     */
     private fun observeStatus(
         chapter: ReaderChapter,
         transition: ChapterTransition,
@@ -134,9 +120,6 @@ class WebtoonTransitionHolder(
             }
     }
 
-    /**
-     * Sets the loading state on the pages container.
-     */
     private fun setLoading() {
         val progress = ProgressBar(context, null, android.R.attr.progressBarStyle)
 
@@ -150,16 +133,6 @@ class WebtoonTransitionHolder(
         pagesContainer.addView(textView)
     }
 
-    /**
-     * Sets the loaded state on the pages container.
-     */
-    private fun setLoaded() {
-        // No additional view is added
-    }
-
-    /**
-     * Sets the error state on the pages container.
-     */
     private fun setError(
         error: Throwable,
         transition: ChapterTransition,

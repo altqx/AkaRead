@@ -78,9 +78,6 @@ interface CategoryDao {
     suspend fun getMangaCategoriesByMangaIds(mangaIds: List<Long>): List<MangaCategoryEntity>
 
     @Query("SELECT * FROM mangas_categories")
-    suspend fun getAllMangaCategories(): List<MangaCategoryEntity>
-
-    @Query("SELECT * FROM mangas_categories")
     fun getAllMangaCategoriesBlocking(): List<MangaCategoryEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -97,7 +94,4 @@ interface CategoryDao {
 
     @Query("DELETE FROM mangas_categories WHERE manga_id IN (:mangaIds)")
     fun deleteMangaCategoriesForMangasBlocking(mangaIds: List<Long>): Int
-
-    @Query("DELETE FROM mangas_categories WHERE category_id = :categoryId")
-    suspend fun deleteMangaCategoriesForCategory(categoryId: Int)
 }

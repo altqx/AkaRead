@@ -26,17 +26,11 @@ class DownloadStore(
     context: Context,
     private val sourceManager: SourceManager,
 ) {
-    /**
-     * Preference file where active downloads are stored.
-     */
     private val preferences = context.getSharedPreferences("active_downloads", Context.MODE_PRIVATE)
 
     private val json: Json by fromAppGraph { it.json }
     private val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
 
-    /**
-     * Counter used to keep the queue order.
-     */
     private val counter = AtomicInteger(0)
 
     /**
@@ -75,11 +69,6 @@ class DownloadStore(
         }
     }
 
-    /**
-     * Returns the preference's key for the given download.
-     *
-     * @param download the download.
-     */
     private fun getKey(download: Download): String? = download.chapter.id?.toString()
 
     /**
@@ -130,11 +119,6 @@ class DownloadStore(
         return plan.restored
     }
 
-    /**
-     * Converts a download to a string.
-     *
-     * @param download the download to serialize.
-     */
     private fun serialize(download: Download): String? {
         val mangaId = download.manga.id ?: return null
         val chapterId = download.chapter.id ?: return null
@@ -142,11 +126,6 @@ class DownloadStore(
         return json.encodeToString(obj)
     }
 
-    /**
-     * Restore a download from a string.
-     *
-     * @param string the download as string.
-     */
     private fun deserialize(string: String): DownloadObject? =
         try {
             json.decodeFromString<DownloadObject>(string)

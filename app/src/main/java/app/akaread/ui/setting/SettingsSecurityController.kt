@@ -211,8 +211,7 @@ class SettingsSecurityController : ComposeSettingsController() {
         onSuccess: () -> Unit,
     ) {
         val fragmentActivity = activity as? FragmentActivity
-        val context = activity ?: applicationContext
-        if (fragmentActivity != null && context != null && context.isAuthenticationSupported()) {
+        if (fragmentActivity != null && fragmentActivity.isAuthenticationSupported()) {
             fragmentActivity.startAuthentication(
                 fragmentActivity.getString(titleRes),
                 null,

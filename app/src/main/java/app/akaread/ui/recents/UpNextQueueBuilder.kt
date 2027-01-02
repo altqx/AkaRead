@@ -840,7 +840,7 @@ object UpNextQueueBuilder {
             )
         }
 
-        if (isHiatusReturn(status, chapters, unreadChapters, newestUnreadTs, candidate.lastReadTimestampMs, nowMillis)) {
+        if (isHiatusReturn(status, chapters, newestUnreadTs, candidate.lastReadTimestampMs, nowMillis)) {
             return buildEntry(
                 series = series,
                 seriesId = seriesId,
@@ -858,7 +858,6 @@ object UpNextQueueBuilder {
     private fun isHiatusReturn(
         status: Int,
         allChapters: List<Chapter>,
-        unreadChapters: List<Chapter>,
         newestUnreadTs: Long,
         lastReadTimestampMs: Long,
         nowMillis: Long,
@@ -866,10 +865,9 @@ object UpNextQueueBuilder {
         if (!isWithinWindow(newestUnreadTs, nowMillis, HIATUS_RETURN_WINDOW_MS)) return false
         if (status == SManga.ON_HIATUS) return true
 
-        val unreadIds = unreadChapters.mapNotNull { it.id }.toSet()
         val previousChapterTs =
             allChapters
-                .filter { ch -> ch.read || (ch.id != null && ch.id !in unreadIds) }
+                .filter { it.read }
                 .maxOfOrNull { chapterTimestamp(it) }
                 ?.takeIf { it > 0L }
                 ?: lastReadTimestampMs.takeIf { it > 0L }

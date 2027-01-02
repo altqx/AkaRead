@@ -32,13 +32,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -61,18 +59,8 @@ fun PreMigrationScreen(
     onReorderSelected: (List<Long>) -> Unit,
     onMigrateClick: () -> Unit,
     listState: LazyListState = rememberLazyListState(),
-    onScrollProgress: (Float) -> Unit = {},
 ) {
     val haptic = LocalHapticFeedback.current
-    val collapseRangePx = with(LocalDensity.current) { 80.dp.toPx() }.coerceAtLeast(1f)
-    LaunchedEffect(listState) {
-        snapshotFlow {
-            listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset
-        }.collect { (index, offset) ->
-            val progress = if (index > 0) 1f else (offset / collapseRangePx).coerceIn(0f, 1f)
-            onScrollProgress(progress)
-        }
-    }
 
     val selectedSources = remember(state.sources) { state.sources.filter { it.enabled } }
     val availableSources = remember(state.sources) { state.sources.filterNot { it.enabled } }

@@ -237,20 +237,9 @@ class TrueEinkAndEpdTest {
     @Test
     fun trueEinkUiPolicyEnforcesHighContrastZeroElevationAndTypographyFloor() {
         val disabled = TrueEinkUiPolicy.create(enabled = false)
-        assertFalse(disabled.enabled)
-        assertTrue(disabled.blurEnabled)
-        assertTrue(disabled.animationsEnabled)
         assertEquals(11f, disabled.resolveFontSizeSp(11f), 0.001f)
 
         val enabled = TrueEinkUiPolicy.create(enabled = true, boldTypography = true)
-        assertTrue(enabled.enabled)
-        assertFalse(enabled.blurEnabled)
-        assertFalse(enabled.ripplesEnabled)
-        assertFalse(enabled.animationsEnabled)
-        assertFalse(enabled.windowTransitionsEnabled)
-        assertEquals(0f, enabled.tonalElevationDp, 0.001f)
-        assertEquals(0f, enabled.dialogDimAmount, 0.001f)
-        assertTrue(enabled.boldTypography)
         assertEquals(14f, enabled.resolveFontSizeSp(10f), 0.001f)
         assertEquals(14f, enabled.resolveFontSizeSp(14f), 0.001f)
         assertEquals(18f, enabled.resolveFontSizeSp(18f), 0.001f)

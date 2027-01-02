@@ -57,9 +57,6 @@ class SourcePresenter(
         loadSources()
     }
 
-    /**
-     * Unsubscribe and create a new subscription to fetch enabled sources.
-     */
     private fun loadSources() {
         val currentSources = sources
         loadSourcesJob?.cancel()
@@ -149,11 +146,6 @@ class SourcePresenter(
         scope.cancel()
     }
 
-    /**
-     * Returns a list of enabled sources ordered by language and name.
-     *
-     * @return list containing enabled sources.
-     */
     private fun getEnabledSources(): List<CatalogueSource> {
         val languages = preferences.enabledLanguages().get()
         val hiddenCatalogues = preferences.hiddenSources().get()

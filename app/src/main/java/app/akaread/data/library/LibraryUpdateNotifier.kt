@@ -50,16 +50,10 @@ class LibraryUpdateNotifier(
 ) {
     private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
 
-    /**
-     * Pending intent of action that cancels the library update
-     */
     private val cancelIntent by lazy {
         NotificationReceiver.cancelLibraryUpdatePendingBroadcast(context)
     }
 
-    /**
-     * Bitmap of the app for notifications.
-     */
     private val notificationBitmap by lazy {
         context.launcherIconBitmap()
     }
@@ -113,13 +107,6 @@ class LibraryUpdateNotifier(
         )
     }
 
-    /**
-     * Shows the notification containing the currently updating manga and the progress.
-     *
-     * @param manga the manga that's being updated.
-     * @param current the current progress.
-     * @param total the total progress.
-     */
     @Synchronized
     fun showProgressNotification(
         manga: Manga,
@@ -145,12 +132,6 @@ class LibraryUpdateNotifier(
         )
     }
 
-    /**
-     * Shows notification containing update entries that failed with action to open full log.
-     *
-     * @param errors List of entry titles that failed to update.
-     * @param uri Uri for error log file containing all titles that failed.
-     */
     fun showUpdateErrorNotification(
         errors: List<String>,
         uri: Uri,
@@ -184,12 +165,6 @@ class LibraryUpdateNotifier(
         )
     }
 
-    /**
-     * Shows notification containing update entries that were skipped with actions to open full log and learn more.
-     *
-     * @param skips List of entry titles that were skipped.
-     * @param uri Uri for error log file containing all titles that were skipped.
-     */
     fun showUpdateSkippedNotification(
         skips: List<String>,
         uri: Uri,
@@ -235,11 +210,6 @@ class LibraryUpdateNotifier(
         val notificationId: Int,
     )
 
-    /**
-     * Shows the notification containing the result of the update done by the service.
-     *
-     * @param newUpdates a list of manga with new updates.
-     */
     fun showResultNotification(newUpdates: Map<LibraryManga, Array<Chapter>>): Job {
         val updates = newUpdates.toMap()
         return scope.launch {
@@ -615,9 +585,6 @@ class LibraryUpdateNotifier(
         )
     }
 
-    /**
-     * Returns an intent to open the main activity.
-     */
     private fun getNotificationIntent(): PendingIntent {
         val intent =
             Intent(context, MainActivity::class.java).apply {

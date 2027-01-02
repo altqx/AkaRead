@@ -27,7 +27,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
@@ -93,7 +92,6 @@ fun SourceListScreen(
     onPinClick: (BrowseSourceUi) -> Unit = {},
     onLatestClick: (BrowseSourceUi) -> Unit = {},
     onLanguageClick: (SourceLanguageSectionUi) -> Unit = {},
-    onQueryChange: ((String) -> Unit)? = null,
     onLongPress: (BrowseSourceUi) -> Unit = {},
     onSwipeHide: ((BrowseSourceUi) -> Unit)? = null,
 ) {
@@ -106,15 +104,6 @@ fun SourceListScreen(
         }
 
     Column(modifier = modifier.fillMaxSize()) {
-        if (onQueryChange != null) {
-            OutlinedTextField(
-                value = state.query,
-                onValueChange = onQueryChange,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                placeholder = { Text(stringResource(R.string.global_search)) },
-                singleLine = true,
-            )
-        }
         if (state.isLoading && !isEmpty) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }

@@ -37,15 +37,7 @@ import app.akaread.BuildConfig.APPLICATION_ID as ID
 import app.akaread.di.AppGraph
 import app.akaread.di.fromAppGraph
 
-/**
- * Global [BroadcastReceiver] that runs on UI thread
- * Pending Broadcasts should be made from here.
- * NOTE: Use local broadcasts if possible.
- */
 class NotificationReceiver : BroadcastReceiver() {
-    /**
-     * Download manager.
-     */
     private val downloadManager: DownloadManager by fromAppGraph { it.downloadManager }
 
     override fun onReceive(
@@ -53,22 +45,16 @@ class NotificationReceiver : BroadcastReceiver() {
         intent: Intent,
     ) {
         when (intent.action) {
-            // Dismiss notification
             ACTION_DISMISS_NOTIFICATION -> dismissNotification(context, intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1))
-            // Resume the download service
             ACTION_RESUME_DOWNLOADS -> DownloadJob.start(context)
-            // Pause the download service
             ACTION_PAUSE_DOWNLOADS -> runAsync { downloadManager.pauseDownloads() }
-            // Clear the download queue
             ACTION_CLEAR_DOWNLOADS -> runAsync { downloadManager.clearQueue(true) }
-            // Delete image from path and dismiss notification
             ACTION_DELETE_IMAGE -> {
                 val path = intent.getStringExtra(EXTRA_FILE_LOCATION) ?: return
                 dismissNotification(context, intent.getIntExtra(EXTRA_NOTIFICATION_ID, -1))
                 val appContext = context.applicationContext
                 runAsync { deleteImage(appContext, path) }
             }
-            // Cancel library update and dismiss notification
             ACTION_CANCEL_LIBRARY_UPDATE -> {
                 val appContext = context.applicationContext
                 runAsync { cancelLibraryUpdate(appContext) }
@@ -112,11 +98,6 @@ class NotificationReceiver : BroadcastReceiver() {
         }
     }
 
-    /**
-     * Dismiss the notification
-     *
-     * @param notificationId the id of the notification
-     */
     private fun dismissNotification(
         context: Context,
         notificationId: Int,
@@ -149,32 +130,15 @@ class NotificationReceiver : BroadcastReceiver() {
         DiskUtil.scanMedia(context, file)
     }
 
-    /**
-     * Method called when user wants to stop a library update
-     *
-     * @param context context of application
-     * @param notificationId id of notification
-     */
     private fun cancelLibraryUpdate(context: Context) {
         LibraryUpdateJob.stop(context)
     }
 
-    /**
-     * Method called when user wants to stop a library update
-     *
-     * @param context context of application
-     */
     private fun cancelExtensionUpdate(context: Context) {
         dismissNotification(context, Notifications.ID_EXTENSION_PROGRESS)
         ExtensionInstallerJob.stop(context)
     }
 
-    /**
-     * Method called when user wants to mark as read
-     *
-     * @param context context of application
-     * @param notificationId id of notification
-     */
     private suspend fun markAsRead(
         chapterUrls: Array<String>,
         mangaId: Long,
@@ -218,10 +182,6 @@ class NotificationReceiver : BroadcastReceiver() {
         }
     }
 
-    /** Method called when user wants to stop a restore
-     *
-     * @param context context of application
-     */
     private fun cancelRestoreUpdate(context: Context) {
         BackupRestoreJob.stop(context)
     }
@@ -246,64 +206,41 @@ class NotificationReceiver : BroadcastReceiver() {
 
         private const val NAME = "NotificationReceiver"
 
-        // Called to delete image.
         private const val ACTION_DELETE_IMAGE = "$ID.$NAME.DELETE_IMAGE"
 
         private const val ACTION_DISABLE_INCOGNITO = "$ID.DISABLE_INCOGNITO"
 
-        // Called to cancel library update.
         private const val ACTION_CANCEL_LIBRARY_UPDATE = "$ID.$NAME.CANCEL_LIBRARY_UPDATE"
 
-        // Called to cancel extension update.
         private const val ACTION_CANCEL_EXTENSION_UPDATE = "$ID.$NAME.CANCEL_EXTENSION_UPDATE"
 
         private const val ACTION_CANCEL_UPDATE_DOWNLOAD = "$ID.$NAME.CANCEL_UPDATE_DOWNLOAD"
 
         private const val ACTION_START_APP_UPDATE = "$ID.$NAME.START_APP_UPDATE"
 
-        // Called to mark as read
         private const val ACTION_MARK_AS_READ = "$ID.$NAME.MARK_AS_READ"
         private const val ACTION_DOWNLOAD_CHAPTER = "$ID.$NAME.ACTION_DOWNLOAD_CHAPTER"
 
-        // Called to cancel restore
         private const val ACTION_CANCEL_RESTORE = "$ID.$NAME.CANCEL_RESTORE"
 
-        // Value containing file location.
         private const val EXTRA_FILE_LOCATION = "$ID.$NAME.FILE_LOCATION"
 
-        // Called to resume downloads.
         private const val ACTION_RESUME_DOWNLOADS = "$ID.$NAME.ACTION_RESUME_DOWNLOADS"
 
-        // Called to pause downloads.
         private const val ACTION_PAUSE_DOWNLOADS = "$ID.$NAME.ACTION_PAUSE_DOWNLOADS"
 
-        // Called to clear downloads.
         private const val ACTION_CLEAR_DOWNLOADS = "$ID.$NAME.ACTION_CLEAR_DOWNLOADS"
 
-        // Called to dismiss notification.
         private const val ACTION_DISMISS_NOTIFICATION = "$ID.$NAME.ACTION_DISMISS_NOTIFICATION"
 
-        // Value containing notification id.
         private const val EXTRA_NOTIFICATION_ID = "$ID.$NAME.NOTIFICATION_ID"
 
-        // Value containing group id.
         private const val EXTRA_GROUP_ID = "$ID.$NAME.EXTRA_GROUP_ID"
 
-        // Value containing manga id.
         private const val EXTRA_MANGA_ID = "$ID.$NAME.EXTRA_MANGA_ID"
 
-        // Value containing chapter id.
-        private const val EXTRA_CHAPTER_ID = "$ID.$NAME.EXTRA_CHAPTER_ID"
-
-        // Value containing chapter url.
         private const val EXTRA_CHAPTER_URL = "$ID.$NAME.EXTRA_CHAPTER_URL"
 
-        /**
-         * Returns a [PendingIntent] that resumes the download of a chapter
-         *
-         * @param context context of application
-         * @return [PendingIntent]
-         */
         internal fun resumeDownloadsPendingBroadcast(context: Context): PendingIntent {
             val intent =
                 Intent(context, NotificationReceiver::class.java).apply {
@@ -312,12 +249,6 @@ class NotificationReceiver : BroadcastReceiver() {
             return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
 
-        /**
-         * Returns [PendingIntent] that pauses the download queue
-         *
-         * @param context context of application
-         * @return [PendingIntent]
-         */
         internal fun pauseDownloadsPendingBroadcast(context: Context): PendingIntent {
             val intent =
                 Intent(context, NotificationReceiver::class.java).apply {
@@ -326,12 +257,6 @@ class NotificationReceiver : BroadcastReceiver() {
             return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
 
-        /**
-         * Returns a [PendingIntent] that clears the download queue
-         *
-         * @param context context of application
-         * @return [PendingIntent]
-         */
         internal fun clearDownloadsPendingBroadcast(context: Context): PendingIntent {
             val intent =
                 Intent(context, NotificationReceiver::class.java).apply {
@@ -340,13 +265,6 @@ class NotificationReceiver : BroadcastReceiver() {
             return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
 
-        /**
-         * Returns [PendingIntent] that starts a service which dismissed the notification
-         *
-         * @param context context of application
-         * @param notificationId id of notification
-         * @return [PendingIntent]
-         */
         internal fun dismissNotificationPendingBroadcast(
             context: Context,
             notificationId: Int,
@@ -364,13 +282,6 @@ class NotificationReceiver : BroadcastReceiver() {
             )
         }
 
-        /**
-         * Returns [PendingIntent] that starts a service which dismissed the notification
-         *
-         * @param context context of application
-         * @param notificationId id of notification
-         * @return [PendingIntent]
-         */
         internal fun dismissNotification(
             context: Context,
             notificationId: Int,
@@ -395,14 +306,6 @@ class NotificationReceiver : BroadcastReceiver() {
             context.notificationManager.cancel(notificationId)
         }
 
-        /**
-         * Returns [PendingIntent] that starts a service which cancels the notification and starts a share activity
-         *
-         * @param context context of application
-         * @param path location path of file
-         * @param notificationId id of notification
-         * @return [PendingIntent]
-         */
         internal fun shareImagePendingBroadcast(
             context: Context,
             path: String,
@@ -424,14 +327,6 @@ class NotificationReceiver : BroadcastReceiver() {
             )
         }
 
-        /**
-         * Returns [PendingIntent] that starts a service which removes an image from disk
-         *
-         * @param context context of application
-         * @param path location path of file
-         * @param notificationId id of notification
-         * @return [PendingIntent]
-         */
         internal fun deleteImagePendingBroadcast(
             context: Context,
             path: String,
@@ -446,13 +341,6 @@ class NotificationReceiver : BroadcastReceiver() {
             return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
 
-        /**
-         * Returns [PendingIntent] that starts a reader activity containing chapter.
-         *
-         * @param context context of application
-         * @param manga manga of chapter
-         * @param chapter chapter that needs to be opened
-         */
         internal fun openChapterPendingActivity(
             context: Context,
             manga: Manga,
@@ -467,13 +355,6 @@ class NotificationReceiver : BroadcastReceiver() {
             )
         }
 
-        /**
-         * Returns [PendingIntent] that opens release notes for the next update.
-         *
-         * @param context context of application
-         * @param notes notes of the release
-         * @param downloadLink download link to the apk
-         */
         internal fun openUpdatePendingActivity(
             context: Context,
             notes: String,
@@ -495,12 +376,6 @@ class NotificationReceiver : BroadcastReceiver() {
             )
         }
 
-        /**
-         * Returns [PendingIntent] that opens the manga details controller.
-         *
-         * @param context context of application
-         * @param manga manga of chapter
-         */
         internal fun openChapterPendingActivity(
             context: Context,
             manga: Manga,
@@ -521,13 +396,6 @@ class NotificationReceiver : BroadcastReceiver() {
             )
         }
 
-        /**
-         * Returns [PendingIntent] that opens the error or skipped log file in an external viewer
-         *
-         * @param context context of application
-         * @param uri uri of error or skipped log file
-         * @return [PendingIntent]
-         */
         internal fun openErrorOrSkippedLogPendingActivity(
             context: Context,
             uri: Uri,
@@ -541,12 +409,6 @@ class NotificationReceiver : BroadcastReceiver() {
             return PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_IMMUTABLE)
         }
 
-        /**
-         * Returns [PendingIntent] that opens the extensions controller,
-         *
-         * @param context context of application
-         * @param manga manga of chapter
-         */
         internal fun openExtensionsPendingActivity(context: Context): PendingIntent {
             val newIntent =
                 Intent(context, MainActivity::class.java)
@@ -560,12 +422,6 @@ class NotificationReceiver : BroadcastReceiver() {
             )
         }
 
-        /**
-         * Returns [PendingIntent] that marks a chapter as read and deletes it if preferred
-         *
-         * @param context context of application
-         * @param manga manga of chapter
-         */
         internal fun markAsReadPendingBroadcast(
             context: Context,
             manga: Manga,
@@ -610,12 +466,6 @@ class NotificationReceiver : BroadcastReceiver() {
             )
         }
 
-        /**
-         * Returns [PendingIntent] that starts a service which stops the library update
-         *
-         * @param context context of application
-         * @return [PendingIntent]
-         */
         internal fun cancelLibraryUpdatePendingBroadcast(context: Context): PendingIntent {
             val intent =
                 Intent(context, NotificationReceiver::class.java).apply {
@@ -624,12 +474,6 @@ class NotificationReceiver : BroadcastReceiver() {
             return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
 
-        /**
-         * Returns [PendingIntent] that starts a service which stops the library update
-         *
-         * @param context context of application
-         * @return [PendingIntent]
-         */
         internal fun cancelExtensionUpdatePendingBroadcast(context: Context): PendingIntent {
             val intent =
                 Intent(context, NotificationReceiver::class.java).apply {
@@ -681,12 +525,6 @@ class NotificationReceiver : BroadcastReceiver() {
             )
         }
 
-        /**
-         * Returns [PendingIntent] that cancels the download for a Tachiyomi update
-         *
-         * @param context context of application
-         * @return [PendingIntent]
-         */
         internal fun cancelUpdateDownloadPendingBroadcast(context: Context): PendingIntent {
             val intent =
                 Intent(context, NotificationReceiver::class.java).apply {
@@ -746,13 +584,6 @@ class NotificationReceiver : BroadcastReceiver() {
             notificationId: Int,
         ): PendingIntent = shareFilePendingActivity(context, uri, "text/plain", notificationId)
 
-        /**
-         * Returns [PendingIntent] that cancels a backup restore job.
-         *
-         * @param context context of application
-         * @param notificationId id of notification
-         * @return [PendingIntent]
-         */
         internal fun cancelRestorePendingBroadcast(
             context: Context,
             notificationId: Int,

@@ -1,6 +1,5 @@
 package app.akaread.ui.reader.posture
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -318,7 +317,6 @@ private fun TabletopTurnPad(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .background(Color.Transparent)
                     .padding(horizontal = 12.dp),
         ) {
             Icon(imageVector = icon, contentDescription = null)

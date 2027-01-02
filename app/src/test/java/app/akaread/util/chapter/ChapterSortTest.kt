@@ -87,11 +87,9 @@ class ChapterSortTest {
             }
         }
 
-        // Verify natural decimal ordering keeps 1.2 before 1.11 and preserves first tie (id 3 over id 4/9)
         val numberAsc = ChapterSort.sortComparator<ChapterImpl>(Manga.CHAPTER_SORTING_NUMBER, false)
         assertEquals(3L, findNextUnreadChapter(chapters, numberAsc, fixedNow)?.id)
 
-        // All read or restricted returns null
         val allIneligible =
             listOf(
                 chapter(10L, "Read", 1f, 0, read = true),

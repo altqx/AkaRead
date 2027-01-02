@@ -147,8 +147,6 @@ class SourceManager(
         }
     }
 
-    fun isDelegatedSource(source: Source): Boolean = delegatedSources.values.count { it.sourceId == source.id } > 0
-
     fun getDelegatedSource(urlName: String): DelegatedHttpSource? =
         delegatedSources.values.find { it.urlName == urlName }?.delegatedHttpSource
 
@@ -158,7 +156,6 @@ class SourceManager(
 
     fun getCatalogueSources() = sourcesMapFlow.value.values.filterIsInstance<CatalogueSource>()
 
-    @Suppress("OverridingDeprecatedMember")
     inner class StubSource(
         override val id: Long,
     ) : Source {

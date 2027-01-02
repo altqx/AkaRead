@@ -49,12 +49,6 @@ class TriStateCheckBox constructor(
             updateDrawable()
         }
 
-    var isUnchecked: Boolean
-        get() = state == State.UNCHECKED
-        set(value) {
-            state = if (value) State.UNCHECKED else State.CHECKED
-        }
-
     var isChecked: Boolean
         get() = state == State.CHECKED
         set(value) {
@@ -158,12 +152,6 @@ class TriStateCheckBox constructor(
         }
     }
 
-    /**
-     * Register a callback to be invoked when the checked state of this button
-     * changes.
-     *
-     * @param listener the callback to call on checked state change
-     */
     fun setOnCheckedChangeListener(listener: OnCheckedChangeListener?) {
         mOnCheckedChangeListener = listener
     }
@@ -244,17 +232,7 @@ class TriStateCheckBox constructor(
         IGNORE,
     }
 
-    /**
-     * Interface definition for a callback to be invoked when the checked state
-     * of a compound button changed.
-     */
     fun interface OnCheckedChangeListener {
-        /**
-         * Called when the checked state of a compound button has changed.
-         *
-         * @param buttonView The compound button view whose state has changed.
-         * @param state The new checked state of buttonView.
-         */
         fun onCheckedChanged(
             buttonView: TriStateCheckBox,
             state: State,

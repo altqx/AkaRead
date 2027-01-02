@@ -212,19 +212,6 @@ class ArchivePasswordVault(
         }
     }
 
-    fun markUsed(password: CharArray) {
-        if (password.isEmpty()) return
-        val plain = String(password)
-        synchronized(lock) {
-            ensureLoadedLocked()
-            val idx = state.globalEntries.indexOfFirst { it.password == plain }
-            if (idx >= 0) {
-                state.globalEntries[idx] = state.globalEntries[idx].copy(lastUsedAt = nowMs())
-                persistLocked()
-            }
-        }
-    }
-
     fun listSavedPasswords(): List<SavedArchivePasswordInfo> =
         synchronized(lock) {
             ensureLoadedLocked()

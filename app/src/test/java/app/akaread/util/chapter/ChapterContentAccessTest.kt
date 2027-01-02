@@ -23,15 +23,11 @@ class ChapterContentAccessTest {
         id: Long,
         url: String,
         access: SChapter.ContentAccess,
-        read: Boolean = false,
-        bookmark: Boolean = false,
     ) = ChapterImpl().apply {
         this.id = id
         this.url = url
         this.name = url
         this.chapter_number = id.toFloat()
-        this.read = read
-        this.bookmark = bookmark
         this.contentAccess = access
     }
 

@@ -3,7 +3,6 @@ package app.akaread.data.download
 import android.content.Context
 import com.hippo.unifile.UniFile
 import app.akaread.R
-import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Chapter
 import app.akaread.data.database.models.Manga
 import app.akaread.data.preference.PreferencesHelper
@@ -33,9 +32,6 @@ import timber.log.Timber
 class DownloadProvider(
     private val context: Context,
 ) {
-    /**
-     * Preferences helper.
-     */
     private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelper }
 
     private val storageManager: StorageManager by fromAppGraph { it.storageManager }
@@ -256,32 +252,6 @@ class DownloadProvider(
         )
     }
 
-    /**
-     * Renames the chapter folders with id's and removes it + null scanlators
-     *
-     * @param chapters the chapters to query.
-     * @param manga the manga of the chapter.
-     * @param source the source of the chapter.
-     */
-    fun renameChapters() {
-        val db by fromAppGraph { it.databaseHelper }
-        val sourceManager by fromAppGraph { it.sourceManager }
-        val mangas = db.getFavoriteMangas().executeAsBlocking()
-        mangas.forEach sfor@{ manga ->
-            val sourceId = manga.source
-            val source = sourceManager.get(sourceId) ?: return@sfor
-            val mangaDir = findMangaDir(manga, source) ?: return@sfor
-            mangaDir.listFiles()?.forEach {
-                val nameSplit = it.name?.split("_")?.toMutableList() ?: return@forEach
-                if (nameSplit.size > 2 && nameSplit.first().firstOrNull()?.isDigit() == true) {
-                    nameSplit.removeAt(0)
-                    val newName = nameSplit.joinToString("_").removePrefix("null_")
-                    it.renameTo(newName)
-                }
-            }
-        }
-    }
-
     fun renameMangaFolder(
         from: String,
         to: String,
@@ -343,21 +313,12 @@ class DownloadProvider(
                 }
 
                 val afterScanlatorCheck = fileName.substringAfter("_")
-                // check both these dont exist because who knows how a chapter name is and it might not trim scanlator correctly
                 return@filter !chapterNameHashSet.contains(fileName) && !chapterNameHashSet.contains(afterScanlatorCheck)
             }
-            // everything else is considered true
             return@filter true
         }
     }
 
-    /**
-     * Returns a list of downloaded directories for the chapters that exist.
-     *
-     * @param chapters the chapters to query.
-     * @param manga the manga of the chapter.
-     * @param source the source of the chapter.
-     */
     fun findSeriesDirByNames(
         sourceDirName: String,
         mangaDirName: String,

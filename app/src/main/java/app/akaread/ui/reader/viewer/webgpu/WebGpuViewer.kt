@@ -175,9 +175,6 @@ open class WebGpuViewer(
     private val chapterPreloadsInFlight = HashSet<Long?>()
     private val deferredCleanup = mutableListOf<ImagePage>()
 
-    var pageColorFilter: ColorFilter? = null
-        private set
-
     private val colorFilterPass = FilterLut3d()
 
     private var activeImageFilters: List<ImageFilter> = emptyList()
@@ -884,7 +881,6 @@ open class WebGpuViewer(
     override fun getView(): View = composeView
 
     override fun setPageColorFilter(filter: ColorFilter?) {
-        pageColorFilter = filter
         val lut = buildLutFromColorFilter(filter)
         colorFilterPass.lut = lut
         colorFilterPass.enabled = lut != null
@@ -1988,7 +1984,6 @@ open class WebGpuViewer(
     }
 
     override fun handleKeyEvent(event: KeyEvent): Boolean {
-        val isUp = event.action == KeyEvent.ACTION_UP
         val isDown = event.action == KeyEvent.ACTION_DOWN
         val isInitialDown = isDown && event.repeatCount == 0
         val volumeKeysEnabled = preferences.readWithVolumeKeys().get()

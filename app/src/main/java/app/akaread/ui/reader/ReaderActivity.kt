@@ -28,7 +28,6 @@ import android.view.HapticFeedbackConstants
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.Menu
-import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -36,7 +35,6 @@ import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import android.view.animation.AnimationUtils
-import android.widget.Toast
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.viewModels
@@ -70,12 +68,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.vectordrawable.graphics.drawable.AnimatedVectorDrawableCompat
-import androidx.window.layout.DisplayFeature
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
 import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import com.google.android.material.bottomsheet.BottomSheetBehavior
-import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.transition.platform.MaterialContainerTransform
 import com.google.android.material.transition.platform.MaterialContainerTransformSharedElementCallback
@@ -207,17 +203,12 @@ import java.io.File
 import java.io.IOException
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-/**
- * Activity containing the reader of Tachiyomi. This activity is mostly a container of the
- * viewers, to which calls from the view model or UI events are delegated.
- */
 class ReaderActivity :
     BaseActivity<ReaderActivityBinding>(),
     ReaderHost {
@@ -225,21 +216,12 @@ class ReaderActivity :
 
     val scope = lifecycleScope
 
-    /**
-     * Viewer used to display the pages (pager, webtoon, ...).
-     */
     var viewer: BaseViewer? = null
         private set
 
-    /**
-     * Whether the menu is currently visible.
-     */
     var menuVisible = false
         private set
 
-    /**
-     * Whether the menu should stay visible.
-     */
     private var menuTemporarilyVisible = false
 
     private var coroutine: Job? = null
@@ -253,15 +235,7 @@ class ReaderActivity :
 
     private var fromUrl = false
 
-    /**
-     * Configuration at reader level, like background color or forced orientation.
-     */
     private var config: ReaderConfig? = null
-
-    /**
-     * Current Bottom Sheet on display, used to dismiss
-     */
-    private var bottomSheet: BottomSheetDialog? = null
 
     var sheetManageNavColor = false
 
@@ -428,13 +402,9 @@ class ReaderActivity :
         }
     }
 
-    /**
-     * Called when the activity is created. Initializes the view model and configuration.
-     */
     override fun onCreate(savedInstanceState: Bundle?) {
         SubsamplingScaleImageView.setPreferredBitmapConfig(Bitmap.Config.ARGB_8888)
 
-        // Setup shared element transitions
         if (savedInstanceState == null && intent.extras?.getString(TRANSITION_NAME) != null) {
             window.requestFeature(Window.FEATURE_ACTIVITY_TRANSITIONS)
             findViewById<View>(android.R.id.content)?.let { contentView ->
@@ -445,7 +415,6 @@ class ReaderActivity :
                 setEnterSharedElementCallback(MaterialContainerTransformSharedElementCallback())
                 window.sharedElementEnterTransition = buildContainerTransform(true)
                 window.sharedElementReturnTransition = buildContainerTransform(false)
-                // Postpone custom transition until manga ready
                 postponeEnterTransition()
             }
         }
@@ -456,7 +425,7 @@ class ReaderActivity :
         withStyledAttributes(null, intArrayOf(android.R.attr.windowLightStatusBar)) {
             themeLightStatusBars = getBoolean(0, false)
         }
-        setCutoutMode()
+        binding.root.requestApplyInsets()
 
         wic.isAppearanceLightStatusBars = themeLightStatusBars
         wic.isAppearanceLightNavigationBars = themeLightStatusBars
@@ -719,9 +688,6 @@ class ReaderActivity :
         super.onStop()
     }
 
-    /**
-     * Called when the activity is destroyed. Cleans up the viewer, configuration and any view.
-     */
     override fun onDestroy() {
         binding.root.removeOnLayoutChangeListener(rootPostureLayoutListener)
         castCoordinator.clearActiveChapter()
@@ -735,16 +701,10 @@ class ReaderActivity :
         binding.chaptersSheet.chaptersBottomSheet.adapter = null
         viewer = null
         config = null
-        bottomSheet?.dismiss()
-        bottomSheet = null
         snackbar?.dismiss()
         snackbar = null
     }
 
-    /**
-     * Called when the activity is saving instance state. Current progress is persisted if this
-     * activity isn't changing configurations.
-     */
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean(::menuVisible.name, menuVisible)
         viewer?.takeIf { it.supportsShiftDoublePage && isDoublePageActive(it) }?.let { activeViewer ->
@@ -761,9 +721,6 @@ class ReaderActivity :
         super.onSaveInstanceState(outState)
     }
 
-    /**
-     * Called when the options menu of the binding.toolbar is being created. It adds our custom menu.
-     */
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menuInflater.inflate(R.menu.reader, menu)
         return true
@@ -885,7 +842,6 @@ class ReaderActivity :
                     doublePage,
                     shiftPageButton,
                 ).count { it.isVisible }
-            // Plus one for the always visible settings button
             buttonGroup.weightSum = 1f + visibleButtons
         }
     }
@@ -1012,21 +968,6 @@ class ReaderActivity :
         }
     }
 
-    /**
-     * Called when an item of the options menu was clicked. Used to handle clicks on our menu
-     * entries.
-     */
-    override fun onOptionsItemSelected(item: MenuItem): Boolean {
-        when (item.itemId) {
-            R.id.action_shift_double_page -> {
-                shiftDoublePages()
-                manuallyShiftedPages = true
-            }
-            else -> return super.onOptionsItemSelected(item)
-        }
-        return true
-    }
-
     fun shiftDoublePages(
         forceShift: Boolean? = null,
         page: ReaderPage? = null,
@@ -1083,9 +1024,6 @@ class ReaderActivity :
         super.finish()
     }
 
-    /**
-     * Dispatches a key event. If the viewer doesn't handle it, call the default implementation.
-     */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val dispatchOutcome =
             ReaderKeyDispatcher.decide(
@@ -1382,10 +1320,6 @@ class ReaderActivity :
         }
     }
 
-    /**
-     * Shows the menu and expands the chapter list sheet, or collapses it if it's already
-     * expanded.
-     */
     private fun toggleChapterList() {
         with(binding.chaptersSheet.chaptersBottomSheet) {
             if (sheetBehavior?.isExpanded() == false) {
@@ -1400,10 +1334,6 @@ class ReaderActivity :
         }
     }
 
-    /**
-     * Dispatches a generic motion event. If the viewer doesn't handle it, call the default
-     * implementation.
-     */
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         val handled = viewer?.handleGenericMotionEvent(event) ?: false
         return handled || super.dispatchGenericMotionEvent(event)
@@ -1434,9 +1364,6 @@ class ReaderActivity :
             addTarget(android.R.id.content)
         }
 
-    /**
-     * Initializes the reader menu. It sets up click listeners and the initial visibility.
-     */
     @SuppressLint("ClickableViewAccessibility", "RtlHardcoded")
     private fun initializeMenu() {
         setSupportActionBar(binding.toolbar)
@@ -1506,7 +1433,6 @@ class ReaderActivity :
             manuallyShiftedPages = true
         }
 
-        // Set initial visibility
         setMenuVisibility(menuVisible, false)
         binding.chaptersSheet.chaptersBottomSheet.sheetBehavior
             ?.isHideable = !menuVisible
@@ -2686,7 +2612,6 @@ class ReaderActivity :
                         )
                     false
                 }
-                // if in portrait with 2/3 button mode, translucent nav bar
                 else -> {
                     true
                 }
@@ -2744,10 +2669,6 @@ class ReaderActivity :
         }
     }
 
-    /**
-     * Sets the visibility of the menu according to [visible] and with an optional parameter to
-     * [animate] the views.
-     */
     private fun setMenuVisibility(
         visible: Boolean,
         animate: Boolean = true,
@@ -2915,10 +2836,6 @@ class ReaderActivity :
         }
     }
 
-    /**
-     * Called from the view model when a manga is ready. Used to instantiate the appropriate viewer
-     * and the binding.toolbar title.
-     */
     private fun setManga(manga: Manga) {
         val prevViewer = viewer
         val mangaViewer = viewModel.getMangaReadingMode()
@@ -2935,7 +2852,6 @@ class ReaderActivity :
             setOrientation(viewModel.getMangaOrientationType())
         }
 
-        // Destroy previous viewer if there was one
         if (prevViewer != null) {
             pauseAutoScroll()
             prevViewer.destroy()
@@ -3163,10 +3079,6 @@ class ReaderActivity :
         ) % 2 != 0
     }
 
-    /**
-     * Called from the view model whenever a new [viewerChapters] have been set. It delegates the
-     * method to the current viewer, but also set the subtitle on the binding.toolbar.
-     */
     fun setChapters(viewerChapters: ViewerChapters) {
         binding.pleaseWait.clearAnimation()
         binding.pleaseWait.isVisible = false
@@ -3206,10 +3118,6 @@ class ReaderActivity :
         }
     }
 
-    /**
-     * Called from the view model if the initial load couldn't load the pages of the chapter. In
-     * this case the activity is closed and a toast is shown to the user.
-     */
     private fun setInitialChapterError(error: Throwable) {
         binding.pleaseWait.clearAnimation()
         binding.pleaseWait.isVisible = false
@@ -3340,12 +3248,6 @@ class ReaderActivity :
         }
     }
 
-    /**
-     * Called from the view model whenever it's loading the next or previous chapter. It shows or
-     * dismisses a non-cancellable dialog to prevent user interaction according to the value of
-     * [show]. This is only used when the next/previous buttons on the binding.toolbar are clicked; the
-     * other cases are handled with chapter transitions on the viewers and chapter preloading.
-     */
     private fun setProgressDialog(show: Boolean) {
         composeChromeState.isLoadingAdjacent = show
         if (!show) {
@@ -3366,10 +3268,6 @@ class ReaderActivity :
         }
     }
 
-    /**
-     * Moves the viewer to the given page [index]. It does nothing if the viewer is null or the
-     * page is not found.
-     */
     private fun moveToPageIndex(
         index: Int,
         animated: Boolean = true,
@@ -3438,10 +3336,6 @@ class ReaderActivity :
             }
     }
 
-    /**
-     * Called from the viewer whenever a [page] is marked as active. It updates the values of the
-     * bottom menu and delegates the change to the view model.
-     */
     @SuppressLint("SetTextI18n")
     override fun onPageSelected(
         page: ReaderPage,
@@ -3525,10 +3419,6 @@ class ReaderActivity :
         )
     }
 
-    /**
-     * Called from the viewer whenever a [page] is long clicked. A bottom sheet with a list of
-     * actions to perform is shown.
-     */
     override fun onPageLongTap(
         page: ReaderPage,
         extraPage: ReaderPage?,
@@ -3686,10 +3576,6 @@ class ReaderActivity :
         }
     }
 
-    /**
-     * Called from the viewer when the given [chapter] should be preloaded. It should be called when
-     * the viewer is reaching the beginning or end of a chapter or the transition page is active.
-     */
     override fun requestPreload(chapter: ReaderChapter) = requestPreloadChapter(chapter)
 
     fun requestPreloadChapter(chapter: ReaderChapter) {
@@ -3698,10 +3584,6 @@ class ReaderActivity :
         }
     }
 
-    /**
-     * Called from the viewer to toggle the visibility of the menu. It's implemented on the
-     * viewer because each one implements its own touch and key events.
-     */
     override fun toggleMenu() {
         if (!menuVisible && preferences.readerShowFullMenuOnTap().get()) {
             setMenuVisibility(true)
@@ -3717,9 +3599,6 @@ class ReaderActivity :
         setMenuVisibility(!menuVisible)
     }
 
-    /**
-     * Called from the viewer to show the menu.
-     */
     override fun showMenu() {
         if (!menuVisible) {
             setMenuVisibility(true)
@@ -3756,10 +3635,6 @@ class ReaderActivity :
             .show()
     }
 
-    /**
-     * Called from the view model when a page is ready to be shared. It shows Android's default
-     * sharing tool.
-     */
     private fun onShareImageResult(
         file: File,
         page: ReaderPage,
@@ -3813,10 +3688,6 @@ class ReaderActivity :
         viewModel.saveImage(page)
     }
 
-    /**
-     * Called from the view model when a page is saved or fails. It shows a message or logs the
-     * event depending on the [result].
-     */
     private fun onSaveImageResult(result: ReaderViewModel.SaveImageResult) {
         when (result) {
             is ReaderViewModel.SaveImageResult.Success -> {
@@ -3836,10 +3707,6 @@ class ReaderActivity :
         viewModel.setAsCover(page)
     }
 
-    /**
-     * Called from the view model when a page is set as cover or fails. It shows a different message
-     * depending on the [result].
-     */
     private fun onSetAsCoverResult(result: ReaderViewModel.SetAsCoverResult) {
         toast(
             when (result) {
@@ -3954,12 +3821,6 @@ class ReaderActivity :
                 setMenuVisibility(false)
             }
             coroutine?.cancel()
-        }
-    }
-
-    private fun setCutoutMode() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            binding.root.requestApplyInsets()
         }
     }
 
@@ -4144,9 +4005,6 @@ class ReaderActivity :
         startActivity(Intent.createChooser(intent, getString(R.string.share)))
     }
 
-    /**
-     * Forces the user preferred [orientation] on the activity.
-     */
     fun setOrientation(orientation: Int) {
         val newOrientation = OrientationType.fromPreference(orientation)
         if (newOrientation.flag != requestedOrientation) {
@@ -4154,18 +4012,12 @@ class ReaderActivity :
         }
     }
 
-    /**
-     * Class that handles the user preferences of the reader.
-     */
     private inner class ReaderConfig {
         var showNewChapter = false
         private var brightnessJob: Job? = null
         private var colorFilterJob: Job? = null
         private var scheduledColorFilterJob: Job? = null
 
-        /**
-         * Initializes the reader subscriptions.
-         */
         init {
             preferences
                 .defaultOrientationType()
@@ -4182,7 +4034,7 @@ class ReaderActivity :
                 .landscapeCutoutBehavior()
                 .asFlow()
                 .drop(1)
-                .onEach { setCutoutMode() }
+                .onEach { binding.root.requestApplyInsets() }
                 .launchIn(scope)
 
             preferences.fullscreen().asImmediateFlowIn(scope) { setFullscreen() }
@@ -4245,9 +4097,6 @@ class ReaderActivity :
             preferences.readerBottomButtons().asImmediateFlowIn(scope) { updateBottomShortcuts() }
         }
 
-        /**
-         * Sets the visibility of the bottom page indicator according to [visible].
-         */
         private fun setPageNumberVisibility(visible: Boolean) {
             val useMicroStatus = preferences.readerMicroStatusBar().get()
             binding.pageNumber.visibility = if (visible && !useMicroStatus) View.VISIBLE else View.INVISIBLE
@@ -4257,9 +4106,6 @@ class ReaderActivity :
             setPageNumberVisibility(preferences.showPageNumber().get())
         }
 
-        /**
-         * Sets the fullscreen reading mode (immersive)
-         */
         fun setFullscreen() {
             WindowCompat.setDecorFitsSystemWindows(window, false)
             wic.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
@@ -4267,9 +4113,6 @@ class ReaderActivity :
             binding.root.requestApplyInsets()
         }
 
-        /**
-         * Sets the custom brightness overlay according to [enabled].
-         */
         private fun setCustomBrightness(enabled: Boolean) {
             brightnessJob?.cancel()
             if (enabled) {
@@ -4351,14 +4194,7 @@ class ReaderActivity :
             }
         }
 
-        /**
-         * Sets the brightness of the screen. Range is [-75, 100].
-         * From -75 to -1 a semi-transparent black view is overlaid with the minimum brightness.
-         * From 1 to 100 it sets that value as brightness.
-         * 0 sets system brightness and hides the overlay.
-         */
         private fun setCustomBrightnessValue(value: Int) {
-            // Calculate and set reader brightness.
             val readerBrightness =
                 when {
                     value > 0 -> {
@@ -4372,7 +4208,6 @@ class ReaderActivity :
 
             window.attributes = window.attributes.apply { screenBrightness = readerBrightness }
 
-            // Set black overlay visibility.
             if (value < 0) {
                 binding.brightnessOverlay.isVisible = true
                 val alpha = (abs(value) * 2.56).toInt()
@@ -4382,9 +4217,6 @@ class ReaderActivity :
             }
         }
 
-        /**
-         * Sets the color filter [value].
-         */
         private fun setColorFilterValue(value: Int) {
             binding.colorOverlay.isVisible = true
             binding.colorOverlay.setFilterColor(value, preferences.colorFilterMode().get())

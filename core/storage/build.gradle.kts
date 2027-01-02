@@ -19,5 +19,4 @@ dependencies {
     implementation(libs.okio)
     implementation(libs.androidx.core.ktx)
     implementation(libs.timber)
-    testImplementation(libs.kotlinx.coroutines.test)
 }

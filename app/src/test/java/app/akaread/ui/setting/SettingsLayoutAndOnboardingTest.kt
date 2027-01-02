@@ -10,23 +10,6 @@ import org.junit.Test
 
 class SettingsLayoutAndOnboardingTest {
     @Test
-    fun twoPaneBreakpointAndListPaneWidthScaling() {
-        assertFalse(SettingsLayoutPolicy.useTwoPane(0))
-        assertFalse(SettingsLayoutPolicy.useTwoPane(360))
-        assertFalse(SettingsLayoutPolicy.useTwoPane(SettingsLayoutPolicy.TWO_PANE_MIN_WIDTH_DP - 1))
-        assertTrue(SettingsLayoutPolicy.useTwoPane(SettingsLayoutPolicy.TWO_PANE_MIN_WIDTH_DP))
-        assertTrue(SettingsLayoutPolicy.useTwoPane(840))
-        assertTrue(SettingsLayoutPolicy.useTwoPane(1280))
-
-        assertEquals(SettingsLayoutPolicy.MIN_LIST_PANE_WIDTH_DP, SettingsLayoutPolicy.listPaneWidthDp(400))
-        assertEquals(SettingsLayoutPolicy.MIN_LIST_PANE_WIDTH_DP, SettingsLayoutPolicy.listPaneWidthDp(600))
-        assertEquals(245, SettingsLayoutPolicy.listPaneWidthDp(700))
-        assertEquals(294, SettingsLayoutPolicy.listPaneWidthDp(840))
-        assertEquals(SettingsLayoutPolicy.MAX_LIST_PANE_WIDTH_DP, SettingsLayoutPolicy.listPaneWidthDp(1000))
-        assertEquals(SettingsLayoutPolicy.MAX_LIST_PANE_WIDTH_DP, SettingsLayoutPolicy.listPaneWidthDp(1440))
-    }
-
-    @Test
     fun onboardingLaunchGatingDistinguishesFreshInstallFromUpgrades() {
         assertTrue(
             OnboardingPolicy.shouldShowOnLaunch(

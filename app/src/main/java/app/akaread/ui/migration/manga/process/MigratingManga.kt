@@ -19,9 +19,6 @@ class MigratingManga(
 ) {
     val searchResult = DeferredField<Long?>()
 
-    // <MAX, PROGRESS>
-//    val progress = ConflatedBroadcastChannel(1 to 0)
-
     val migrationJob = parentContext + SupervisorJob(parentContext[Job]) + Dispatchers.Default
 
     var migrationStatus: Int = MigrationStatus.RUNNUNG

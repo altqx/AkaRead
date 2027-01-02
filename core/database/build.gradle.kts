@@ -19,11 +19,8 @@ dependencies {
     api(libs.androidx.room.runtime)
     api(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
-    implementation(libs.androidx.sqlite.ktx)
     implementation(libs.requery.sqlite)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.timber)
-    testImplementation(libs.kotlinx.coroutines.test)
-    testImplementation(libs.androidx.room.testing)
     testImplementation(libs.sqlite.jdbc)
 }

@@ -197,7 +197,7 @@ class SeriesExporter(
         }
 
         val coverFile = coverCache.getCustomCoverFile(manga).takeIf { it.exists() }
-            ?: coverCache.getCoverFile(manga)?.takeIf { it.exists() }
+            ?: coverCache.getCoverFile(manga).takeIf { it.exists() }
         if (coverFile != null) {
             seriesDir.findFile(LocalSource.DEFAULT_COVER_NAME)?.delete()
             seriesDir.createFile(LocalSource.DEFAULT_COVER_NAME)?.openOutputStream()?.use { out ->
@@ -423,7 +423,7 @@ class SeriesExporter(
     private fun readCoverPageInput(manga: Manga): FlatCbzPageInput? {
         val coverFile =
             coverCache.getCustomCoverFile(manga).takeIf { it.exists() }
-                ?: coverCache.getCoverFile(manga)?.takeIf { it.exists() }
+                ?: coverCache.getCoverFile(manga).takeIf { it.exists() }
                 ?: return null
         return FlatCbzPageInput(
             extension = coverFile.extension.ifBlank { "jpg" },

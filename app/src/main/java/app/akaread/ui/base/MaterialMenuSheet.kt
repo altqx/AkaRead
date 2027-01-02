@@ -272,7 +272,7 @@ private fun MaterialMenuSheetContent(
                 -1
             } else {
                 val index = items.indexOfFirst { it.id == initialSelectedId }
-                if (index > 2) (index - 2).coerceAtLeast(0) else -1
+                if (index > 2) index - 2 else -1
             }
         }
     var targetOffsetPx by remember(initialSelectedId, items.size) { mutableStateOf<Int?>(null) }

@@ -637,9 +637,6 @@ private fun CompiledQueryNode.General.matchesExtraMetadataCached(
         matchesMangaLanguagesExact(manga, cache, normalizedLower)
 }
 
-internal fun GeneralQueryNode.matchesExtraMetadata(manga: Manga): Boolean =
-    compileGeneral(this).matchesExtraMetadataCached(manga, null)
-
 private fun computeLanguageSearchTerms(
     trimmed: String,
     defaultLocale: Locale,
@@ -722,12 +719,6 @@ private fun matchesNormalizedContentRating(
     }
 }
 
-internal fun matchesContentRating(
-    rating: SManga.ContentRating?,
-    query: String,
-    exact: Boolean = true,
-): Boolean = matchesNormalizedContentRating(rating, query.toNormalized().trim(), exact)
-
 private fun matchesNormalizedExtraInfo(
     manga: Manga,
     cache: MangaSearchCache?,
@@ -784,18 +775,6 @@ private fun matchesExtraInfoKeyValue(
         }
     }
     return false
-}
-
-internal fun matchesExtraInfo(
-    extraInfo: List<SManga.ExtraInfo>,
-    query: String,
-): Boolean {
-    val normalizedQuery = query.toNormalized()
-    if (extraInfo.isEmpty() || normalizedQuery.isEmpty()) return false
-    return extraInfo.any { info ->
-        info.label.toNormalized().contains(normalizedQuery, ignoreCase = true) ||
-            info.value.toNormalized().contains(normalizedQuery, ignoreCase = true)
-    }
 }
 
 private fun matchesLanguageTag(
@@ -968,19 +947,6 @@ internal fun FieldQueryNode.matchesText(text: String?): Boolean {
             text.isNullOrEmpty()
         } else {
             text?.toNormalized()?.contains(value, ignoreCase = true) ?: false
-        }
-    return if (negated) !match else match
-}
-
-internal fun FieldQueryNode.matchesLanguage(
-    manga: Manga,
-    fallbackLanguage: String? = null,
-): Boolean {
-    val match =
-        if (value.isEmpty()) {
-            !hasAnyLanguageTag(manga, fallbackLanguage)
-        } else {
-            matchesMangaLanguages(manga, value.toNormalized(), exact = false, fallbackLanguage = fallbackLanguage)
         }
     return if (negated) !match else match
 }

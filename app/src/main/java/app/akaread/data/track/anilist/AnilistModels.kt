@@ -29,13 +29,8 @@ data class ALManga(
             publishing_status = this@ALManga.publishing_status
             publishing_type = format
             if (start_date_fuzzy != 0L) {
-                start_date =
-                    try {
-                        val outputDf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-                        outputDf.format(start_date_fuzzy)
-                    } catch (e: Exception) {
-                        ""
-                    }
+                val outputDf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                start_date = outputDf.format(start_date_fuzzy)
             }
         }
 }
@@ -91,11 +86,8 @@ private val preferences: PreferencesHelper by fromAppGraph { it.preferencesHelpe
 
 fun Track.toAnilistScore(): String =
     when (preferences.anilistScoreType().get()) {
-// 10 point
         "POINT_10" -> (score.toInt() / 10).toString()
-// 100 point
         "POINT_100" -> score.toInt().toString()
-// 5 stars
         "POINT_5" ->
             when {
                 score == 0f -> "0"
@@ -105,7 +97,6 @@ fun Track.toAnilistScore(): String =
                 score < 90 -> "4"
                 else -> "5"
             }
-// Smiley
         "POINT_3" ->
             when {
                 score == 0f -> "0"
@@ -113,7 +104,6 @@ fun Track.toAnilistScore(): String =
                 score <= 60 -> ":|"
                 else -> ":)"
             }
-// 10 point decimal
         "POINT_10_DECIMAL" -> (score / 10).toString()
         else -> throw Exception("Unknown score type")
     }

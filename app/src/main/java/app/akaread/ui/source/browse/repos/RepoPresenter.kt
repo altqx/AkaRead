@@ -31,9 +31,6 @@ class RepoPresenter(
                 .toSet()
         set(value) = preferences.extensionRepos().set(value)
 
-    /**
-     * Called when the presenter is created.
-     */
     fun getRepos() {
         presenterScope.launch(Dispatchers.IO) {
             withContext(Dispatchers.Main) {
@@ -133,11 +130,6 @@ class RepoPresenter(
         }
     }
 
-    /**
-     * Deletes the repo from the database.
-     *
-     * @param repo The repo to delete.
-     */
     fun deleteRepo(repo: String?) {
         val safeRepo = repo ?: return
         repos -= safeRepo
@@ -145,9 +137,6 @@ class RepoPresenter(
         controller.updateRepos()
     }
 
-    /**
-     * Returns true if a repo with the given name already exists.
-     */
     private fun repoExists(name: String): Boolean = repos.any { it.equals(name, true) }
 
     companion object {

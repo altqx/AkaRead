@@ -35,8 +35,6 @@ import app.akaread.widget.E2EBottomSheetDialog
 class SourceFilterSheet(
     val activity: Activity,
 ) : E2EBottomSheetDialog<SourceFilterSheetBinding>(activity) {
-    private var filterChanged = true
-
     private var filterItems by mutableStateOf<List<IFlexible<*>>>(emptyList())
 
     private var hasSavedSearches by mutableStateOf(false)
@@ -162,7 +160,7 @@ class SourceFilterSheet(
 
     private fun dismiss(triggerSearch: Boolean) {
         super.dismiss()
-        if (triggerSearch && filterChanged) {
+        if (triggerSearch) {
             onSearchClicked()
         }
     }

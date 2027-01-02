@@ -38,8 +38,7 @@ import app.akaread.util.view.snack
 class CategoryController(
     bundle: Bundle? = null,
 ) : BaseController<ComposeViewBinding>(bundle),
-    SmallToolbarInterface,
-    CategoryAdapter.CategoryItemListener {
+    SmallToolbarInterface {
     private var categoryItems by mutableStateOf<List<CategoryItem>>(emptyList())
     private var editingCategoryId by mutableStateOf<Int?>(null)
     private var pendingDeleteItem by mutableStateOf<CategoryItem?>(null)
@@ -149,22 +148,6 @@ class CategoryController(
             editingCategoryId = null
         }
         return success
-    }
-
-    override fun onCategoryRename(
-        position: Int,
-        newName: String,
-    ): Boolean {
-        val item = categoryItems.getOrNull(position) ?: return false
-        return onCategoryRename(item, newName)
-    }
-
-    override fun onItemReleased(position: Int) {
-        onCategoriesDragFinished()
-    }
-
-    override fun onItemDelete(position: Int) {
-        categoryItems.getOrNull(position)?.let { onItemDelete(it) }
     }
 
     private fun onItemDelete(item: CategoryItem) {

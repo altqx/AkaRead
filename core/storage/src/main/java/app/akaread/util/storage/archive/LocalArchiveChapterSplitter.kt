@@ -29,8 +29,6 @@ object LocalArchiveChapterSplitter {
         return segments.joinToString("/")
     }
 
-    fun isSafeFolderPath(folderPath: String): Boolean = normalizeEntryPath(folderPath) != null
-
     fun analyze(
         entries: Sequence<ArchiveEntry>,
         naturalComparator: Comparator<String> = Comparator(String::compareTo),

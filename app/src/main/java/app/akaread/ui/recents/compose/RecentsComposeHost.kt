@@ -25,14 +25,12 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -203,7 +201,6 @@ fun RecentsComposeHost(
         }
     }
 
-    val blurState: HazeState? = null
     var lastNonEmptyBulkActions by remember { mutableStateOf(bulkActions) }
     if (bulkActions.isNotEmpty()) {
         lastNonEmptyBulkActions = bulkActions
@@ -363,7 +360,7 @@ fun RecentsComposeHost(
                 isPaused = state.downloadsPaused,
                 onClick = onOpenDownloadsSheet,
                 onTogglePause = if (state.downloadsPaused) onResumeDownloads else onPauseDownloads,
-                blurState = blurState,
+                blurState = null,
                 modifier =
                     Modifier
                         .align(Alignment.BottomCenter)
@@ -376,7 +373,7 @@ fun RecentsComposeHost(
                 visible = showBulkBar,
                 actions = lastNonEmptyBulkActions,
                 onActionClick = onBulkActionClick,
-                blurState = blurState,
+                blurState = null,
                 modifier =
                     Modifier
                         .align(Alignment.BottomCenter)

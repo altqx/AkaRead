@@ -1,38 +1,23 @@
 package app.akaread.ui.setting
 
-import android.animation.ArgbEvaluator
-import android.animation.ValueAnimator
-import android.content.Context
-import android.graphics.Color
 import android.os.Bundle
-import android.util.TypedValue
-import android.view.ContextThemeWrapper
-import android.view.LayoutInflater
 import android.view.MenuItem
-import android.view.View
-import android.view.ViewGroup
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.isVisible
 import androidx.preference.Preference
 import androidx.preference.PreferenceController
-import androidx.preference.PreferenceGroup
 import androidx.preference.PreferenceScreen
 import com.bluelinelabs.conductor.ControllerChangeHandler
 import com.bluelinelabs.conductor.ControllerChangeType
-import app.akaread.R
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.data.preference.asImmediateFlowIn
 import app.akaread.di.AppGraph
 import app.akaread.ui.base.controller.BaseController
 import app.akaread.ui.main.FloatingSearchInterface
 import app.akaread.ui.main.MainActivity
-import app.akaread.util.system.getResourceColor
 import app.akaread.util.view.BackHandlerControllerInterface
 import app.akaread.util.view.activityBinding
-import app.akaread.util.view.backgroundColor
 import app.akaread.util.view.isControllerVisible
-import app.akaread.util.view.scrollViewWith
-import app.akaread.widget.LinearLayoutManagerAccurateOffset
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import java.util.Locale
@@ -44,75 +29,16 @@ abstract class SettingsController :
     val preferences: PreferencesHelper = AppGraph.get().preferencesHelper
     val viewScope = MainScope()
 
-    override fun onViewCreated(
-        view: View,
-        savedInstanceState: Bundle?,
-    ) {
-        super.onViewCreated(view, savedInstanceState)
-        listView.layoutManager = LinearLayoutManagerAccurateOffset(view.context)
-    }
-
-    override fun onCreateView(
-        inflater: LayoutInflater,
-        container: ViewGroup,
-        savedInstanceState: Bundle?,
-    ): View {
-        val view = super.onCreateView(inflater, container, savedInstanceState)
-        view.backgroundColor = view.context.getResourceColor(R.attr.background)
-        scrollViewWith(listView, padBottom = true)
-        return view
-    }
-
-    override fun onAttach(view: View) {
-        super.onAttach(view)
-
-        preferenceKey?.let { prefKey ->
-            val adapter = listView.adapter
-            scrollToPreference(prefKey)
-
-            listView.post {
-                if (adapter is PreferenceGroup.PreferencePositionCallback) {
-                    val pos = adapter.getPreferenceAdapterPosition(prefKey)
-                    listView.findViewHolderForAdapterPosition(pos)?.let {
-                        animatePreferenceHighlight(it.itemView)
-                    }
-                    preferenceKey = null
-                }
-            }
-        }
-    }
-
     override fun onCreatePreferences(
         savedInstanceState: Bundle?,
         rootKey: String?,
-    ) {
-        val screen = preferenceManager.createPreferenceScreen(getThemedContext())
-        preferenceScreen = screen
-        setupPreferenceScreen(screen)
-    }
+    ) = Unit
 
     abstract fun setupPreferenceScreen(screen: PreferenceScreen): PreferenceScreen
 
     open fun onActionViewExpand(item: MenuItem?) { }
 
     open fun onActionViewCollapse(item: MenuItem?) { }
-
-    private fun getThemedContext(): Context {
-        val tv = TypedValue()
-        activity!!.theme.resolveAttribute(R.attr.preferenceTheme, tv, true)
-        return ContextThemeWrapper(activity, tv.resourceId)
-    }
-
-    private fun animatePreferenceHighlight(view: View) {
-        ValueAnimator
-            .ofObject(ArgbEvaluator(), Color.TRANSPARENT, view.context.getResourceColor(R.attr.colorControlHighlight))
-            .apply {
-                duration = 500L
-                repeatCount = 2
-                addUpdateListener { animator -> view.setBackgroundColor(animator.animatedValue as Int) }
-                reverse()
-            }
-    }
 
     open fun getTitle(): String? = preferenceScreen?.title?.toString()
 

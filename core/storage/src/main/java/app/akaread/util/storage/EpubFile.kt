@@ -1,7 +1,6 @@
 package app.akaread.util.storage
 
 import eu.kanade.tachiyomi.source.model.SChapter
-import eu.kanade.tachiyomi.source.model.SManga
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.parser.Parser
@@ -75,17 +74,6 @@ class EpubFile(
     fun getInputStream(entry: ZipEntry): InputStream = zip.getInputStream(entry)
 
     fun getEntry(name: String): ZipEntry? = zip.getEntry(name)
-
-    fun fillMangaMetadata(manga: SManga) {
-        val ref = getPackageHref()
-        val doc = getPackageDocument(ref)
-
-        val creator = doc.getElementsByTag("dc:creator").first()
-        val description = doc.getElementsByTag("dc:description").first()
-
-        manga.author = creator?.text()
-        manga.description = description?.text()
-    }
 
     fun fillChapterMetadata(chapter: SChapter) {
         val ref = getPackageHref()

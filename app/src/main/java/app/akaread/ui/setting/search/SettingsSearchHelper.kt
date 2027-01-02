@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Resources
 import androidx.preference.Preference
-import androidx.preference.PreferenceCategory
 import androidx.preference.PreferenceGroup
 import androidx.preference.PreferenceManager
 import app.akaread.ui.setting.SettingsAdvancedController
@@ -80,10 +79,6 @@ object SettingsSearchHelper {
         }
     }
 
-    /**
-     * Extracts the data needed from a `Preference` to create a `SettingsSearchResult`, and then adds it to `prefSearchResultList`
-     * Future enhancement: make bold the text matched by the search query.
-     */
     private fun getSettingSearchResult(
         ctrl: SettingsController,
         ctrlClass: KClass<out SettingsController>,
@@ -93,14 +88,6 @@ object SettingsSearchHelper {
         val resources = ctrl.resources
         when {
             pref is PreferenceGroup -> {
-                val breadcrumbsStr = addLocalizedBreadcrumb(breadcrumbs, "${pref.title}", resources)
-
-                for (x in 0 until pref.preferenceCount) {
-                    val subPref = pref.getPreference(x)
-                    getSettingSearchResult(ctrl, ctrlClass, subPref, breadcrumbsStr)
-                }
-            }
-            pref is PreferenceCategory -> {
                 val breadcrumbsStr = addLocalizedBreadcrumb(breadcrumbs, "${pref.title}", resources)
 
                 for (x in 0 until pref.preferenceCount) {
@@ -136,10 +123,8 @@ object SettingsSearchHelper {
         resources: Resources?,
     ): String =
         if ((resources ?: Resources.getSystem()).isLTR) {
-            // This locale reads left to right.
             "$path > $node"
         } else {
-            // This locale reads right to left.
             "$node < $path"
         }
 

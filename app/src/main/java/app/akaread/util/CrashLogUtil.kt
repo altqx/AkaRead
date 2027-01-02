@@ -155,7 +155,6 @@ class CrashLogUtil(
         with(notificationBuilder) {
             setContentTitle(context.getString(R.string.crash_log_saved))
 
-            // Clear old actions if they exist
             clearActions()
 
             addAction(

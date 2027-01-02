@@ -109,13 +109,6 @@ data class ReaderAudioManifest(
         private val trackListKeys = setOf("tracks", "cues", "bgm", "ost", "sfx")
         private val metadataKeys = setOf("zerobased", "indexbase", "version")
 
-        fun isBgmSidecarName(name: String): Boolean {
-            val base = name.substringAfterLast('/').lowercase()
-            return base == BGM_SIDECAR || base == OST_SIDECAR
-        }
-
-        fun isSfxSidecarName(name: String): Boolean = name.substringAfterLast('/').lowercase() == SFX_SIDECAR
-
         fun parse(
             bgmJson: String? = null,
             sfxJson: String? = null,
@@ -128,11 +121,8 @@ data class ReaderAudioManifest(
 
         fun parseBgmJson(rawJson: String): ReaderAudioManifest = parse(bgmJson = rawJson)
 
-        fun parseSfxJson(rawJson: String): ReaderAudioManifest = parse(sfxJson = rawJson)
-
         private data class RawCue(
             val trackPath: String?,
-            val isExplicitStop: Boolean,
             val volume: Float,
             val loop: Boolean,
             val rawRanges: List<IntRange>,
@@ -299,7 +289,6 @@ data class ReaderAudioManifest(
                 out.add(
                     RawCue(
                         trackPath = spec.trackPath,
-                        isExplicitStop = spec.isExplicitStop,
                         volume = spec.volume,
                         loop = spec.loop,
                         rawRanges = ranges,
@@ -337,7 +326,6 @@ data class ReaderAudioManifest(
             if (!isDefault && ranges.isEmpty() && names.isEmpty()) return null
             return RawCue(
                 trackPath = spec.trackPath,
-                isExplicitStop = spec.isExplicitStop,
                 volume = spec.volume,
                 loop = spec.loop,
                 rawRanges = ranges,
@@ -373,7 +361,6 @@ data class ReaderAudioManifest(
 
         private data class AudioSpec(
             val trackPath: String?,
-            val isExplicitStop: Boolean,
             val volume: Float,
             val loop: Boolean,
         )
@@ -386,7 +373,7 @@ data class ReaderAudioManifest(
             when (element) {
                 is JsonNull ->
                     if (allowSilence) {
-                        AudioSpec(trackPath = null, isExplicitStop = true, volume = 1f, loop = defaultLoop)
+                        AudioSpec(trackPath = null, volume = 1f, loop = defaultLoop)
                     } else {
                         null
                     }
@@ -395,13 +382,13 @@ data class ReaderAudioManifest(
                     val raw = element.content
                     if (raw.isBlank()) {
                         if (allowSilence) {
-                            AudioSpec(trackPath = null, isExplicitStop = true, volume = 1f, loop = defaultLoop)
+                            AudioSpec(trackPath = null, volume = 1f, loop = defaultLoop)
                         } else {
                             null
                         }
                     } else {
                         val safe = resolveRelativeAudioPath(raw) ?: return null
-                        AudioSpec(trackPath = safe, isExplicitStop = false, volume = 1f, loop = defaultLoop)
+                        AudioSpec(trackPath = safe, volume = 1f, loop = defaultLoop)
                     }
                 }
                 is JsonObject -> {
@@ -416,7 +403,7 @@ data class ReaderAudioManifest(
                     when (pathElement) {
                         null, is JsonNull ->
                             if (allowSilence && pathElement is JsonNull) {
-                                AudioSpec(trackPath = null, isExplicitStop = true, volume = volume, loop = loop)
+                                AudioSpec(trackPath = null, volume = volume, loop = loop)
                             } else {
                                 null
                             }
@@ -425,13 +412,13 @@ data class ReaderAudioManifest(
                             val raw = pathElement.content
                             if (raw.isBlank()) {
                                 if (allowSilence) {
-                                    AudioSpec(trackPath = null, isExplicitStop = true, volume = volume, loop = loop)
+                                    AudioSpec(trackPath = null, volume = volume, loop = loop)
                                 } else {
                                     null
                                 }
                             } else {
                                 val safe = resolveRelativeAudioPath(raw) ?: return null
-                                AudioSpec(trackPath = safe, isExplicitStop = false, volume = volume, loop = loop)
+                                AudioSpec(trackPath = safe, volume = volume, loop = loop)
                             }
                         }
                         else -> null

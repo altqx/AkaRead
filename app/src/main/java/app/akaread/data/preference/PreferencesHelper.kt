@@ -148,8 +148,6 @@ class PreferencesHelper(
 
     fun hasDeniedA11FilePermission() = flowPrefs.getBoolean(Keys.deniedA11FilePermission, false)
 
-    fun clear() = prefs.edit().clear().apply()
-
     fun nightMode() = flowPrefs.getInt(Keys.nightMode, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
 
     fun themeDarkAmoled() = flowPrefs.getBoolean(Keys.themeDarkAmoled, false)
@@ -806,7 +804,6 @@ class PreferencesHelper(
 
     fun expandSourceMangaDescription() = flowPrefs.getBoolean(Keys.expandSourceMangaDescription, false)
 
-    // Tutorial preferences
     fun shownFilterTutorial() = flowPrefs.getBoolean("shown_filter_tutorial", false)
 
     fun shownChapterSwipeTutorial() = flowPrefs.getBoolean("shown_swipe_tutorial", false)
@@ -816,8 +813,6 @@ class PreferencesHelper(
     fun shownLongPressCategoryTutorial() = flowPrefs.getBoolean("shown_long_press_category", false)
 
     fun shownHopperSwipeTutorial() = flowPrefs.getBoolean("shown_hopper_swipe", false)
-
-    fun shownDownloadSwipeTutorial() = flowPrefs.getBoolean("shown_download_tutorial", false)
 
     fun hideBottomNavOnScroll() = flowPrefs.getBoolean(Keys.hideBottomNavOnScroll, true)
 
@@ -923,8 +918,6 @@ class PreferencesHelper(
     fun showChapterThumbnailsByDefault() = flowPrefs.getBoolean(Keys.showChapterThumbnailsByDefault, true)
 
     fun chaptersDescAsDefault() = flowPrefs.getBoolean(Keys.chaptersDescAsDefault, true)
-
-    fun sortChapterByAscendingOrDescending() = prefs.getInt(Keys.defaultChapterSortByAscendingOrDescending, Manga.CHAPTER_SORT_DESC)
 
     fun coverRatios() = flowPrefs.getStringSet(Keys.coverRatios, emptySet())
 

@@ -49,12 +49,7 @@ data class HKManga(
 
             startDate?.takeIf { it != 0L }?.let {
                 val outputDf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-                start_date =
-                    try {
-                        outputDf.format(it * 1000)
-                    } catch (_: Exception) {
-                        ""
-                    }
+                start_date = outputDf.format(it * 1000)
             }
 
             val userProgress = read?.firstOrNull()

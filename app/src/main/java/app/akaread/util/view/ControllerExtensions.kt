@@ -32,7 +32,6 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.net.toUri
 import androidx.core.view.ScrollingView
 import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsCompat.Type.ime
 import androidx.core.view.WindowInsetsCompat.Type.systemBars
 import androidx.core.view.doOnLayout
 import androidx.core.view.isVisible
@@ -59,7 +58,6 @@ import app.akaread.ui.base.controller.BaseController
 import app.akaread.ui.base.controller.CrossFadeChangeHandler
 import app.akaread.ui.base.controller.DialogController
 import app.akaread.ui.base.controller.FadeChangeHandler
-import app.akaread.ui.base.controller.OneWayFadeChangeHandler
 import app.akaread.ui.main.FloatingSearchInterface
 import app.akaread.ui.main.MainActivity
 import app.akaread.ui.main.TabbedInterface
@@ -79,7 +77,6 @@ import app.akaread.util.system.toast
 import app.akaread.widget.StatefulNestedScrollView
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.pow
 
 fun Controller.setOnQueryTextChangeListener(
     searchView: SearchView?,
@@ -149,144 +146,6 @@ fun Controller.removeQueryListener(includeSearchTB: Boolean = true) {
             override fun onQueryTextSubmit(query: String?) = true
 
             override fun onQueryTextChange(newText: String?) = true
-        },
-    )
-}
-
-fun <T> Controller.liftAppbarWith(
-    recyclerOrNested: T,
-    padView: Boolean = false,
-    changeMarginsInstead: Boolean = false,
-    liftOnScroll: ((Boolean) -> Unit)? = null,
-) {
-    val recycler = recyclerOrNested as? RecyclerView ?: recyclerOrNested as? NestedScrollView ?: return
-    if (padView) {
-        var appBarHeight = fullAppBarHeight?.takeIf { it > 0 } ?: toolbarHeight ?: 0
-        recycler.post {
-            val full = fullAppBarHeight
-            if (full != null && full > 0) {
-                appBarHeight = full
-                recycler.requestApplyInsets()
-            }
-        }
-        recycler.updatePaddingRelative(
-            top = if (changeMarginsInstead) 0 else appBarHeight,
-            bottom = recycler.rootWindowInsetsCompat?.getInsets(systemBars())?.bottom ?: 0,
-        )
-        if (changeMarginsInstead) {
-            recycler.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                topMargin = appBarHeight
-            }
-        }
-        recycler.applyBottomAnimatedInsets(setPadding = true) { view, insets ->
-            val headerHeight = insets.getInsets(systemBars()).top + appBarHeight
-            if (changeMarginsInstead) {
-                view.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                    topMargin = headerHeight
-                }
-            } else {
-                view.updatePaddingRelative(top = headerHeight)
-            }
-        }
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
-            recycler.doOnApplyWindowInsetsCompat { view, insets, _ ->
-                val headerHeight = insets.getInsets(systemBars()).top + appBarHeight
-                view.updatePaddingRelative(
-                    top = if (changeMarginsInstead) 0 else headerHeight,
-                    bottom = insets.getInsets(ime() or systemBars()).bottom,
-                )
-                if (changeMarginsInstead) {
-                    view.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                        topMargin = headerHeight
-                    }
-                }
-            }
-        }
-    } else {
-        view?.applyWindowInsetsForController(toolbarHeight ?: 0)
-        recycler.setOnApplyWindowInsetsListener(RecyclerWindowInsetsListener)
-    }
-
-    var toolbarColorAnim: ValueAnimator? = null
-    var isToolbarColored = false
-    var toolbarBGValue = 0f
-
-    fun isFloatingBar(): Boolean {
-        val shell = mainShellState ?: return true
-        return (shell.smallToolbar || !shell.useLargeToolbar) && shell.floatingSearch && !shell.showTabs
-    }
-
-    val colorToolbar: (Boolean) -> Unit = f@{ isColored ->
-        isToolbarColored = isColored
-        toolbarColorAnim?.cancel()
-        liftOnScroll?.invoke(isColored)
-        if (isFloatingBar()) {
-            toolbarBGValue = 0f
-            setAppBarBG(0f)
-            return@f
-        }
-        toolbarColorAnim = ValueAnimator.ofFloat(toolbarBGValue, isColored.toInt().toFloat())
-        toolbarColorAnim?.addUpdateListener { valueAnimator ->
-            toolbarBGValue = valueAnimator.animatedValue as Float
-            setAppBarBG(toolbarBGValue)
-        }
-        toolbarColorAnim?.start()
-    }
-
-    if (isFloatingBar()) {
-        setAppBarBG(0f)
-    }
-
-    recordAppBarScrollProgress(0f)
-    recordBottomBarHiddenProgress(0f)
-    setAppBarBG(0f)
-    (recycler as? NestedScrollView)?.setOnScrollChangeListener { _, _, _, _, _ ->
-        if (router
-                ?.backstack
-                ?.lastOrNull()
-                ?.controller == this@liftAppbarWith &&
-            activity != null
-        ) {
-            val notAtTop = recycler.canScrollVertically(-1)
-            if (notAtTop != isToolbarColored) colorToolbar(notAtTop)
-        }
-    }
-    (recycler as? RecyclerView)?.addOnScrollListener(
-        object : RecyclerView.OnScrollListener() {
-            override fun onScrolled(
-                recyclerView: RecyclerView,
-                dx: Int,
-                dy: Int,
-            ) {
-                super.onScrolled(recyclerView, dx, dy)
-                if (router
-                        ?.backstack
-                        ?.lastOrNull()
-                        ?.controller == this@liftAppbarWith &&
-                    activity != null
-                ) {
-                    val notAtTop = recycler.canScrollVertically(-1)
-                    if (notAtTop != isToolbarColored) colorToolbar(notAtTop)
-                }
-            }
-        },
-    )
-    addLifecycleListener(
-        object : Controller.LifecycleListener() {
-            override fun onChangeStart(
-                controller: Controller,
-                changeHandler: ControllerChangeHandler,
-                changeType: ControllerChangeType,
-            ) {
-                super.onChangeStart(controller, changeHandler, changeType)
-                if (changeType.isEnter) {
-                    // Transport: shim toolbar mode still gates ExpandedAppBarLayout layout for shim readers.
-                    activityBinding?.appBar?.setToolbarModeBy(this@liftAppbarWith)
-                    recordAppBarScrollProgress(0f)
-                    recordBottomBarHiddenProgress(0f)
-                    colorToolbar(isToolbarColored)
-                }
-            }
         },
     )
 }
@@ -893,12 +752,6 @@ fun Controller.fadeTransactionHandler(): ControllerChangeHandler {
         CrossFadeChangeHandler(false)
     }
 }
-
-fun Controller.withFadeInTransaction(): RouterTransaction =
-    RouterTransaction
-        .with(this)
-        .pushChangeHandler(FadeChangeHandler())
-        .popChangeHandler(OneWayFadeChangeHandler())
 
 fun Controller.openInBrowser(url: String) {
     try {

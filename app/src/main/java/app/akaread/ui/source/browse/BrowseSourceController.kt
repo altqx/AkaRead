@@ -47,7 +47,6 @@ import app.akaread.ui.main.compose.recordAppBarScrollProgress
 import app.akaread.ui.main.compose.recordBottomBarHiddenProgress
 import app.akaread.ui.main.compose.rememberShellContentPadding
 import app.akaread.ui.manga.MangaDetailsController
-import app.akaread.ui.source.BrowseController
 import app.akaread.ui.source.browse.compose.BrowseMangaUi
 import app.akaread.ui.source.browse.compose.BrowseSourceScreen
 import app.akaread.ui.source.browse.compose.BrowseSourceUiState
@@ -88,7 +87,6 @@ open class BrowseSourceController(
     constructor(
         source: CatalogueSource,
         searchQuery: String? = null,
-        smartSearchConfig: BrowseController.SmartSearchConfig? = null,
         useLatest: Boolean = false,
     ) : this(
         Bundle().apply {
@@ -98,9 +96,6 @@ open class BrowseSourceController(
                 putString(SEARCH_QUERY_KEY, searchQuery)
             }
 
-            if (smartSearchConfig != null) {
-                putParcelable(SMART_SEARCH_CONFIG_KEY, smartSearchConfig)
-            }
             putBoolean(USE_LATEST_KEY, useLatest)
         },
     )
@@ -747,7 +742,7 @@ open class BrowseSourceController(
         }
     }
 
-    fun onMangaInitialized(manga: Manga) {
+    fun onMangaInitialized() {
         syncUiState()
     }
 
@@ -883,15 +878,10 @@ open class BrowseSourceController(
     }
 
     private fun handleMangaToggleFavorite(item: BrowseSourceItem) {
-        val manga = item.manga
-        val position = displayItems.indexOf(item)
-        addOrRemoveFromFavorites(manga, position)
+        addOrRemoveFromFavorites(item.manga)
     }
 
-    private fun addOrRemoveFromFavorites(
-        manga: Manga,
-        position: Int,
-    ) {
+    private fun addOrRemoveFromFavorites(manga: Manga) {
         val view = view ?: (if (isBindingInitialized) binding.root else null)
         val anchorView = view ?: return
         val activity = activity ?: return
@@ -922,8 +912,6 @@ open class BrowseSourceController(
         const val SEARCH_QUERY_KEY = "searchQuery"
 
         const val USE_LATEST_KEY = "useLatest"
-
-        const val SMART_SEARCH_CONFIG_KEY = "smartSearchConfig"
     }
 }
 

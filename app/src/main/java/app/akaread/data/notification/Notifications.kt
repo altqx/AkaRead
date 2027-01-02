@@ -13,13 +13,7 @@ import androidx.core.app.NotificationManagerCompat
 import app.akaread.R
 import app.akaread.util.system.notificationManager
 
-/**
- * Class to manage the basic information of all the notifications used in the app.
- */
 object Notifications {
-    /**
-     * Common notification channel and ids used anywhere.
-     */
     const val CHANNEL_COMMON = "common_channel"
     const val ID_UPDATER = 1
     const val ID_DOWNLOAD_IMAGE = 2
@@ -29,17 +23,11 @@ object Notifications {
     const val ID_INSTALLED = -6
     const val GROUP_APP_UPDATES = "app.akaread.APP_UPDATES"
 
-    /**
-     * Notification channel and ids used by the downloader.
-     */
     const val CHANNEL_DOWNLOADER = "downloader_channel"
     const val ID_DOWNLOAD_CHAPTER = -201
     const val ID_DOWNLOAD_CHAPTER_ERROR = -202
     const val ID_DOWNLOAD_SIZE_WARNING = -203
 
-    /**
-     * Notification channel and ids used by the library updater.
-     */
     private const val GROUP_LIBRARY = "group_library"
     const val CHANNEL_NEW_CHAPTERS = "new_chapters_channel"
     const val ID_NEW_CHAPTERS = -301
@@ -48,9 +36,6 @@ object Notifications {
     const val ID_LIBRARY_STATUS = -302
     const val GROUP_LIBRARY_STATUS = "app.akaread.LIBRARY_STATUS"
 
-    /**
-     * Notification channel and ids used by the library updater.
-     */
     const val CHANNEL_LIBRARY_PROGRESS = "library_progress_channel"
     const val ID_LIBRARY_PROGRESS = -101
     const val CHANNEL_LIBRARY_ERROR = "library_errors_channel"
@@ -59,9 +44,6 @@ object Notifications {
     const val CHANNEL_LIBRARY_SKIPPED = "library_skipped_channel"
     const val ID_LIBRARY_SKIPPED = -104
 
-    /**
-     * Notification channel and ids used by the library updater.
-     */
     private const val GROUP_EXTENSION_UPDATES = "group_extension_updates"
     const val CHANNEL_UPDATES_TO_EXTS = "updates_ext_channel"
     const val ID_UPDATES_TO_EXTS = -401
@@ -79,15 +61,9 @@ object Notifications {
     const val ID_BACKUP_PROGRESS = -502
     const val ID_BACKUP_COMPLETE = -503
 
-    /**
-     * Notification channel used for crash log file sharing.
-     */
     const val CHANNEL_CRASH_LOGS = "crash_logs_channel"
     const val ID_CRASH_LOGS = -601
 
-    /**
-     * Notification channel used for Incognito Mode
-     */
     const val CHANNEL_INCOGNITO_MODE = "incognito_mode_channel"
     const val ID_INCOGNITO_MODE = -701
 
@@ -113,13 +89,7 @@ object Notifications {
         }
     }
 
-    /**
-     * Creates the notification channels introduced in Android Oreo.
-     *
-     * @param context The application context.
-     */
     fun createChannels(context: Context) {
-        // Delete old notification channels
         deprecatedChannels.forEach(context.notificationManager::deleteNotificationChannel)
 
         listOf(

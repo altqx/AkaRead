@@ -7,7 +7,6 @@ import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -47,11 +46,6 @@ abstract class ComposeSettingsController : SettingsController() {
     abstract val settingsTitleRes: Int
 
     private val scrollToKeyState = ScrollToKeyState()
-
-    protected val scrollToKey: String?
-        get() = scrollToKeyState.key
-
-    protected fun consumeScrollToKey(key: String?) = scrollToKeyState.consume(key)
 
     protected val isEmbeddedInPane: Boolean
         get() = parentController is SettingsMainController

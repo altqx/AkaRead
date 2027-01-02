@@ -1,8 +1,6 @@
 package app.akaread.ui.manga
 
-import android.view.ActionMode
 import android.view.View
-import android.widget.TextView
 import androidx.recyclerview.widget.ItemTouchHelper
 import app.akaread.di.fromAppGraph
 import eu.davidea.flexibleadapter.items.IFlexible
@@ -96,10 +94,11 @@ class MangaDetailsAdapter(
                 else -> ChapterSwipeAction.Disabled
             }
         when (action) {
-            ChapterSwipeAction.ToggleBookmark -> controller.bookmarkChapter(position)
-            ChapterSwipeAction.ToggleRead -> controller.toggleReadChapter(position)
             ChapterSwipeAction.Download -> controller.downloadChapter(position)
-            ChapterSwipeAction.Disabled -> Unit
+            ChapterSwipeAction.ToggleBookmark,
+            ChapterSwipeAction.ToggleRead,
+            ChapterSwipeAction.Disabled,
+            -> Unit
         }
     }
 
@@ -181,14 +180,6 @@ class MangaDetailsAdapter(
 
         fun readNextChapter(readingButton: View)
 
-        fun topCoverHeight(): Int
-
-        fun showFloatingActionMode(
-            view: TextView,
-            content: String? = null,
-            isTag: Boolean = false,
-        )
-
         fun showChapterFilter()
 
         fun favoriteManga(longPress: Boolean)
@@ -199,22 +190,12 @@ class MangaDetailsAdapter(
             useToast: Boolean = false,
         )
 
-        fun customActionMode(view: TextView): ActionMode.Callback
-
         fun copyContentToClipboard(
             content: String,
             label: String?,
             useToast: Boolean = false,
         )
 
-        fun zoomImageFromThumb(thumbView: View)
-
-        fun showCoverContextMenu(view: View)
-
         fun showTrackingSheet()
-
-        fun updateScroll()
-
-        fun setFavButtonPopup(popupView: View)
     }
 }

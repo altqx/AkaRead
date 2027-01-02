@@ -7,7 +7,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
-import java.security.GeneralSecurityException
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
@@ -78,14 +77,6 @@ class ArchivePasswordVaultTest {
                 seriesId = "local/series-a",
             ).map(::String)
         assertEquals(listOf("archive-secret", "series-secret", "global-new", "global-old"), candidates)
-
-        reloaded.markUsed("global-old".toCharArray())
-        val afterMru =
-            reloaded.candidatesFor(
-                archiveId = "/storage/local/other.cbz",
-                seriesId = null,
-            ).map(::String)
-        assertEquals(listOf("global-old", "global-new"), afterMru)
 
         assertTrue(reloaded.removeGlobalPassword(idOld))
         assertEquals(listOf(idNew), reloaded.listSavedPasswords().map { it.id })

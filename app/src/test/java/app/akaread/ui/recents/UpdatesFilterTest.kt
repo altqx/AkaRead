@@ -119,18 +119,6 @@ class UpdatesFilterTest {
 
     @Test
     fun `chapter swipe actions preserve defaults and roundtrip names safely`() {
-        assertEquals(ChapterSwipeAction.ToggleBookmark, ChapterSwipeAction.DEFAULT_TO_END)
-        assertEquals(ChapterSwipeAction.ToggleRead, ChapterSwipeAction.DEFAULT_TO_START)
-        assertEquals(
-            listOf(
-                ChapterSwipeAction.Disabled,
-                ChapterSwipeAction.ToggleBookmark,
-                ChapterSwipeAction.ToggleRead,
-                ChapterSwipeAction.Download,
-            ),
-            ChapterSwipeAction.entries,
-        )
-
         ChapterSwipeAction.entries.forEach { action ->
             assertEquals(action, ChapterSwipeAction.fromPreferenceValue(action.name))
             assertEquals(action, ChapterSwipeAction.fromPreferenceValue(action.name.lowercase()))

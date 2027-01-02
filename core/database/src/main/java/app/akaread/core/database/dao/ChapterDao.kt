@@ -2,7 +2,6 @@ package app.akaread.core.database.dao
 
 import androidx.room.Dao
 import androidx.room.Query
-import androidx.room.Update
 import androidx.room.Upsert
 import app.akaread.core.database.entity.ChapterEntity
 import kotlinx.coroutines.flow.Flow
@@ -60,9 +59,6 @@ interface ChapterDao {
 
     @Upsert
     fun upsertAllBlocking(chapters: List<ChapterEntity>): List<Long>
-
-    @Update
-    suspend fun update(chapter: ChapterEntity)
 
     @Query(
         "UPDATE chapters SET read = :read, bookmark = :bookmark, last_page_read = :lastPageRead WHERE url = :url AND manga_id = :mangaId",

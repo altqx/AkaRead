@@ -6,7 +6,6 @@ import app.akaread.data.database.models.Manga
 import app.akaread.presentation.recents.UpcomingDateGroupUiState
 import app.akaread.presentation.recents.UpcomingMangaUiState
 import app.akaread.source.SourceManager
-import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.model.UpdateStrategy
 import java.time.Instant
 import java.time.LocalDate

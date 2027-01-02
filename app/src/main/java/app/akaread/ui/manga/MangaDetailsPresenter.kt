@@ -13,7 +13,6 @@ import app.akaread.data.cache.CoverCache
 import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Category
 import app.akaread.data.database.models.Chapter
-import app.akaread.data.database.models.History
 import app.akaread.data.database.models.Manga
 import app.akaread.data.database.models.Track
 import app.akaread.data.download.DownloadManager
@@ -31,7 +30,6 @@ import app.akaread.source.LocalSource
 import eu.kanade.tachiyomi.source.Source
 import app.akaread.source.SourceManager
 import app.akaread.source.SourceNotFoundException
-import app.akaread.source.getExtension
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
 import app.akaread.ui.base.presenter.BaseCoroutinePresenter
@@ -100,8 +98,6 @@ class MangaDetailsPresenter(
     val sourceManager: SourceManager by fromAppGraph { it.sourceManager }
 
     private val chapterSort = ChapterSort(manga, chapterFilter, preferences)
-    val extension
-        get() = (source as? HttpSource)?.getExtension()
 
     var isLockedFromSearch = false
     var hasRequested = false
@@ -139,16 +135,12 @@ class MangaDetailsPresenter(
     var allChapters: List<ChapterItem> = emptyList()
         private set
 
-    var allHistory: List<History> = emptyList()
-        private set
-
     val headerItem by lazy {
         MangaHeaderItem(
             manga,
             view?.fromCatalogue == true && preferences.expandSourceMangaDescription().get(),
         )
     }
-    var tabletChapterHeaderItem: MangaHeaderItem? = null
 
     @Volatile
     var allChapterScanlators: Set<String> = emptySet()
@@ -177,7 +169,6 @@ class MangaDetailsPresenter(
         val inLibrary: Boolean,
     )
 
-    private var relatedLoader: (suspend () -> List<SManga>)? = null
     private var relatedJob: Job? = null
     var relatedState: RelatedLoadState = RelatedLoadState.Hidden
         private set
@@ -185,10 +176,6 @@ class MangaDetailsPresenter(
     fun onFirstLoad() {
         val controller = view ?: return
         headerItem.isTablet = controller.isTablet
-        if (controller.isTablet) {
-            tabletChapterHeaderItem = MangaHeaderItem(manga, false)
-            tabletChapterHeaderItem?.isChapterHeader = true
-        }
         isLockedFromSearch =
             controller.shouldLockIfNeeded &&
             SecureActivityDelegate.shouldBeLocked()
@@ -213,7 +200,6 @@ class MangaDetailsPresenter(
             } else {
                 getChapters()
                 withContext(Dispatchers.Main) { view?.updateChapters(this@MangaDetailsPresenter.chapters) }
-                getHistory()
                 ensureSourceLoaded()
                 probeRelatedMangaIfSupported()
             }
@@ -239,7 +225,6 @@ class MangaDetailsPresenter(
             getChapters()
             if (andTracking) fetchTracks()
             withContext(Dispatchers.Main) { view?.updateChapters(chapters) }
-            getHistory()
         }
     }
 
@@ -363,17 +348,6 @@ class MangaDetailsPresenter(
             true
         }
 
-    private fun getHistory() {
-        presenterScope.launchIO {
-            allHistory = manga.id?.let { db.getHistoryByMangaId(it).executeAsBlocking() }.orEmpty()
-        }
-    }
-
-    /**
-     * Finds and assigns the list of downloaded chapters.
-     *
-     * @param chapters the list of chapter from the database.
-     */
     private fun setDownloadedChapters(chapters: List<ChapterItem>) {
         val hasQueue = downloadManager.hasQueue()
         val cacheInitialized = downloadManager.isCacheInitialized
@@ -411,27 +385,16 @@ class MangaDetailsPresenter(
         }
     }
 
-    /**
-     * Converts a chapter from the database to an extended model, allowing to store new fields.
-     */
     private fun Chapter.toModel(): ChapterItem {
         val model = ChapterItem(this, manga)
         model.isLocked = isLockedFromSearch
         return model
     }
 
-    /**
-     * Whether the sorting method is descending or ascending.
-     */
     fun sortDescending() = manga.sortDescending(preferences)
 
     fun sortingOrder() = manga.chapterOrder(preferences)
 
-    /**
-     * Applies the view filters to the list of chapters obtained from the database.
-     * @param chapterList the list of chapters from the database
-     * @return an observable of the list of chapters filtered and sorted.
-     */
     private fun applyChapterFilters(
         chapterList: List<ChapterItem>,
         selectedLanguages: Set<String> = selectedChapterLanguages,
@@ -502,18 +465,10 @@ class MangaDetailsPresenter(
         downloadManager.startDownloadNow(chapter)
     }
 
-    /**
-     * Downloads the given list of chapters with the manager.
-     * @param chapters the list of chapters to download.
-     */
     fun downloadChapters(chapters: List<ChapterItem>) {
         downloadManager.downloadChapters(manga, chapters.filter { !it.isDownloaded && !it.chapter.isRestricted() })
     }
 
-    /**
-     * Deletes the given list of chapter.
-     * @param chapter the chapter to delete.
-     */
     fun deleteChapter(chapter: ChapterItem) {
         downloadManager.deleteChapters(listOf(chapter), manga, source, true)
         chapter.id?.let { chaptersById[it] }?.apply {
@@ -525,10 +480,6 @@ class MangaDetailsPresenter(
         view?.updateChapters(this.chapters)
     }
 
-    /**
-     * Deletes the given list of chapter.
-     * @param chapters the list of chapters to delete.
-     */
     fun deleteChapters(
         chapters: List<ChapterItem>,
         update: Boolean = true,
@@ -714,7 +665,6 @@ class MangaDetailsPresenter(
             if (fetchedRelated != null) {
                 loadRelatedManga(fetchedRelated)
             }
-            getHistory()
         }
     }
 
@@ -745,7 +695,6 @@ class MangaDetailsPresenter(
     }
 
     private fun loadRelatedManga(loader: suspend () -> List<SManga>) {
-        relatedLoader = loader
         relatedJob?.cancel()
         relatedState = RelatedLoadState.Loading
         presenterScope.launch(Dispatchers.Main) {
@@ -817,9 +766,6 @@ class MangaDetailsPresenter(
             localManga
         }
 
-    /**
-     * Requests an updated list of chapters from the source.
-     */
     fun fetchChaptersFromSource() {
         hasRequested = true
         isLoading = true
@@ -843,7 +789,6 @@ class MangaDetailsPresenter(
                 withContext(Dispatchers.Main) {
                     view?.updateChapters(this@MangaDetailsPresenter.chapters)
                 }
-                getHistory()
             } catch (e: CancellationException) {
                 isLoading = false
                 throw e
@@ -871,10 +816,6 @@ class MangaDetailsPresenter(
             }
         ) ?: view?.view?.context?.getString(R.string.unknown_error) ?: ""
 
-    /**
-     * Bookmarks the given list of chapters.
-     * @param selectedChapters the list of chapters to bookmark.
-     */
     fun bookmarkChapters(
         selectedChapters: List<ChapterItem>,
         bookmarked: Boolean,
@@ -889,11 +830,6 @@ class MangaDetailsPresenter(
         }
     }
 
-    /**
-     * Mark the selected chapter list as read/unread.
-     * @param selectedChapters the list of selected chapters.
-     * @param read whether to mark chapters as read or unread.
-     */
     fun markChaptersRead(
         selectedChapters: List<ChapterItem>,
         read: Boolean,
@@ -1054,9 +990,6 @@ class MangaDetailsPresenter(
         asyncUpdateMangaAndChapters()
     }
 
-    /**
-     * Removes all filters and requests an UI update.
-     */
     fun setFilters(
         unread: TriStateCheckBox.State,
         downloaded: TriStateCheckBox.State,
@@ -1094,10 +1027,6 @@ class MangaDetailsPresenter(
         asyncUpdateMangaAndChapters()
     }
 
-    /**
-     * Sets the active display mode.
-     * @param hide set title to hidden
-     */
     fun hideTitle(hide: Boolean) {
         manga.displayMode = if (hide) Manga.CHAPTER_DISPLAY_NUMBER else Manga.CHAPTER_DISPLAY_NAME
         manga.setFilterToLocal()
@@ -1310,11 +1239,6 @@ class MangaDetailsPresenter(
             chapters = allChapters.map { it.chapter },
         )
 
-    /**
-     * Get user categories.
-     *
-     * @return List of categories, not including the default category
-     */
     fun getCategories(): List<Category> = db.getCategories().executeAsBlocking()
 
     fun confirmDeletion() {
@@ -1506,7 +1430,6 @@ class MangaDetailsPresenter(
 
         directory.mkdirs()
 
-        // Build destination file.
         val filename = DiskUtil.buildValidFilename("${manga.title}.${type.extension}")
 
         val destFile = File(directory, filename)
@@ -1522,7 +1445,6 @@ class MangaDetailsPresenter(
 
     fun hasTrackers(): Boolean = loggedServices.isNotEmpty()
 
-    // Tracking
     private fun setTrackItems() {
         trackList =
             loggedServices

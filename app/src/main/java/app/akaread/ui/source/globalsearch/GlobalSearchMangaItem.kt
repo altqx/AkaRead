@@ -11,22 +11,20 @@ import app.akaread.data.database.models.Manga
 class GlobalSearchMangaItem(
     val manga: Manga,
     val isDuplicateInLibrary: Boolean = false,
-) : AbstractFlexibleItem<GlobalSearchMangaHolder>() {
+) : AbstractFlexibleItem<RecyclerView.ViewHolder>() {
     override fun getLayoutRes(): Int = R.layout.source_global_search_controller_card_item
 
     override fun createViewHolder(
         view: View,
         adapter: FlexibleAdapter<IFlexible<RecyclerView.ViewHolder>>,
-    ): GlobalSearchMangaHolder = GlobalSearchMangaHolder(view, adapter as GlobalSearchCardAdapter)
+    ): RecyclerView.ViewHolder = object : RecyclerView.ViewHolder(view) {}
 
     override fun bindViewHolder(
         adapter: FlexibleAdapter<IFlexible<RecyclerView.ViewHolder>>,
-        holder: GlobalSearchMangaHolder,
+        holder: RecyclerView.ViewHolder,
         position: Int,
         payloads: MutableList<Any?>?,
-    ) {
-        holder.bind(manga, isDuplicateInLibrary)
-    }
+    ) = Unit
 
     override fun equals(other: Any?): Boolean {
         if (other is GlobalSearchMangaItem) {

@@ -41,10 +41,9 @@ class CloudflareChallengeQueueTest {
             assertFalse(queue.enqueue(backgroundChallenge))
             assertTrue(queue.challenges.value.isEmpty())
 
-            val collected = mutableListOf<List<InteractiveCloudflareChallenge>>()
             val collectorJob =
                 backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
-                    queue.challenges.collect { collected += it }
+                    queue.challenges.collect {}
                 }
 
             val first =

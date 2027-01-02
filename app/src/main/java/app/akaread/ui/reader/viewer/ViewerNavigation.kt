@@ -40,8 +40,6 @@ abstract class ViewerNavigation {
         }
     }
 
-    private var constantMenuRegion: RectF = RectF(0f, 0f, 1f, 0.05f)
-
     abstract var regions: List<Region>
 
     var invertMode: TappingInvertMode = TappingInvertMode.NONE
@@ -53,11 +51,7 @@ abstract class ViewerNavigation {
             regions
                 .map { it.invert(invertMode) }
                 .find { it.rectF.contains(x, y) }
-        return when {
-            region != null -> region.type
-            constantMenuRegion.contains(x, y) -> NavigationRegion.MENU
-            else -> NavigationRegion.MENU
-        }
+        return region?.type ?: NavigationRegion.MENU
     }
 
     enum class TappingInvertMode(

@@ -140,7 +140,7 @@ class WebViewChallengeResolver(
                         )
                     },
                 )
-            when (val attempt = challenge.run(view)) {
+            when (challenge.run(view)) {
                 Outcome.CLEARED -> return Outcome.CLEARED
                 Outcome.INTERACTIVE -> return Outcome.INTERACTIVE
                 Outcome.CANCELED_BY_USER -> return Outcome.CANCELED_BY_USER

@@ -10,36 +10,16 @@ import app.akaread.R
 import app.akaread.databinding.CategoriesItemBinding
 import app.akaread.ui.base.holder.BaseFlexibleViewHolder
 
-/**
- * Category item for a recycler view.
- */
 class ManageFilterItem(
     val char: Char,
 ) : AbstractFlexibleItem<ManageFilterItem.Holder>() {
-    /**
-     * Returns the layout resource for this item.
-     */
     override fun getLayoutRes(): Int = R.layout.categories_item
 
-    /**
-     * Returns a new view holder for this item.
-     *
-     * @param view The view of this item.
-     * @param adapter The adapter of this item.
-     */
     override fun createViewHolder(
         view: View,
         adapter: FlexibleAdapter<IFlexible<RecyclerView.ViewHolder>>,
     ): Holder = Holder(view, adapter)
 
-    /**
-     * Binds the given view holder with this item.
-     *
-     * @param adapter The adapter of this item.
-     * @param holder The holder to bind.
-     * @param position The position of this item in the adapter.
-     * @param payloads List of partial changes.
-     */
     override fun bindViewHolder(
         adapter: FlexibleAdapter<IFlexible<RecyclerView.ViewHolder>>,
         holder: Holder,
@@ -49,9 +29,6 @@ class ManageFilterItem(
         holder.bind(char)
     }
 
-    /**
-     * Returns true if this item is draggable.
-     */
     override fun isDraggable(): Boolean = true
 
     override fun equals(other: Any?): Boolean {

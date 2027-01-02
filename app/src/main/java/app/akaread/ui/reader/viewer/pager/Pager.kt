@@ -280,7 +280,6 @@ open class Pager(
      * already dispatches key events to the viewer and has more control than this method.
      */
     override fun executeKeyEvent(event: KeyEvent): Boolean {
-        // Disable viewpager's default key event handling
         return false
     }
 

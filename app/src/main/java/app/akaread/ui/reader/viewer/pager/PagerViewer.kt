@@ -85,14 +85,8 @@ abstract class PagerViewer(
      */
     val config = PagerConfig(scope, this)
 
-    /**
-     * Adapter of the pager.
-     */
     private val adapter = PagerViewerAdapter(this)
 
-    /**
-     * Currently active item. It can be a chapter page or a chapter transition.
-     */
     private var currentPage: Any? = null
     private var currentJoinedItem: Pair<Any, Any?>? = null
 
@@ -296,9 +290,6 @@ abstract class PagerViewer(
      */
     abstract fun createPager(): Pager
 
-    /**
-     * Returns the view this viewer uses.
-     */
     override fun getView(): View = pager
 
     override fun destroy() {
@@ -306,17 +297,11 @@ abstract class PagerViewer(
         scope.cancel()
     }
 
-    /**
-     * Returns the PagerPageHolder for the provided page
-     */
     private fun getPageHolder(page: ReaderPage): PagerPageHolder? =
         pager.children
             .filterIsInstance(PagerPageHolder::class.java)
             .firstOrNull { it.item.first.index == page.index || it.item.second?.index == page.index }
 
-    /**
-     * Returns the [PagerPageHolder] of the page that's currently on screen, if any.
-     */
     private fun currentPageHolder(): PagerPageHolder? = (currentPage as? ReaderPage)?.let { getPageHolder(it) }
 
     override fun isZoomedIn(): Boolean = currentPageHolder()?.isZoomedIn() ?: false
@@ -651,10 +636,6 @@ abstract class PagerViewer(
         moveToNext()
     }
 
-    /**
-     * Resets the adapter in order to recreate all the views. Used when a image configuration is
-     * changed.
-     */
     private fun refreshAdapter() {
         val currentItem = pager.currentItem
         pager.adapter = adapter

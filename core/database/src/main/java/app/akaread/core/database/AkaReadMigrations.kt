@@ -6,7 +6,6 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 object AkaReadMigrations {
     const val DATABASE_NAME = "akaread.db"
-    const val LEGACY_DATABASE_NAME = "tachiyomi.db"
     const val DATABASE_VERSION = 30
 
     private const val MANGA_UPDATES_SYNC_ID = 7

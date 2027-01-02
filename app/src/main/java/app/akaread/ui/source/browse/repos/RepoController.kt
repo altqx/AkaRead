@@ -10,17 +10,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.net.toUri
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.doOnLayout
 import com.google.android.material.snackbar.BaseTransientBottomBar
 import com.google.android.material.snackbar.Snackbar
-import eu.davidea.flexibleadapter.FlexibleAdapter
 import app.akaread.R
 import app.akaread.presentation.browse.rememberShellScrollConnection
 import app.akaread.ui.base.SmallToolbarInterface
@@ -39,18 +34,13 @@ import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.system.isOnline
 import app.akaread.util.system.openInBrowser
 import app.akaread.util.system.toast
-import app.akaread.util.view.activityBinding
 import app.akaread.util.view.copyToClipboard
-import app.akaread.util.view.fullAppBarHeight
-import app.akaread.util.view.requestApplyInsetsWhenAttached
 import app.akaread.util.view.snack
 
 class RepoController(
     bundle: Bundle? = null,
 ) : BaseController<ComposeViewBinding>(bundle),
-    FlexibleAdapter.OnItemClickListener,
-    SmallToolbarInterface,
-    RepoAdapter.RepoItemListener {
+    SmallToolbarInterface {
     constructor(repoUrl: String) : this(
         Bundle().apply {
             putString(REPO_URL, repoUrl)
@@ -68,8 +58,6 @@ class RepoController(
     private var deletedItem: RepoItemUi? = null
     private var deletedIndex = -1
     private var snack: Snackbar? = null
-    private var topPaddingPx by mutableIntStateOf(0)
-    private var bottomPaddingPx by mutableIntStateOf(0)
 
     private val presenter = RepoPresenter(this)
 
@@ -80,7 +68,6 @@ class RepoController(
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
         activity?.let { binding.setOwnersFrom(it) }
-        setupWindowInsets()
         binding.composeView.setContent {
             AppComposeTheme {
                 val shellState = mainShellState
@@ -123,21 +110,6 @@ class RepoController(
             }
         }
         presenter.getRepos()
-    }
-
-    private fun setupWindowInsets() {
-        val composeView = binding.composeView
-        ViewCompat.setOnApplyWindowInsetsListener(composeView) { _, insets ->
-            val systemInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-            topPaddingPx = systemInsets.top + (fullAppBarHeight ?: 0)
-            bottomPaddingPx =
-                insets
-                    .getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
-                    .bottom
-            insets
-        }
-        composeView.requestApplyInsetsWhenAttached()
-        activityBinding?.appBar?.doOnLayout { composeView.requestApplyInsets() }
     }
 
     override fun onDestroyView(view: View) {
@@ -281,33 +253,6 @@ class RepoController(
             return true
         }
         return false
-    }
-
-    override fun onItemClick(
-        view: View?,
-        position: Int,
-    ): Boolean {
-        repoItems.getOrNull(position)?.let { startEditing(it) }
-        return true
-    }
-
-    override fun onLogoClick(position: Int) {
-        repoItems.getOrNull(position)?.let { openWebsite(it) }
-    }
-
-    override fun onDiscordClick(position: Int) {
-        repoItems.getOrNull(position)?.let { openDiscord(it) }
-    }
-
-    override fun onRepoRename(
-        position: Int,
-        newName: String,
-    ) {
-        repoItems.getOrNull(position)?.let { submitRepoEdit(it, newName) }
-    }
-
-    override fun onItemDelete(position: Int) {
-        repoItems.getOrNull(position)?.let { onItemDelete(it) }
     }
 
     private fun onItemDelete(item: RepoItemUi) {

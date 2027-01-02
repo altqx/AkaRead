@@ -55,9 +55,6 @@ class DirectoryPageLoader(
             }
         }
 
-    /**
-     * No additional action required to load the page
-     */
     override suspend fun loadPage(page: ReaderPage) {}
 
     private fun loadSidecarManifest(files: List<File>): ReaderAudioManifest? {

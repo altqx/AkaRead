@@ -1,13 +1,11 @@
 package app.akaread.data.track.kitsu
 
-import androidx.annotation.CallSuper
 import app.akaread.data.database.models.Track
 import app.akaread.data.track.TrackManager
 import app.akaread.data.track.model.TrackSearch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.int
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
@@ -35,7 +33,6 @@ class KitsuSearchManga(
         }
     private val endDate = obj["endDate"]?.jsonPrimitive?.contentOrNull
 
-    @CallSuper
     fun toTrack() =
         TrackSearch.create(TrackManager.KITSU).apply {
             media_id = this@KitsuSearchManga.id
@@ -62,7 +59,6 @@ class KitsuLibManga(
     private val mangaAttrs = manga["attributes"] as? JsonObject
     private val entryAttrs = obj["attributes"] as? JsonObject
 
-    val id = manga["id"]!!.jsonPrimitive.int
     private val canonicalTitle = mangaAttrs?.get("canonicalTitle")?.jsonPrimitive?.contentOrNull.orEmpty()
     private val chapterCount = mangaAttrs?.get("chapterCount")?.jsonPrimitive?.intOrNull
     val type = mangaAttrs?.get("mangaType")?.jsonPrimitive?.contentOrNull.orEmpty()

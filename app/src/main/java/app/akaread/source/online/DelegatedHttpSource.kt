@@ -8,7 +8,6 @@ import app.akaread.data.database.models.Chapter
 import app.akaread.data.database.models.Manga
 import app.akaread.data.database.models.MangaImpl
 import app.akaread.di.fromAppGraph
-import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.source.model.SChapter
 
 abstract class DelegatedHttpSource {
@@ -16,8 +15,6 @@ abstract class DelegatedHttpSource {
     abstract val domainName: String
 
     protected val db: DatabaseHelper by fromAppGraph { it.databaseHelper }
-
-    protected val network: NetworkHelper by fromAppGraph { it.networkHelper }
 
     abstract fun canOpenUrl(uri: Uri): Boolean
 

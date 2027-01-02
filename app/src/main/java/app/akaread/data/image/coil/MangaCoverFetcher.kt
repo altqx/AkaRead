@@ -1,6 +1,5 @@
 package app.akaread.data.image.coil
 
-import android.webkit.MimeTypeMap
 import coil3.Extras
 import coil3.ImageLoader
 import coil3.decode.DataSource
@@ -74,11 +73,8 @@ class MangaCoverFetcher(
     }
 
     private suspend fun httpLoader(): FetchResult {
-        val diskRead = options.diskCachePolicy.readEnabled
-        val networkRead = options.networkCachePolicy.readEnabled
-        val shouldFetchRemotely = networkRead && !diskRead
         val coverFile = coverCache.getCoverFile(manga)
-        if (!shouldFetchRemotely && coverFile.exists() && options.diskCachePolicy.readEnabled) {
+        if (coverFile.exists() && options.diskCachePolicy.readEnabled) {
             if (coverFile.length() > 0L) {
                 if (!manga.favorite) {
                     touchCoverIfStale(coverFile)
@@ -98,7 +94,6 @@ class MangaCoverFetcher(
             cachedCopyWasCorrupt = true
         }
         try {
-            // Fetch from disk cache
             if (snapshot != null) {
                 val snapshotCoverCache = moveSnapshotToCoverCache(snapshot, coverFile)
                 if (snapshotCoverCache != null) {
@@ -110,7 +105,6 @@ class MangaCoverFetcher(
                     return fileLoader(snapshotCoverCache)
                 }
 
-                // Read from snapshot
                 setRatioAndColorsInScope(manga)
                 return SourceFetchResult(
                     source = snapshot.toImageSource(),
@@ -119,23 +113,20 @@ class MangaCoverFetcher(
                 )
             }
 
-            // Fetch from network
             val response = executeNetworkRequest()
-            val responseBody = checkNotNull(response.body) { "Null response source" }
+            val responseBody = response.body
             try {
                 // Never persist a body that isn't an image (e.g. a Cloudflare/error page served
                 // with 200), or every later load would read the broken copy from the cache.
                 check(isImageResponse(response)) { "Cover response is not an image" }
 
-                // Read from cover cache after library manga cover updated
                 val responseCoverCache = writeResponseToCoverCache(response, coverFile)
                 setRatioAndColorsInScope(manga, force = responseCoverCache != null)
                 if (responseCoverCache != null) {
                     return fileLoader(responseCoverCache)
                 }
 
-                // Read from disk cache
-                snapshot = writeToDiskCache(snapshot, response)
+                snapshot = writeToDiskCache(response)
                 if (snapshot != null) {
                     return SourceFetchResult(
                         source = snapshot.toImageSource(),
@@ -144,7 +135,6 @@ class MangaCoverFetcher(
                     )
                 }
 
-                // Read from response if cache is unused or unusable
                 return SourceFetchResult(
                     source = ImageSource(source = responseBody.source(), fileSystem = options.fileSystem),
                     mimeType = "image/*",
@@ -179,7 +169,7 @@ class MangaCoverFetcher(
             } ?: callFactoryLazy.value
         val response = client.newCall(newRequest(source)).await()
         if (!response.isSuccessful) {
-            response.body?.closeQuietly()
+            response.body.closeQuietly()
             throw IOException("HTTP ${response.code}: ${response.message}")
         }
         return response
@@ -202,8 +192,6 @@ class MangaCoverFetcher(
 
         val diskRead = options.diskCachePolicy.readEnabled
         val networkRead = options.networkCachePolicy.readEnabled
-        val onlyCache = !networkRead && diskRead
-        val forceNetwork = networkRead && !diskRead
         when {
             cachedCopyWasCorrupt && networkRead -> {
                 request.cacheControl(CacheControl.FORCE_NETWORK)
@@ -257,7 +245,7 @@ class MangaCoverFetcher(
         cacheFile: File?,
     ): File? {
         if (cacheFile == null || !options.diskCachePolicy.writeEnabled) return null
-        val body = response.body ?: return null
+        val body = response.body
         return try {
             body.use { responseBody ->
                 writeSourceToCoverCache(responseBody.source(), cacheFile)
@@ -303,27 +291,14 @@ class MangaCoverFetcher(
             null
         }
 
-    private fun writeToDiskCache(
-        snapshot: DiskCache.Snapshot?,
-        response: Response,
-    ): DiskCache.Snapshot? {
+    private fun writeToDiskCache(response: Response): DiskCache.Snapshot? {
         if (!options.diskCachePolicy.writeEnabled) {
-            runCatching { snapshot?.close() }
             return null
         }
-        val cacheKey =
-            diskCacheKey ?: run {
-                runCatching { snapshot?.close() }
-                return null
-            }
-        val editor =
-            if (snapshot != null) {
-                snapshot.closeAndOpenEditor()
-            } else {
-                diskCacheLazy.value.openEditor(cacheKey)
-            } ?: return null
+        val cacheKey = diskCacheKey ?: return null
+        val editor = diskCacheLazy.value.openEditor(cacheKey) ?: return null
         try {
-            checkNotNull(response.body).use { body ->
+            response.body.use { body ->
                 diskCacheLazy.value.fileSystem.write(editor.data) {
                     body.source().readAll(this)
                 }
@@ -339,7 +314,7 @@ class MangaCoverFetcher(
     }
 
     private fun isImageResponse(response: Response): Boolean {
-        val contentType = response.body?.contentType()
+        val contentType = response.body.contentType()
         if (contentType?.type == "image") return true
         return try {
             ImageUtil.findImageType(response.peekBody(64).byteStream()) != null
@@ -369,22 +344,6 @@ class MangaCoverFetcher(
     ) {
         if (!shouldExtractCoverMetadata(manga, force)) return
         MangaCoverMetadata.setRatioAndColorsAsync(manga, ogFile, force)
-    }
-
-    /** Modified from [MimeTypeMap.getFileExtensionFromUrl] to be more permissive with special characters. */
-    private fun MimeTypeMap.getMimeTypeFromUrl(url: String?): String? {
-        if (url.isNullOrBlank()) {
-            return null
-        }
-
-        val extension =
-            url
-                .substringBeforeLast('#') // Strip the fragment.
-                .substringBeforeLast('?') // Strip the query.
-                .substringAfterLast('/') // Get the last path segment.
-                .substringAfterLast('.', missingDelimiterValue = "") // Get the file extension.
-
-        return getMimeTypeFromExtension(extension)
     }
 
     private fun fileLoader(file: File): FetchResult =

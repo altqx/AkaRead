@@ -1,6 +1,5 @@
 package app.akaread.ui.migration
 
-import android.content.Context
 import app.akaread.R
 import app.akaread.data.cache.CoverCache
 import app.akaread.data.database.DatabaseHelper
@@ -55,16 +54,6 @@ object MigrationFlags {
         return flags.map { flag -> normalized and flag != 0 }
     }
 
-    fun getFlagsFromPositions(
-        positions: Array<Boolean>,
-        manga: Manga?,
-    ): Int {
-        val flags = flags(manga)
-        return positions.foldIndexed(0) { index, accumulated, enabled ->
-            accumulated or (if (enabled) flags[index] else 0)
-        }
-    }
-
     fun getFlagsFromPositions(positions: Array<Boolean>): Int =
         positions.foldIndexed(0) { index, accumulated, enabled ->
             val flag = flags.getOrNull(index) ?: 0
@@ -103,9 +92,4 @@ object MigrationFlags {
             NOTES -> R.string.notes
             else -> 0
         }
-
-    fun titles(
-        context: Context,
-        manga: Manga?,
-    ): Array<String> = flags(manga).map { context.getString(titleForFlag(it)) }.toTypedArray()
 }

@@ -12,11 +12,6 @@ open class BaseCoroutinePresenter<T> {
     protected val view: T?
         get() = weakView?.get()
 
-    /**
-     * Attaches a view to the presenter.
-     *
-     * @param view a view to attach.
-     */
     open fun attachView(view: T?) {
         weakView = WeakReference(view)
     }

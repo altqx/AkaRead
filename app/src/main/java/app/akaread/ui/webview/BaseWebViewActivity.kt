@@ -54,7 +54,6 @@ import app.akaread.util.view.setStyle
 import timber.log.Timber
 
 open class BaseWebViewActivity : BaseActivity<WebViewComposeBinding>() {
-    private var bundle: Bundle? = null
     private lateinit var webViewContainer: FrameLayout
     private var dismissedCloudflareUrl: String? = null
 
@@ -185,14 +184,8 @@ open class BaseWebViewActivity : BaseActivity<WebViewComposeBinding>() {
                 255,
             )
 
-        if (bundle == null) {
-            webView.setDefaultSettings()
-            webView.webChromeClient = createWebChromeClient()
-        } else {
-            bundle?.let {
-                webView.restoreState(it)
-            }
-        }
+        webView.setDefaultSettings()
+        webView.webChromeClient = createWebChromeClient()
 
         composeView.setContent {
             val context = LocalContext.current

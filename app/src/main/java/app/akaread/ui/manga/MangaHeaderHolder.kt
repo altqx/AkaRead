@@ -16,8 +16,6 @@ import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.TextView
-import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.drawable.toDrawable
@@ -28,7 +26,6 @@ import androidx.core.text.scale
 import androidx.core.view.children
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
-import androidx.core.view.updateLayoutParams
 import androidx.core.widget.TextViewCompat
 import androidx.transition.TransitionSet
 import androidx.vectordrawable.graphics.drawable.AnimatedVectorDrawableCompat
@@ -61,7 +58,6 @@ import app.akaread.util.view.backgroundColor
 import io.noties.markwon.Markwon
 import io.noties.markwon.SoftBreakAddsNewLinePlugin
 import io.noties.markwon.linkify.LinkifyPlugin
-import kotlin.FloatArray
 import kotlin.math.abs
 
 @SuppressLint("ClickableViewAccessibility")
@@ -101,7 +97,6 @@ class MangaHeaderHolder(
     private var showMoreButton = true
     var hadSelection = false
     private var canCollapse = true
-    private var forceFavoriteButtonResize = false
 
     init {
 
@@ -116,9 +111,6 @@ class MangaHeaderHolder(
             startReadingButton.transitionName = "details start reading transition"
             chapterLayout.setOnClickListener { adapter.delegate.showChapterFilter() }
             startReadingButton.setOnClickListener { adapter.delegate.readNextChapter(it) }
-            topView.updateLayoutParams<ConstraintLayout.LayoutParams> {
-                height = adapter.delegate.topCoverHeight()
-            }
             moreButton.setOnClickListener {
                 expandDesc(true)
             }
@@ -169,21 +161,11 @@ class MangaHeaderHolder(
                 adapter.delegate.favoriteManga(true)
                 true
             }
-            title.setOnClickListener { view ->
-                title.text?.toString()?.let {
-                    adapter.delegate.showFloatingActionMode(view as TextView, it)
-                }
-            }
             title.setOnLongClickListener {
                 title.text?.toString()?.let {
                     adapter.delegate.copyContentToClipboard(it, R.string.title)
                 }
                 true
-            }
-            mangaAuthor.setOnClickListener { view ->
-                mangaAuthor.text?.toString()?.let {
-                    adapter.delegate.showFloatingActionMode(view as TextView, it)
-                }
             }
             mangaAuthor.setOnLongClickListener {
                 mangaAuthor.text?.toString()?.let {
@@ -191,14 +173,8 @@ class MangaHeaderHolder(
                 }
                 true
             }
-            mangaSummary.customSelectionActionModeCallback = adapter.delegate.customActionMode(mangaSummary)
             mangaSummary.movementMethod = LinkMovementMethod.getInstance()
             applyBlur()
-            mangaCover.setOnClickListener { adapter.delegate.zoomImageFromThumb(coverCard) }
-            mangaCover.setOnLongClickListener { view ->
-                adapter.delegate.showCoverContextMenu(view)
-                true
-            }
             trackButton.setOnClickListener { adapter.delegate.showTrackingSheet() }
             if (startExpanded) {
                 expandDesc()
@@ -302,9 +278,6 @@ class MangaHeaderHolder(
         binding.lessButton.isVisible = false
         binding.title.maxLines = 4
         binding.mangaAuthor.maxLines = 2
-        adapter.recyclerView.post {
-            adapter.delegate.updateScroll()
-        }
     }
 
     private fun markwon(): Markwon =
@@ -454,18 +427,7 @@ class MangaHeaderHolder(
                     },
                 )
             isChecked = !item.isLocked && manga.favorite
-            adapter.delegate.setFavButtonPopup(this)
-            // MaterialButtonGroup locks the button's width on first pass, so resetting the width
-            // forces a readjustment
-            if (forceFavoriteButtonResize) {
-                forceFavoriteButtonResize = false
-                updateLayoutParams<ViewGroup.LayoutParams> { width = ViewGroup.LayoutParams.WRAP_CONTENT }
-            }
         }
-        binding.trueBackdrop.setBackgroundColor(
-            adapter.delegate.themeColors().cover
-                ?: itemView.context.getResourceColor(R.attr.background),
-        )
         applyBackgroundTint(binding)
         applyTextColorTint()
 
@@ -523,10 +485,6 @@ class MangaHeaderHolder(
 
         val count = presenter.chapters.size
         binding.chaptersTitle.text = chaptersTitleText(count, presenter)
-
-        binding.topView.updateLayoutParams<ConstraintLayout.LayoutParams> {
-            height = adapter.delegate.topCoverHeight()
-        }
 
         binding.mangaStatus.isVisible = manga.status != 0
         binding.mangaStatus.text = (
@@ -647,9 +605,6 @@ class MangaHeaderHolder(
                     chip.chipBackgroundColor = colorStateList
                     chip.setTextColor(textColor)
                     chip.text = genreText
-                    chip.setOnClickListener {
-                        adapter.delegate.showFloatingActionMode(chip, isTag = true)
-                    }
                     chip.setOnLongClickListener {
                         adapter.delegate.copyContentToClipboard(genreText, genreText)
                         true
@@ -658,31 +613,6 @@ class MangaHeaderHolder(
                 }
             }
         }
-    }
-
-    /** Marks that the next bind() should force the favorite button to re-measure its width */
-    fun requestFavoriteButtonResize() {
-        forceFavoriteButtonResize = true
-    }
-
-    fun clearDescFocus() {
-        binding ?: return
-        binding.mangaSummary.setTextIsSelectable(false)
-        binding.mangaSummary.movementMethod = LinkMovementMethod.getInstance()
-        binding.mangaSummary.clearFocus()
-    }
-
-    fun setTopHeight(newHeight: Int) {
-        binding ?: return
-        if (newHeight == binding.topView.height) return
-        binding.topView.updateLayoutParams<ConstraintLayout.LayoutParams> {
-            height = newHeight
-        }
-    }
-
-    fun setBackDrop(color: Int) {
-        binding ?: return
-        binding.trueBackdrop.setBackgroundColor(color)
     }
 
     /** Shifts the header/chapter-list text colors' hue to match the accent color, keeping their own saturation/lightness */
@@ -879,34 +809,6 @@ class MangaHeaderHolder(
         ColorUtils.colorToHSL(outline, outlineHsl)
         outlineHsl[2] = (outlineHsl[2] + (0.25f * if (bgHsl[2] > 0.5f) -1 else 1)).coerceIn(0f, 1f)
         return ColorUtils.HSLToColor(outlineHsl)
-    }
-
-    fun updateTracking() {
-        binding ?: return
-        val presenter = adapter.delegate.mangaPresenter()
-        val tracked = presenter.isTracked()
-        with(binding.trackButton) {
-            text =
-                itemView.context.getString(
-                    if (tracked) {
-                        R.string.tracked
-                    } else {
-                        R.string.tracking
-                    },
-                )
-
-            icon =
-                ContextCompat.getDrawable(
-                    itemView.context,
-                    if (tracked) {
-                        R.drawable
-                            .ic_check_24dp
-                    } else {
-                        R.drawable.ic_sync_24dp
-                    },
-                )
-            isChecked = tracked
-        }
     }
 
     fun collapse() {

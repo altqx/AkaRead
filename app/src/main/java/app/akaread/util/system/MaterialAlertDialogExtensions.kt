@@ -18,7 +18,6 @@ import app.akaread.databinding.CustomDialogTitleMessageBinding
 import app.akaread.databinding.DialogQuadstateBinding
 import app.akaread.ui.base.controller.compose.applyDialogWindowBlur
 import app.akaread.ui.base.controller.compose.clearDialogWindowBlur
-import app.akaread.widget.TriStateCheckBox
 import app.akaread.widget.materialdialogs.TriStateMultiChoiceDialogAdapter
 import app.akaread.widget.materialdialogs.TriStateMultiChoiceListener
 
@@ -160,27 +159,6 @@ internal fun MaterialAlertDialogBuilder.setTriStateItems(
     }
     return setView(binding.root)
 }
-
-internal fun MaterialAlertDialogBuilder.setNegativeStateItems(
-    items: List<CharSequence>,
-    initialSelection: BooleanArray = BooleanArray(items.size),
-    listener: DialogInterface.OnMultiChoiceClickListener,
-): MaterialAlertDialogBuilder =
-    setTriStateItems(
-        items = items,
-        initialSelection =
-            initialSelection
-                .map {
-                    if (it) {
-                        TriStateCheckBox.State.IGNORE.ordinal
-                    } else {
-                        TriStateCheckBox.State.UNCHECKED.ordinal
-                    }
-                }.toIntArray(),
-        skipChecked = true,
-    ) { _, _, _, index, state ->
-        listener.onClick(null, index, state == TriStateCheckBox.State.IGNORE.ordinal)
-    }
 
 val DialogInterface.isPromptChecked: Boolean
     get() = (this as? AlertDialog)?.listView?.isItemChecked(0) ?: false

@@ -47,8 +47,6 @@ class TrackLoginDialog(
             null
         }
 
-    var canLogout = true
-
     val scope = CoroutineScope(Job() + Dispatchers.Main)
 
     private var isLoggingIn by mutableStateOf(false)

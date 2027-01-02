@@ -29,8 +29,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,7 +48,6 @@ import kotlinx.serialization.encodeToByteArray
 import kotlinx.serialization.protobuf.ProtoBuf
 import timber.log.Timber
 import java.io.File
-import java.io.FileNotFoundException
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -224,72 +221,6 @@ class DownloadCache(
             Timber.e(e, "Failed to hydrate download index from database")
             false
         }
-
-    private fun currentDownloadsDirectoryKey(): String =
-        storageManager.getDownloadsDirectory()?.uri?.toString()
-            ?: preferences.downloadsDirectory().get()
-
-    private fun loadDiskCache() {
-        try {
-            val bytes = diskCacheFile.openRead().use { it.readBytes() }
-            val snapshot = DownloadCacheSnapshot.decodeOrNull(bytes, protoBuf)
-            if (snapshot == null) {
-                diskCacheFile.delete()
-                return
-            }
-            if (!snapshot.isFreshFor(currentDownloadsDirectoryKey(), System.currentTimeMillis(), renewInterval)) {
-                return
-            }
-            snapshot.mangaFiles.forEach { (id, files) ->
-                val fileSet = files.toCollection(newFileSet())
-                mangaFiles[id] = fileSet
-                val count = countDownloadedFiles(fileSet)
-                if (count > 0) mangaDownloadCounts[id] = count
-            }
-            lastRenew = snapshot.scannedAt
-            _isInitialized.value = true
-        } catch (_: FileNotFoundException) {
-            return
-        } catch (_: Exception) {
-            diskCacheFile.delete()
-        }
-    }
-
-    private var persistJob: Job? = null
-
-    @Synchronized
-    private fun persistToDiskDebounced() {
-        persistJob?.cancel()
-        persistJob =
-            scope.launch {
-                delay(1000)
-                ensureActive()
-                try {
-                    val snapshot =
-                        synchronized(renewLock) {
-                            if (lastRenew == 0L) return@launch
-                            DownloadCacheSnapshot(
-                                directory = currentDownloadsDirectoryKey(),
-                                scannedAt = lastRenew,
-                                mangaFiles = mangaFiles.mapValues { it.value.toList() },
-                            )
-                        }
-                    val bytes = snapshot.encode(protoBuf)
-                    ensureActive()
-                    val outputStream = diskCacheFile.startWrite()
-                    try {
-                        outputStream.write(bytes)
-                        diskCacheFile.finishWrite(outputStream)
-                    } catch (e: Throwable) {
-                        diskCacheFile.failWrite(outputStream)
-                        throw e
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                }
-            }
-    }
 
     /**
      * Returns the downloads directory from the user's preferences.
@@ -851,29 +782,6 @@ class DownloadCache(
             val oldMangaDir: String,
             val newMangaDir: String,
         ) : CacheMutation()
-    }
-
-    /**
-     * Returns a new map containing only the key entries of [transform] that are not null.
-     */
-    private inline fun <K, V, R> Map<out K, V>.mapNotNullKeys(transform: (Map.Entry<K?, V>) -> R?): Map<R, V> {
-        val destination = LinkedHashMap<R, V>()
-        forEach { element -> transform(element)?.let { destination.put(it, element.value) } }
-        return destination
-    }
-
-    /**
-     * Returns a map from a list containing only the key entries of [transform] that are not null.
-     */
-    private inline fun <T, K, V> Array<T>.associateNotNullKeys(transform: (T) -> Pair<K?, V>): Map<K, V> {
-        val destination = LinkedHashMap<K, V>()
-        for (element in this) {
-            val (key, value) = transform(element)
-            if (key != null) {
-                destination[key] = value
-            }
-        }
-        return destination
     }
 }
 

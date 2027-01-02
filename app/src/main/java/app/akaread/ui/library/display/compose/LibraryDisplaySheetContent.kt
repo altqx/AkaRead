@@ -87,7 +87,6 @@ import app.akaread.presentation.core.components.SheetSectionLabel
 import app.akaread.presentation.core.components.SheetSwitchRow
 import app.akaread.ui.library.LibraryController
 import app.akaread.util.view.numberOfRowsForValue
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 private enum class LibraryDisplayTab(

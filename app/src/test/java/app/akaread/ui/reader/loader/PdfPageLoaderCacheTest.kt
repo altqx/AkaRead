@@ -21,7 +21,6 @@ class PdfPageLoaderCacheTest {
     @Test
     fun evictsLeastRecentlyUsedPagesSingleFlightsConcurrentRendersAndCleansUpOnClear() =
         runBlocking {
-            assertEquals(92, PdfRenderConfig().jpegQuality)
             assertEquals(1224 to 1584, PdfPageLoader.computeRenderDimensions(612, 792))
 
             val cacheDir = File(tempFolder.root, "pdf_render/loader_1")

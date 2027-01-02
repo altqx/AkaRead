@@ -6,5 +6,4 @@ plugins {
 dependencies {
     api(project(":core:common"))
     api(libs.kotlinx.serialization.json)
-    api(libs.kotlinx.serialization.protobuf)
 }

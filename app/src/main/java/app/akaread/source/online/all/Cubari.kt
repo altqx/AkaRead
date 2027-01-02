@@ -4,7 +4,6 @@ import android.net.Uri
 import app.akaread.R
 import app.akaread.data.database.models.Chapter
 import app.akaread.data.database.models.Manga
-import app.akaread.data.preference.PreferencesHelper
 import eu.kanade.tachiyomi.source.model.SChapter
 import app.akaread.source.model.toChapter
 import app.akaread.source.online.DelegatedHttpSource

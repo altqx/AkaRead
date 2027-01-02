@@ -2,7 +2,6 @@ package app.akaread.ui.main.compose
 
 import android.view.View
 import android.view.ViewGroup
-import androidx.activity.BackEventCompat
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -106,7 +105,6 @@ import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
-import kotlin.math.pow
 
 @OptIn(ExperimentalHazeApi::class)
 @Composable
@@ -282,7 +280,6 @@ fun MainShellHost(
 
     CompositionLocalProvider(
         LocalBlurBarsEnabled provides blurBarsEnabled,
-        LocalHazeState provides blurState,
     ) {
         SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
             val sharedTransitionScope = this
@@ -369,13 +366,7 @@ fun MainShellHost(
                                     backStack = navBackStack,
                                     onPop = { activity.handleNavBack() },
                                     sharedTransitionScope = sharedTransitionScope,
-                                    entryContent = { key, _ ->
-                                        SideEffect {
-                                            if (state.currentNavKey != key) {
-                                                state.currentNavKey = key
-                                            }
-                                        }
-                                    },
+                                    entryContent = { _, _ -> },
                                     modifier = Modifier.fillMaxSize(),
                                 )
 

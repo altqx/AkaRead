@@ -3,7 +3,6 @@ package app.akaread.ui.more.stats
 import app.akaread.R
 import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.LibraryManga
-import app.akaread.data.database.models.Manga
 import app.akaread.data.database.models.Track
 import app.akaread.data.download.DownloadManager
 import app.akaread.data.preference.MANGA_HAS_UNREAD
@@ -31,9 +30,6 @@ internal data class StatsOverviewSnapshot(
     val trackersCount: Int,
 )
 
-/**
- * Presenter of [StatsController].
- */
 class StatsPresenter(
     private val db: DatabaseHelper = AppGraph.get().databaseHelper,
     private val prefs: PreferencesHelper = AppGraph.get().preferencesHelper,
@@ -41,18 +37,10 @@ class StatsPresenter(
     private val downloadManager: DownloadManager = AppGraph.get().downloadManager,
     private val sourceManager: SourceManager = AppGraph.get().sourceManager,
 ) {
-    private var cachedLibraryMangas: List<LibraryManga>? = null
-    private var cachedTracksByMangaId: Map<Long, List<Track>>? = null
-
-    val mangaDistinct: List<LibraryManga>
-        get() = getLibrary().distinct()
-
     internal fun loadOverviewSnapshot(): StatsOverviewSnapshot {
         val library = db.getLibraryMangas().executeAsBlocking()
         val distinct = library.distinct()
         val tracksByManga = db.getTracks().executeAsBlocking().groupBy { it.manga_id }
-        cachedLibraryMangas = library
-        cachedTracksByMangaId = tracksByManga
         return StatsOverviewSnapshot(
             mangaDistinct = distinct,
             tracksByMangaId = tracksByManga,
@@ -62,18 +50,6 @@ class StatsPresenter(
             sourcesCount = getSources().count(),
             trackersCount = getLoggedTrackers().count(),
         )
-    }
-
-    private fun getLibrary(): List<LibraryManga> =
-        cachedLibraryMangas ?: db.getLibraryMangas().executeAsBlocking().also { cachedLibraryMangas = it }
-
-    fun getTracks(manga: Manga): List<Track> {
-        val mangaId = manga.id ?: return emptyList()
-        val byManga =
-            cachedTracksByMangaId ?: db.getTracks().executeAsBlocking().groupBy { it.manga_id }.also {
-                cachedTracksByMangaId = it
-            }
-        return byManga[mangaId].orEmpty()
     }
 
     fun getLoggedTrackers(): List<TrackService> = trackManager.services.filter { it.isLogged }
@@ -87,7 +63,7 @@ class StatsPresenter(
             .filterNot { it.id.toString() in hiddenCatalogues }
     }
 
-    fun getGlobalUpdateManga(libraryMangas: List<LibraryManga> = getLibrary()): Map<Long?, List<LibraryManga>> {
+    fun getGlobalUpdateManga(libraryMangas: List<LibraryManga>): Map<Long?, List<LibraryManga>> {
         val includedCategories = prefs.libraryUpdateCategories().get().map(String::toInt)
         val excludedCategories = prefs.libraryUpdateCategoriesExclude().get().map(String::toInt)
         val restrictions = prefs.libraryUpdateMangaRestriction().get()

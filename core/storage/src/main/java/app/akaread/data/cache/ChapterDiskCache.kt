@@ -65,7 +65,6 @@ class ChapterDiskCache(
 
     private val cacheLock = ReentrantReadWriteLock()
     private val keyLocks = Array(KEY_LOCK_STRIPES) { Any() }
-    private val committedKeys = ConcurrentHashMap.newKeySet<String>()
     private val committedUrlToKey = ConcurrentHashMap<String, String>()
     private val committedKeyToUrl = ConcurrentHashMap<String, String>()
 
@@ -133,7 +132,6 @@ class ChapterDiskCache(
             if (deletedFiles > 0) {
                 diskCache.flush()
             }
-            committedKeys.clear()
             committedUrlToKey.clear()
             committedKeyToUrl.clear()
             hasEvicted = false
@@ -161,13 +159,11 @@ class ChapterDiskCache(
         imageUrl: String,
         key: String,
     ) {
-        committedKeys.add(key)
         committedUrlToKey[imageUrl] = key
         committedKeyToUrl[key] = imageUrl
     }
 
     private fun forgetCommittedKey(key: String) {
-        committedKeys.remove(key)
         committedKeyToUrl.remove(key)?.let { committedUrlToKey.remove(it, key) }
     }
 
@@ -224,7 +220,7 @@ class ChapterDiskCache(
                 return false
             }
             val key = DiskUtil.hashKeyForDisk(imageUrl)
-            if (committedKeys.contains(key)) {
+            if (committedKeyToUrl.containsKey(key)) {
                 if (!hasEvicted) {
                     recordCommittedKey(imageUrl, key)
                     return true

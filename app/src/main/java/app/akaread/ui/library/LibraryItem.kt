@@ -237,21 +237,12 @@ class LibraryItem(
         }
     }
 
-    /**
-     * Returns true if this item is draggable.
-     */
     override fun isDraggable(): Boolean = !manga.isBlank() && header.category.isDragAndDrop
 
     override fun isEnabled(): Boolean = !manga.isBlank()
 
     override fun isSelectable(): Boolean = !manga.isBlank()
 
-    /**
-     * Filters a manga depending on a query.
-     *
-     * @param constraint the query to apply.
-     * @return true if the manga should be included, false otherwise.
-     */
     override fun filter(constraint: String): Boolean {
         filter = constraint
         if (manga.isBlank() && manga.title.isBlank()) {

@@ -33,7 +33,6 @@ class PageIndicatorTextView(
         // Also add a bit of spacing between each character, as the stroke overlaps them
         val finalText =
             SpannableString(currText.asIterable().joinToString("\u00A0")).apply {
-                // Apply text outline
                 setSpan(spanOutline, 1, length - 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
 
                 for (i in 1..lastIndex step 2) {
@@ -48,7 +47,6 @@ class PageIndicatorTextView(
         private val fillColor = Color.rgb(235, 235, 235)
         private val strokeColor = Color.rgb(45, 45, 45)
 
-        // A span object with text outlining properties
         val spanOutline =
             OutlineSpan(
                 strokeColor = strokeColor,

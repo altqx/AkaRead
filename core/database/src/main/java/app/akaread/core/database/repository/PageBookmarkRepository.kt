@@ -23,10 +23,6 @@ class PageBookmarkRepository
 
         suspend fun getAll(): List<PageBookmark> = dao.getAll().map { it.toDomain() }
 
-        suspend fun getById(id: Long): PageBookmark? = dao.getById(id)?.toDomain()
-
-        suspend fun getBySeriesId(seriesId: Long): List<PageBookmark> = dao.getBySeriesId(seriesId).map { it.toDomain() }
-
         suspend fun getByChapterId(chapterId: Long): List<PageBookmark> = dao.getByChapterId(chapterId).map { it.toDomain() }
 
         suspend fun getByChapterAndPage(
@@ -42,18 +38,10 @@ class PageBookmarkRepository
                 dao.insert(bookmark.toEntity())
             }
 
-        suspend fun insertAll(bookmarks: List<PageBookmark>): List<Long> = dao.insertAll(bookmarks.map { it.toEntity() })
-
         suspend fun deleteById(id: Long) = dao.deleteById(id)
 
         suspend fun deleteByChapterAndPage(
             chapterId: Long,
             pageIndex: Int,
         ) = dao.deleteByChapterAndPage(chapterId, pageIndex)
-
-        suspend fun deleteByChapterId(chapterId: Long) = dao.deleteByChapterId(chapterId)
-
-        suspend fun deleteBySeriesId(seriesId: Long) = dao.deleteBySeriesId(seriesId)
-
-        suspend fun deleteAll() = dao.deleteAll()
     }

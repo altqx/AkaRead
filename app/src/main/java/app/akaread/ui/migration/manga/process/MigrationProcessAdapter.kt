@@ -1,6 +1,5 @@
 package app.akaread.ui.migration.manga.process
 
-import android.view.MenuItem
 import app.akaread.di.AppGraph
 import app.akaread.di.fromAppGraph
 import eu.davidea.flexibleadapter.FlexibleAdapter
@@ -40,7 +39,6 @@ class MigrationProcessAdapter(
     val customMangaManager: CustomMangaManager by fromAppGraph { it.customMangaManager }
     val downloadManager: DownloadManager by fromAppGraph { it.downloadManager }
 
-    var showOutline = preferences.outlineOnCovers().get()
     val menuItemListener: MigrationProcessInterface = controller
 
     private val enhancedServices by lazy { AppGraph.get().trackManager.services.filterIsInstance<EnhancedTrackService>() }
@@ -51,11 +49,6 @@ class MigrationProcessAdapter(
     }
 
     interface MigrationProcessInterface {
-        fun onMenuItemClick(
-            position: Int,
-            item: MenuItem,
-        )
-
         fun enableButtons()
 
         fun removeManga(item: MigrationProcessItem)

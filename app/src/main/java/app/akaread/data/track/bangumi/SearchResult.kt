@@ -6,14 +6,10 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class SearchResult(
-    val total: Int = 0,
-    val limit: Int = 0,
-    val offset: Int = 0,
     val data: List<Subject> = emptyList(),
 )
 
 @Serializable
-// Incomplete DTO with only our needed attributes
 data class Subject(
     val id: Long,
     val name_cn: String,

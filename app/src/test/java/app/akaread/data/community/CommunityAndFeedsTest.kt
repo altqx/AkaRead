@@ -343,7 +343,6 @@ class CommunityAndFeedsTest {
         assertEquals(1, filteredMal.size)
         assertEquals("Sousou no Frieren Chapter 130 Discussion", filteredMal.first().title)
 
-        // Verify non-MangaDex series doesn't blindly match unrelated data[0]
         val unrelatedPayload =
             """
             {"data":[{"id":"$mangaUuid","attributes":{"title":{"en":"Completely Unrelated Fantasy"},"altTitles":[]}}]}

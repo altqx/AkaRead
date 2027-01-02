@@ -16,18 +16,12 @@ import app.akaread.ui.reader.ReaderActivity
 class WebtoonLayoutManager(
     activity: ReaderActivity,
 ) : LinearLayoutManager(activity) {
-    /**
-     * Extra layout space is set to half the screen height.
-     */
     private val extraLayoutSpace = activity.resources.displayMetrics.heightPixels / 2
 
     init {
         isItemPrefetchEnabled = false
     }
 
-    /**
-     * Returns the custom extra layout space.
-     */
     override fun getExtraLayoutSpace(state: androidx.recyclerview.widget.RecyclerView.State): Int = extraLayoutSpace
 
     /**

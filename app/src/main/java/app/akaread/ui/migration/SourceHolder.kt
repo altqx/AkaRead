@@ -27,7 +27,6 @@ class SourceHolder(
     fun bind(item: SourceItem) {
         val source = item.source
 
-        // Set source name
         val sourceName = source.name.replaceFirstChar { it.titlecase(Locale.getDefault()) } + " (${item.numberOfItems})"
         binding.title.text = sourceName
         binding.lang.text =
@@ -47,7 +46,6 @@ class SourceHolder(
                 else -> LocaleHelper.getSourceDisplayName(source.lang, itemView.context)
             }
 
-        // Set circle letter image.
         itemView.post {
             binding.sourceImage.setImageDrawable(source.icon())
         }

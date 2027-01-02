@@ -510,7 +510,6 @@ class OpticalReaderCraftTest {
         val w = 1000f
         val h = 1600f
         val cols = BookCurlGeometry.MESH_COLS
-        val rows = BookCurlGeometry.MESH_ROWS
         val frontVerts = FloatArray(BookCurlGeometry.VERTEX_COUNT * 2)
         val frontColors = IntArray(BookCurlGeometry.VERTEX_COUNT)
         val backVerts = FloatArray(BookCurlGeometry.VERTEX_COUNT * 2)

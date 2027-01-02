@@ -178,7 +178,6 @@ class ChapterFilterTest {
             ScanlatorPriorityEngine.selectPreferredByScanlatorPriority(chapters, blacklist).map { it.url },
         )
 
-        // Selected chapter has scanlator "Beta": prefers exact scanlator match for ch 1, falls back to priority for ch 3
         val selected = chapters[1]
         val readerList =
             filterChaptersForReaderInternal(
@@ -193,7 +192,6 @@ class ChapterFilterTest {
             readerList.map { it.url },
         )
 
-        // Selected chapter with collab scanlator matches overlapping scanlator before priority fallback
         val collabSelected = chapter("sel", "Other & Beta").apply { id = 99L; chapter_number = 99f }
         val overlapList =
             filterChaptersForReaderInternal(

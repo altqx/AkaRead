@@ -124,7 +124,7 @@ class StatsDetailsController :
         presenter.libraryMangas = presenter.getLibrary()
     }
 
-    fun updateStats(keepAdapter: Boolean = false) {
+    fun updateStats() {
         val currentStats = presenter.currentStats
         val hasNoData = currentStats.isNullOrEmpty() || currentStats.all { it.count == 0 }
         if (hasNoData) {
@@ -145,7 +145,7 @@ class StatsDetailsController :
             scrollResetToken++
         }
         rebuildUiState(isLoading = true)
-        presenter.getStatisticData(keepAdapter)
+        presenter.getStatisticData()
     }
 
     private fun buildUiState(

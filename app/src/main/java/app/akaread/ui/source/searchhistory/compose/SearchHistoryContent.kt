@@ -301,7 +301,7 @@ private fun SearchHistoryRow(
                                 .combinedClickable(
                                     onClick = onEntryClick,
                                     onLongClick = { menuExpanded = true },
-                                ).padding(end = 0.dp),
+                                ),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(

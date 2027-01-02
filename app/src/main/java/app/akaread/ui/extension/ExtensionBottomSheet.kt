@@ -9,7 +9,6 @@ import android.view.ViewGroup
 import android.view.inputmethod.InputMethodManager
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.TextView
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -38,7 +37,7 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import androidx.viewpager.widget.ViewPager
 import app.akaread.di.AppGraph
 import com.google.android.material.bottomsheet.BottomSheetBehavior
-import com.google.android.material.tabs.TabLayout
+import com.nightlynexus.viewstatepageradapter.ViewStatePagerAdapter
 import eu.davidea.flexibleadapter.FlexibleAdapter
 import eu.davidea.flexibleadapter.items.IFlexible
 import app.akaread.R
@@ -47,7 +46,6 @@ import app.akaread.databinding.RecyclerWithScrollerBinding
 import app.akaread.extension.matchesExtensionQuery
 import app.akaread.extension.model.Extension
 import app.akaread.extension.model.InstallStep
-import app.akaread.extension.model.InstalledExtensionsOrder
 import app.akaread.extension.util.ExtensionInstaller
 import app.akaread.presentation.browse.ExtensionSheetToolbar
 import app.akaread.presentation.browse.ExtensionsSheetContent
@@ -78,7 +76,6 @@ import app.akaread.util.view.copyToClipboard
 import app.akaread.util.view.doOnApplyWindowInsetsCompat
 import app.akaread.util.view.expand
 import app.akaread.util.view.isExpanded
-import app.akaread.util.view.popupMenu
 import app.akaread.util.view.smoothScrollToTop
 import app.akaread.util.view.withFadeTransaction
 import kotlinx.coroutines.Dispatchers
@@ -92,20 +89,14 @@ class ExtensionBottomSheet
         context: Context,
         attrs: AttributeSet? = null,
     ) : LinearLayout(context, attrs),
-        ExtensionAdapter.OnButtonClickListener,
         FlexibleAdapter.OnItemClickListener,
-        FlexibleAdapter.OnItemLongClickListener,
         SourceAdapter.OnAllClickListener,
         BaseMigrationInterface {
         var sheetBehavior: BottomSheetBehavior<*>? = null
 
         var shouldCallApi = false
 
-        private var extAdapter: ExtensionAdapter? = null
         private var migAdapter: FlexibleAdapter<IFlexible<*>>? = null
-
-        val adapters
-            get() = listOf(extAdapter, migAdapter)
 
         val presenter = ExtensionBottomPresenter()
         var currentSourceTitle by mutableStateOf<String?>(null)
@@ -115,10 +106,7 @@ class ExtensionBottomSheet
         private lateinit var binding: ExtensionsBottomSheetBinding
 
         lateinit var controller: BrowseController
-        var boundViews = arrayListOf<RecyclerWithScrollerView>()
 
-        val extensionFrameLayout: ComposeView?
-            get() = binding.pager.findViewWithTag("TabbedRecycler0") as? ComposeView
         val migrationFrameLayout: RecyclerWithScrollerView?
             get() = binding.pager.findViewWithTag("TabbedRecycler1") as? RecyclerWithScrollerView
 
@@ -126,8 +114,6 @@ class ExtensionBottomSheet
             get() = binding.sheetToolbar
         val composeTabsView: ComposeView
             get() = binding.composeTabs
-        val tabsView: TabLayout
-            get() = binding.tabs
         val pillView: ImageView
             get() = binding.pill
         val pagerView: ViewPager
@@ -167,8 +153,6 @@ class ExtensionBottomSheet
 
         fun onCreate(controller: BrowseController) {
             presenter.attachView(this)
-            extAdapter = ExtensionAdapter(this)
-            extAdapter?.stateRestorationPolicy = RecyclerView.Adapter.StateRestorationPolicy.PREVENT_WHEN_EMPTY
             if (migAdapter == null) {
                 migAdapter = SourceAdapter(this)
             }
@@ -178,20 +162,37 @@ class ExtensionBottomSheet
             this.controller = controller
             installPrivately =
                 presenter.preferences.extensionInstaller().get() == ExtensionInstaller.PRIVATE
-            extAdapter?.installPrivately = installPrivately
             migrationSortOrder = presenter.preferences.migrationSourceOrder().get()
 
             binding.pager.adapter = TabbedSheetAdapter()
-            binding.tabs.setupWithViewPager(binding.pager)
             selectedOuterTab = binding.pager.currentItem
             binding.pager.addOnPageChangeListener(
                 object : ViewPager.SimpleOnPageChangeListener() {
                     override fun onPageSelected(position: Int) {
+                        val previousTab = selectedOuterTab
+                        if (previousTab != position) {
+                            if (previousTab != 0) {
+                                migrationFrameLayout?.binding?.recycler?.isNestedScrollingEnabled = false
+                            }
+                            if (previousTab == 1) {
+                                presenter.deselectSource()
+                            }
+                        }
                         selectedOuterTab = position
                         if (position != 0) {
                             clearSearchFocus()
                             searchState = searchState.onTabChanged(onExtensionTab = false)
                         }
+                        isExpanding = !sheetBehavior.isExpanded()
+                        if (canExpand) {
+                            this@ExtensionBottomSheet.sheetBehavior?.expand()
+                        }
+                        this@ExtensionBottomSheet.controller.updateTitleAndMenu()
+                        if (position != 0) {
+                            migrationFrameLayout?.binding?.recycler?.isNestedScrollingEnabled = true
+                            migrationFrameLayout?.binding?.recycler?.requestLayout()
+                        }
+                        sheetBehavior?.isDraggable = true
                     }
                 },
             )
@@ -204,43 +205,6 @@ class ExtensionBottomSheet
                 extBottomPaddingPx = maxOf(bottomH, imeBottom)
                 migrationFrameLayout?.binding?.recycler?.updatePaddingRelative(bottom = bottomH)
             }
-            binding.tabs.addOnTabSelectedListener(
-                object : TabLayout.OnTabSelectedListener {
-                    override fun onTabSelected(tab: TabLayout.Tab?) {
-                        isExpanding = !sheetBehavior.isExpanded()
-                        if (canExpand) {
-                            this@ExtensionBottomSheet.sheetBehavior?.expand()
-                        }
-                        this@ExtensionBottomSheet.controller.updateTitleAndMenu()
-                        if (tab?.position != 0) {
-                            migrationFrameLayout?.binding?.recycler?.isNestedScrollingEnabled = true
-                            migrationFrameLayout?.binding?.recycler?.requestLayout()
-                        }
-                        sheetBehavior?.isDraggable = true
-                    }
-
-                    override fun onTabUnselected(tab: TabLayout.Tab?) {
-                        if (tab?.position != 0) {
-                            migrationFrameLayout?.binding?.recycler?.isNestedScrollingEnabled = false
-                        }
-                        if (tab?.position == 1) {
-                            presenter.deselectSource()
-                        }
-                    }
-
-                    override fun onTabReselected(tab: TabLayout.Tab?) {
-                        isExpanding = !sheetBehavior.isExpanded()
-                        this@ExtensionBottomSheet.sheetBehavior?.expand()
-                        if (tab?.position != 0) {
-                            migrationFrameLayout?.binding?.recycler?.isNestedScrollingEnabled = true
-                            if (!isExpanding) {
-                                migrationFrameLayout?.binding?.recycler?.smoothScrollToTop()
-                            }
-                        }
-                        sheetBehavior?.isDraggable = true
-                    }
-                },
-            )
             presenter.onCreate()
             updateExtTitle()
 
@@ -254,8 +218,6 @@ class ExtensionBottomSheet
             }
             presenter.getExtensionUpdateCount()
         }
-
-        fun isOnView(view: View): Boolean = "TabbedRecycler${binding.pager.currentItem}" == view.tag
 
         fun updatedNestedRecyclers() {
             migrationFrameLayout?.binding?.recycler?.isNestedScrollingEnabled = binding.pager.currentItem == 1
@@ -295,26 +257,29 @@ class ExtensionBottomSheet
 
         fun selectOuterTab(index: Int) {
             val clamped = index.coerceIn(0, 1)
-            selectedOuterTab = clamped
             if (binding.pager.currentItem != clamped) {
                 binding.pager.currentItem = clamped
             } else {
-                binding.tabs.getTabAt(clamped)?.select()
+                onOuterTabReselected(clamped)
             }
         }
 
+        private fun onOuterTabReselected(position: Int) {
+            isExpanding = !sheetBehavior.isExpanded()
+            sheetBehavior?.expand()
+            if (position != 0) {
+                migrationFrameLayout?.binding?.recycler?.isNestedScrollingEnabled = true
+                if (!isExpanding) {
+                    migrationFrameLayout?.binding?.recycler?.smoothScrollToTop()
+                }
+            }
+            sheetBehavior?.isDraggable = true
+        }
+
         fun updateExtTitle(extCount: Int = presenter.getExtensionUpdateCount()) {
-            val changed = extensionUpdateBadgeCount != extCount
             extensionUpdateBadgeCount = extCount
             if (extensionsState.updateCount != extCount) {
                 extensionsState = extensionsState.copy(updateCount = extCount)
-            }
-            if (changed) {
-                if (extCount > 0) {
-                    binding.tabs.getTabAt(0)?.orCreateBadge
-                } else {
-                    binding.tabs.getTabAt(0)?.removeBadge()
-                }
             }
         }
 
@@ -363,41 +328,6 @@ class ExtensionBottomSheet
             }
         }
 
-        override fun onButtonClick(position: Int) {
-            val extension = (extAdapter?.getItem(position) as? ExtensionItem)?.extension ?: return
-            handleExtensionAction(extension)
-        }
-
-        override fun onWebViewClick(position: Int) {
-            val extension =
-                (extAdapter?.getItem(position) as? ExtensionItem)?.extension as? Extension.Available ?: return
-            openWebView(extension)
-        }
-
-        override fun onCancelClick(position: Int) {
-            val extension = (extAdapter?.getItem(position) as? ExtensionItem) ?: return
-            presenter.cancelExtensionInstall(extension)
-        }
-
-        override fun onUpdateAllClicked(position: Int) {
-            updateAllWithPrompt()
-        }
-
-        override fun onExtSortClicked(
-            view: TextView,
-            position: Int,
-        ) {
-            view.popupMenu(
-                InstalledExtensionsOrder.entries.map { it.value to it.nameRes },
-                presenter.preferences.installedExtensionsOrder().get(),
-            ) {
-                presenter.preferences.installedExtensionsOrder().set(itemId)
-                extAdapter?.installedSortOrder = itemId
-                view.setText(InstalledExtensionsOrder.fromValue(itemId).nameRes)
-                presenter.refreshExtensions()
-            }
-        }
-
         private fun updateAllWithPrompt() {
             val activity = controller.activity ?: return
             (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
@@ -433,66 +363,23 @@ class ExtensionBottomSheet
             presenter.updateExtensions(pending)
         }
 
-        private fun updateAllExtensions(position: Int) {
-            val header = (extAdapter?.getSectionHeader(position)) as? ExtensionGroupItem ?: return
-            val items = extAdapter?.getSectionItemPositions(header)
-            val extensions =
-                items
-                    ?.mapNotNull {
-                        val extItem = (extAdapter?.getItem(it) as? ExtensionItem) ?: return
-                        val extension = (extAdapter?.getItem(it) as? ExtensionItem)?.extension ?: return
-                        if ((extItem.installStep == null || extItem.installStep == InstallStep.Error) &&
-                            extension is Extension.Installed &&
-                            extension.hasUpdate
-                        ) {
-                            extension
-                        } else {
-                            null
-                        }
-                    }.orEmpty()
-            presenter.updateExtensions(extensions)
-        }
-
         override fun onItemClick(
             view: View?,
             position: Int,
         ): Boolean {
-            when (binding.tabs.selectedTabPosition) {
-                0 -> {
-                    val extension =
-                        (extAdapter?.getItem(position) as? ExtensionItem)?.extension ?: return false
-                    if (extension is Extension.Installed) {
-                        openDetails(extension)
-                    } else if (extension is Extension.Untrusted) {
-                        openTrustDialog(extension)
-                    } else if (extension is Extension.NotLoaded) {
-                        openNotLoadedDialog(extension)
-                    }
-                }
-                else -> {
-                    val item = migAdapter?.getItem(position) ?: return false
+            if (selectedOuterTab == 0) return false
+            val item = migAdapter?.getItem(position) ?: return false
 
-                    if (item is MangaItem) {
-                        PreMigrationController.navigateToMigration(
-                            AppGraph.get().preferencesHelper.skipPreMigration().get(),
-                            controller.router,
-                            listOf(item.manga.id!!),
-                        )
-                    } else if (item is SourceItem) {
-                        presenter.setSelectedSource(item.source)
-                    }
-                }
+            if (item is MangaItem) {
+                PreMigrationController.navigateToMigration(
+                    AppGraph.get().preferencesHelper.skipPreMigration().get(),
+                    controller.router,
+                    listOf(item.manga.id!!),
+                )
+            } else if (item is SourceItem) {
+                presenter.setSelectedSource(item.source)
             }
             return false
-        }
-
-        override fun onItemLongClick(position: Int) {
-            if (binding.tabs.selectedTabPosition == 0) {
-                val extension = (extAdapter?.getItem(position) as? ExtensionItem)?.extension ?: return
-                if (extension is Extension.Installed || extension is Extension.Untrusted || extension is Extension.NotLoaded) {
-                    uninstallExtension(extension.name, extension.pkgName)
-                }
-            }
         }
 
         override fun onAllClick(position: Int) {
@@ -686,14 +573,14 @@ class ExtensionBottomSheet
         }
 
         fun canStillGoBack(): Boolean =
-            (binding.tabs.selectedTabPosition == 1 && migAdapter is MangaAdapter) ||
-                (binding.tabs.selectedTabPosition == 0 && searchState.isActive)
+            (selectedOuterTab == 1 && migAdapter is MangaAdapter) ||
+                (selectedOuterTab == 0 && searchState.isActive)
 
         fun canGoBack(): Boolean =
-            if (binding.tabs.selectedTabPosition == 1 && migAdapter is MangaAdapter) {
+            if (selectedOuterTab == 1 && migAdapter is MangaAdapter) {
                 presenter.deselectSource()
                 false
-            } else if (binding.tabs.selectedTabPosition == 0 && searchState.isActive) {
+            } else if (selectedOuterTab == 0 && searchState.isActive) {
                 closeSearch()
                 false
             } else {
@@ -704,19 +591,6 @@ class ExtensionBottomSheet
             val updated = extensions.map { if (it.extension.pkgName == item.extension.pkgName) item else it }
             extensions = if (updated.any { it.extension.pkgName == item.extension.pkgName }) updated else extensions + item
             drawExtensions()
-        }
-
-        private fun updateExtUpdateAllButton() {
-            val updateHeader =
-                extAdapter?.headerItems?.find { it is ExtensionGroupItem && it.canUpdate != null } as? ExtensionGroupItem
-                    ?: return
-            val items = extAdapter?.getSectionItemPositions(updateHeader) ?: return
-            updateHeader.canUpdate =
-                items.any {
-                    val extItem = (extAdapter?.getItem(it) as? ExtensionItem) ?: return
-                    extItem.installStep == null || extItem.installStep == InstallStep.Error
-                }
-            extAdapter?.updateItem(updateHeader)
         }
 
         private fun trustExtension(
@@ -751,7 +625,6 @@ class ExtensionBottomSheet
 
         fun setCanInstallPrivately(installPrivately: Boolean) {
             this.installPrivately = installPrivately
-            extAdapter?.installPrivately = installPrivately
             extensionsState = extensionsState.copy(installPrivately = installPrivately)
         }
 
@@ -835,13 +708,7 @@ class ExtensionBottomSheet
                                 ),
                             ),
                         selectedIndex = selectedOuterTab,
-                        onTabSelected = { index ->
-                            if (binding.pager.currentItem != index) {
-                                binding.pager.currentItem = index
-                            } else {
-                                binding.tabs.getTabAt(index)?.select()
-                            }
-                        },
+                        onTabSelected = { index -> selectOuterTab(index) },
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                     )
                 }
@@ -908,7 +775,6 @@ class ExtensionBottomSheet
                                 onUpdateAllClick = { updateAllWithPrompt() },
                                 onSortOrderChange = { order ->
                                     presenter.preferences.installedExtensionsOrder().set(order)
-                                    extAdapter?.installedSortOrder = order
                                     presenter.refreshExtensions()
                                 },
                                 onQueryChange = null,
@@ -950,11 +816,7 @@ class ExtensionBottomSheet
             return view
         }
 
-        private inner class TabbedSheetAdapter : RecyclerViewPagerAdapter() {
-            init {
-                recycle = false
-            }
-
+        private inner class TabbedSheetAdapter : ViewStatePagerAdapter() {
             override fun getCount(): Int = 2
 
             override fun getPageTitle(position: Int): CharSequence =
@@ -964,8 +826,6 @@ class ExtensionBottomSheet
                         else -> R.string.migration
                     },
                 )
-
-            override fun createView(container: ViewGroup): View = createMigrationView(container)
 
             override fun createView(
                 container: ViewGroup,
@@ -977,44 +837,18 @@ class ExtensionBottomSheet
                     } else {
                         createMigrationView(container)
                     }
-                bindView(view, position)
-                return view
-            }
-
-            override fun destroyView(
-                container: ViewGroup,
-                position: Int,
-                view: View,
-            ) {
-                recycleView(view, position)
-            }
-
-            override fun bindView(
-                view: View,
-                position: Int,
-            ) {
                 view.setTag("TabbedRecycler$position")
                 if (position == 1 && view is RecyclerWithScrollerView) {
-                    view.onBind(adapters[position]!!)
-                    boundViews.add(view)
+                    migAdapter?.let { view.onBind(it) }
                 }
-            }
-
-            override fun recycleView(
-                view: View,
-                position: Int,
-            ) {
-                if (view is RecyclerWithScrollerView) {
-                    boundViews.remove(view)
-                }
+                return view
             }
 
             override fun getItemPosition(obj: Any): Int {
                 val view = obj as? View ?: return POSITION_NONE
                 if (view is ComposeView) return 0
                 if (view !is RecyclerWithScrollerView) return POSITION_NONE
-                val index = adapters.indexOfFirst { it == view.binding?.recycler?.adapter }
-                return if (index == -1) POSITION_NONE else index
+                return if (view.binding?.recycler?.adapter == migAdapter) 1 else POSITION_NONE
             }
         }
 

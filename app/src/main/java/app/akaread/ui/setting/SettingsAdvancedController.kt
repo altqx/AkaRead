@@ -1,6 +1,5 @@
 package app.akaread.ui.setting
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -524,7 +523,6 @@ class SettingsAdvancedController : ComposeSettingsController() {
     }
 
     // Settings search indexes via setupPreferenceScreen; the Compose UI path never calls it.
-    @SuppressLint("BatteryLife")
     override fun setupPreferenceScreen(screen: PreferenceScreen) =
         screen.apply {
             titleRes = R.string.advanced
@@ -699,7 +697,6 @@ class SettingsAdvancedController : ComposeSettingsController() {
                     key = "reset_viewer_flags"
                     titleRes = R.string.pref_reset_viewer_flags
                     summaryRes = R.string.pref_reset_viewer_flags_summary
-                    onClick { showResetViewerFlagsDialog() }
                 }
             }
 
@@ -996,8 +993,6 @@ class SettingsAdvancedController : ComposeSettingsController() {
                         ),
                     )
                     chapterCacheSizeState = updatedSize
-                    preferenceScreen?.findPreference<androidx.preference.Preference>(CLEAR_CACHE_KEY)?.summary =
-                        resources?.getString(R.string.used_, updatedSize)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -1025,18 +1020,6 @@ class SettingsAdvancedController : ComposeSettingsController() {
             Timber.e(e)
             activity?.toast(R.string.cache_delete_error)
         }
-    }
-
-    private fun showResetViewerFlagsDialog() {
-        val hostActivity = activity ?: return
-        hostActivity
-            .materialAlertDialog()
-            .setTitle(R.string.pref_reset_viewer_flags)
-            .setMessage(R.string.pref_reset_viewer_flags_warning)
-            .setPositiveButton(R.string.reset) { _, _ ->
-                resetViewerFlags()
-            }.setNegativeButton(android.R.string.cancel, null)
-            .show()
     }
 
     private fun resetViewerFlags() {

@@ -45,9 +45,7 @@ fun hasMissingChapters(
     lowerChapter: Chapter?,
 ): Boolean {
     if (higherChapter == null || lowerChapter == null) return false
-    // Check if name contains a number that is potential chapter number
     if (!pattern.containsMatchIn(higherChapter.name) || !pattern.containsMatchIn(lowerChapter.name)) return false
-    // Check if potential chapter number was recognized as chapter number
     if (!higherChapter.isRecognizedNumber || !lowerChapter.isRecognizedNumber) return false
     return calculateChapterDifference(higherChapter, lowerChapter) > 0f
 }
@@ -73,9 +71,7 @@ fun calculateChapterDifference(
     lowerChapter: Chapter?,
 ): Float {
     if (higherChapter == null || lowerChapter == null) return 0f
-    // Check if name contains a number that is potential chapter number
     if (!pattern.containsMatchIn(higherChapter.name) || !pattern.containsMatchIn(lowerChapter.name)) return 0f
-    // Check if potential chapter number was recognized as chapter number
     if (!higherChapter.isRecognizedNumber || !lowerChapter.isRecognizedNumber) return 0f
     val rawDifference = calculateChapterDifference(higherChapter.chapter_number, lowerChapter.chapter_number)
     if (rawDifference <= 0f) return rawDifference

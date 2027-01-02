@@ -144,8 +144,6 @@ interface Manga : SManga {
     fun hideChapterTitle(preferences: PreferencesHelper): Boolean =
         if (usesLocalFilter) hideChapterTitles else preferences.hideChapterTitlesByDefault().get()
 
-    fun showChapterTitle(defaultShow: Boolean): Boolean = chapter_flags and CHAPTER_DISPLAY_MASK == CHAPTER_DISPLAY_NUMBER
-
     fun seriesType(
         context: Context,
         sourceManager: SourceManager? = null,
@@ -268,12 +266,6 @@ interface Manga : SManga {
     fun isManhuaTag(tag: String): Boolean =
         tag in listOf("manhua", "маньхуа", "cn", "hk", "zh-hans", "zh-hant") || tag.startsWith("chinese")
 
-    fun isLongStrip(): Boolean {
-        val currentTags =
-            genre?.split(",")?.map { it.trim().lowercase(Locale.US) } ?: emptyList()
-        return currentTags.any { it == "long strip" }
-    }
-
     fun isManhwaTag(tag: String): Boolean = tag in listOf("long strip", "manhwa", "манхва", "kr") || tag.startsWith("korean")
 
     fun isComicTag(tag: String): Boolean = tag in listOf("comic", "комикс", "en", "gb") || tag.startsWith("english")
@@ -303,16 +295,12 @@ interface Manga : SManga {
             tags?.contains("oneshot") == true ||
             (
                 chapters.size == 1 &&
-                    (
-                        Regex("one.?shot").containsMatchIn(firstChapterName) ||
-                            firstChapterName.contains("oneshot")
-                    )
+                    Regex("one.?shot").containsMatchIn(firstChapterName)
             )
     }
 
     fun key(): String = "manga-id-$id"
 
-    // Used to display the chapter's title one way or another
     var displayMode: Int
         get() = chapter_flags and CHAPTER_DISPLAY_MASK
         set(mode) = setChapterFlags(mode, CHAPTER_DISPLAY_MASK)
@@ -365,7 +353,6 @@ interface Manga : SManga {
         }
 
     companion object {
-        // Generic filter that does not filter anything
         const val SHOW_ALL = 0x00000000
 
         const val CHAPTER_SORT_DESC = 0x00000000

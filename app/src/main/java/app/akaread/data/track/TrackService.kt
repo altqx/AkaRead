@@ -23,14 +23,11 @@ abstract class TrackService(
     open val client: OkHttpClient
         get() = networkService.client
 
-    // Name of the manga sync service to display
     @StringRes
     abstract fun nameRes(): Int
 
-    // Application and remote support for reading dates
     open val supportsReadingDates: Boolean = false
 
-    // Whether the remote service supports marking a tracked entry as private
     open val supportsPrivateTracking: Boolean = false
 
     @DrawableRes
@@ -175,8 +172,7 @@ suspend fun TrackService.updateNewTrackInfo(track: Track) {
 suspend fun TrackService.getStartDate(track: Track): Long {
     if (db.getChapters(track.manga_id).executeOnIO().any { it.read }) {
         val chapters = db.getHistoryByMangaId(track.manga_id).executeOnIO().filter { it.last_read > 0 }
-        val date = chapters.minOfOrNull { it.last_read } ?: return 0L
-        return if (date <= 0L) 0L else date
+        return chapters.minOfOrNull { it.last_read } ?: 0L
     }
     return 0L
 }

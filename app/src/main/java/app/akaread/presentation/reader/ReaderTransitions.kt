@@ -210,41 +210,6 @@ private fun TransitionChapterBlock(
     )
 }
 
-@Composable
-fun MissingChaptersContent(
-    text: String,
-    onContinue: () -> Unit,
-    modifier: Modifier = Modifier,
-    buttonText: String? = null,
-) {
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 32.dp),
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_warning_white_24dp),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.error,
-                modifier = Modifier.size(48.dp),
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = text,
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(24.dp))
-            Button(onClick = onContinue) {
-                Text(buttonText ?: stringResource(android.R.string.ok))
-            }
-        }
-    }
-}
-
 @Preview(name = "Chapter transition", showBackground = true)
 @Composable
 private fun ChapterTransitionPreview() {
@@ -269,16 +234,6 @@ private fun ChapterTransitionNightPreview() {
             ChapterTransitionContent(
                 emptyMessage = stringResource(R.string.theres_no_next_chapter),
             )
-        }
-    }
-}
-
-@Preview(name = "Missing chapters", showBackground = true)
-@Composable
-private fun MissingChaptersPreview() {
-    AppComposeTheme {
-        Surface(color = MaterialTheme.colorScheme.background) {
-            MissingChaptersContent(text = "Missing 2 chapters", onContinue = {})
         }
     }
 }

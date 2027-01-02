@@ -5,8 +5,6 @@ import app.akaread.data.preference.Preference
 import app.akaread.data.preference.PreferenceKeys
 import app.akaread.data.preference.PreferenceStore
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -287,7 +285,6 @@ class ScanlatorPriorityStore(
 
     private val lock = Any()
     private val _configsByKey = MutableStateFlow(loadConfigs())
-    val configsByKey: StateFlow<Map<String, ScanlatorPriorityConfig>> = _configsByKey.asStateFlow()
 
     fun getConfig(
         seriesKey: String,
@@ -315,18 +312,6 @@ class ScanlatorPriorityStore(
             } else {
                 next[seriesKey] = config
             }
-            _configsByKey.value = next
-            storagePref.set(json.encodeToString(next))
-        }
-    }
-
-    fun setGlobalConfig(config: ScanlatorPriorityConfig) = setConfig(GLOBAL_KEY, config)
-
-    fun removeConfig(seriesKey: String) {
-        synchronized(lock) {
-            if (seriesKey !in _configsByKey.value) return
-            val next = LinkedHashMap(_configsByKey.value)
-            next.remove(seriesKey)
             _configsByKey.value = next
             storagePref.set(json.encodeToString(next))
         }

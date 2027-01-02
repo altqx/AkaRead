@@ -62,9 +62,6 @@ open class BrowseSourcePresenter(
     private val coverCache: CoverCache = AppGraph.get().coverCache,
     private val savedSearchFeedManager: SavedSearchFeedManager = AppGraph.get().savedSearchFeedManager,
 ) : BaseCoroutinePresenter<BrowseSourceController>() {
-    /**
-     * Selected source.
-     */
     lateinit var source: CatalogueSource
 
     val sourceIsInitialized
@@ -79,9 +76,6 @@ open class BrowseSourcePresenter(
     var isAwaitingSourceLoad: Boolean = false
         private set
 
-    /**
-     * Modifiable list of filters.
-     */
     var sourceFilters = FilterList()
         set(value) {
             field = value
@@ -99,18 +93,12 @@ open class BrowseSourcePresenter(
     private var initialFilters: List<SavedFilter> = emptyList()
     private var initialFiltersSourceId: Long? = null
 
-    /**
-     * Pager containing a list of manga results.
-     */
     private lateinit var pager: Pager
     private var pagerJob: Job? = null
     private var sourceLoadJob: Job? = null
     private val initLock = Any()
     private var initMangasJob: CompletableJob = SupervisorJob(presenterScope.coroutineContext[Job])
 
-    /**
-     * Subscription for one request from the pager.
-     */
     private var nextPageJob: Job? = null
 
     var query = searchQuery ?: ""
@@ -242,10 +230,6 @@ open class BrowseSourcePresenter(
 
         val sourceId = source.id
 
-        val browseAsList = prefs.browseAsList()
-        val sourceListType = prefs.libraryLayout()
-        val outlineCovers = prefs.outlineOnCovers()
-
         nextPageJob?.cancel()
         pagerJob?.cancel()
         val pagerInitJob = resetInitializeMangasJob()
@@ -291,9 +275,6 @@ open class BrowseSourcePresenter(
                                 mangas.map {
                                     BrowseSourceItem(
                                         it,
-                                        browseAsList,
-                                        sourceListType,
-                                        outlineCovers,
                                         isDuplicateInLibrary = it.id in duplicateIds,
                                     )
                                 }
@@ -340,18 +321,6 @@ open class BrowseSourcePresenter(
         sourceId: Long,
     ): List<Manga> = db.networkToLocalMangas(sMangas, sourceId, updateBlankTitle = true).executeAsBlocking()
 
-    /**
-     * Returns a manga from the database for the given manga from network. It creates a new entry
-     * if the manga is not yet in the database.
-     *
-     * @param sManga the manga from the source.
-     * @return a manga from the database.
-     */
-    private fun networkToLocalManga(
-        sManga: SManga,
-        sourceId: Long,
-    ): Manga = db.networkToLocalMangas(listOf(sManga), sourceId, updateBlankTitle = true).executeAsBlocking().first()
-
     private fun resetInitializeMangasJob(): CompletableJob =
         synchronized(initLock) {
             initMangasJob.cancel()
@@ -378,18 +347,12 @@ open class BrowseSourcePresenter(
                 .filter { it.thumbnail_url == null && !it.initialized }
                 .map { getMangaDetails(it) }
                 .onEach {
-                    withUIContext { view?.onMangaInitialized(it) }
+                    withUIContext { view?.onMangaInitialized() }
                 }.catch { e -> Timber.e(e) }
                 .collect()
         }
     }
 
-    /**
-     * Returns the initialized manga.
-     *
-     * @param manga the manga to initialize.
-     * @return the initialized manga
-     */
     private suspend fun getMangaDetails(manga: Manga): Manga {
         try {
             val networkManga =

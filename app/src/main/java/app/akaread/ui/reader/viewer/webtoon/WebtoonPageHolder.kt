@@ -1,6 +1,5 @@
 package app.akaread.ui.reader.viewer.webtoon
 
-import android.annotation.SuppressLint
 import android.content.res.Resources
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -54,9 +53,6 @@ class WebtoonPageHolder(
     private val frame: ReaderPageImageView,
     viewer: WebtoonViewer,
 ) : WebtoonBaseHolder(frame, viewer) {
-    /**
-     * Loading progress bar to indicate the current progress.
-     */
     private val progressBar = createProgressBar()
 
     /**
@@ -65,32 +61,17 @@ class WebtoonPageHolder(
      */
     private lateinit var progressContainer: ViewGroup
 
-    /**
-     * Error layout to show when the image fails to load.
-     */
     private var errorLayout: ReaderErrorView? = null
 
-    /**
-     * Getter to retrieve the height of the recycler view.
-     */
     private val parentHeight
         get() = viewer.recycler.height
 
-    /**
-     * Page of a chapter.
-     */
     private var page: ReaderPage? = null
 
     private var scope: CoroutineScope? = null
 
-    /**
-     * Job for loading the page.
-     */
     private var loadJob: Job? = null
 
-    /**
-     * Job for progress changes of the page.
-     */
     private var progressJob: Job? = null
 
     private var reloadJob: Job? = null
@@ -154,9 +135,6 @@ class WebtoonPageHolder(
         }
     }
 
-    /**
-     * Called when the view is recycled and added to the view pool.
-     */
     override fun recycle() {
         page = null
         isImageDecoded = false
@@ -179,11 +157,6 @@ class WebtoonPageHolder(
         reloadJob = null
     }
 
-    /**
-     * Observes the status of the page and notify the changes.
-     *
-     * @see processStatus
-     */
     private fun launchLoadJob() {
         cancelLoadJob()
         loadJob = ensureScope().launch { loadPageAndProcessStatus() }
@@ -198,9 +171,6 @@ class WebtoonPageHolder(
         }
     }
 
-    /**
-     * Observes the progress of the page and updates view.
-     */
     private fun launchProgressJob() {
         cancelProgressJob()
 
@@ -211,11 +181,6 @@ class WebtoonPageHolder(
             }
     }
 
-    /**
-     * Called when the status of the page changes.
-     *
-     * @param status the new status of the page.
-     */
     private suspend fun processStatus(status: Page.State) {
         when (status) {
             Page.State.QUEUE -> setQueued()
@@ -235,16 +200,10 @@ class WebtoonPageHolder(
         }
     }
 
-    /**
-     * Cancels loading the page and processing changes to the page's status.
-     */
     private fun cancelLoadJob() {
         loadJob?.cancel()
     }
 
-    /**
-     * Unsubscribes from the progress subscription.
-     */
     private fun cancelProgressJob() {
         progressJob?.cancel()
     }
@@ -254,36 +213,24 @@ class WebtoonPageHolder(
         reloadJob = null
     }
 
-    /**
-     * Called when the page is queued.
-     */
     private fun setQueued() {
         progressContainer.isVisible = true
         progressBar.isVisible = true
         removeErrorLayout()
     }
 
-    /**
-     * Called when the page is loading.
-     */
     private fun setLoading() {
         progressContainer.isVisible = true
         progressBar.isVisible = true
         removeErrorLayout()
     }
 
-    /**
-     * Called when the page is downloading
-     */
     private fun setDownloading() {
         progressContainer.isVisible = true
         progressBar.isVisible = true
         removeErrorLayout()
     }
 
-    /**
-     * Called when the page is ready.
-     */
     private suspend fun setImage() {
         isImageDecoded = false
         cancelReloadJob()
@@ -614,37 +561,24 @@ class WebtoonPageHolder(
         return ImageUtil.splitAndStackBitmap(ByteArrayInputStream(bytes), viewer.config.invertDoublePages, viewer.hasMargins)
     }
 
-    /**
-     * Called when the page has an error.
-     */
     private fun setError() {
         isImageDecoded = false
         progressContainer.isVisible = false
         showErrorLayout(false)
     }
 
-    /**
-     * Called when the image is decoded and going to be displayed.
-     */
     private fun onImageDecoded() {
         isImageDecoded = true
         progressContainer.isVisible = false
         viewer.onPageImageDecoded(page, frame)
     }
 
-    /**
-     * Called when the image fails to decode.
-     */
     private fun onImageDecodeError() {
         isImageDecoded = false
         progressContainer.isVisible = false
         showErrorLayout(true)
     }
 
-    /**
-     * Creates a new progress bar.
-     */
-    @SuppressLint("PrivateResource")
     private fun createProgressBar(): CircularProgressIndicator {
         progressContainer = FrameLayout(context)
         frame.addView(progressContainer, MATCH_PARENT, parentHeight)

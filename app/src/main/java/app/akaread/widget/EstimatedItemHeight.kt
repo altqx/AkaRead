@@ -15,28 +15,27 @@ object EstimatedItemHeight {
         childTypeHeightMap: HashMap<Int, HashMap<Int, Int>>,
         childTypeEstimateMap: HashMap<Int, Int>,
         childAvgHeightMap: HashMap<Int, Int>,
-    ): Int =
-        if (childSizesMap[pos] != null) {
-            childSizesMap[pos] ?: 0
-        } else {
-            val type = childTypeMap.getOrPut(pos) { itemViewType ?: 0 }
-            when {
-                childTypeEstimateMap[type] != null -> childTypeEstimateMap[type] ?: 0
-                childAvgHeightMap[type] == null && !childTypeHeightMap[type]?.values.isNullOrEmpty() -> {
-                    val array = (childTypeHeightMap[type]?.values ?: mutableListOf(0)).toIntArray()
-                    childAvgHeightMap[type] =
-                        array
-                            .copyOfRange(0, min(array.size, 10))
-                            .average()
-                            .roundToInt()
-                    if (array.size >= 10) {
-                        childTypeEstimateMap[type] = childAvgHeightMap[type]!!
-                    }
-                    childAvgHeightMap[type] ?: 0
-                }
-                else -> childAvgHeightMap[type] ?: estimatedHeight(type)
+    ): Int {
+        childSizesMap[pos]?.let { return it }
+        val type = childTypeMap.getOrPut(pos) { itemViewType ?: 0 }
+        childTypeEstimateMap[type]?.let { return it }
+        childAvgHeightMap[type]?.let { return it }
+        val recordedHeights = childTypeHeightMap[type]?.values
+        if (!recordedHeights.isNullOrEmpty()) {
+            val array = recordedHeights.toIntArray()
+            val average =
+                array
+                    .copyOfRange(0, min(array.size, 10))
+                    .average()
+                    .roundToInt()
+            childAvgHeightMap[type] = average
+            if (array.size >= 10) {
+                childTypeEstimateMap[type] = average
             }
+            return average
         }
+        return estimatedHeight(type)
+    }
 
     /**
      * Used for estimates of heights of recycler view holders

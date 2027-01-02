@@ -82,12 +82,6 @@ class BackupCreator(
     private val customMangaManager: CustomMangaManager = AppGraph.get().customMangaManager
     private val mergedSeriesManager: MergedSeriesManager = AppGraph.get().mergedSeriesManager
 
-    /**
-     * Create backup Json file from database
-     *
-     * @param uri path of Uri
-     * @param isAutoBackup backup called from scheduled backup job
-     */
     fun createBackup(
         uri: Uri,
         flags: Int,
@@ -404,17 +398,14 @@ class BackupCreator(
             }.filter { it.prefs.isNotEmpty() }
     }
 
-    @Suppress("UNCHECKED_CAST")
     private fun Map<String, *>.toBackupPreferences(includePrivate: Boolean): List<BackupPreference> {
         return this
             .filterKeys { (includePrivate || !BackupConst.isPrivatePreference(it)) && !BackupConst.isAppState(it) }
             .mapNotNull { (key, value) ->
-                // j2k fork differences
                 if (key == "library_sorting_mode" && value is Int) {
                     val stringValue = (LibrarySort.valueOf(value) ?: LibrarySort.Title).serialize()
                     return@mapNotNull BackupPreference(key, StringPreferenceValue(stringValue))
                 }
-                // end j2k fork differences
                 when (value) {
                     is Int -> BackupPreference(key, IntPreferenceValue(value))
                     is Long -> BackupPreference(key, LongPreferenceValue(value))
@@ -422,8 +413,10 @@ class BackupCreator(
                     is String -> BackupPreference(key, StringPreferenceValue(value))
                     is Boolean -> BackupPreference(key, BooleanPreferenceValue(value))
                     is Set<*> ->
-                        (value as? Set<String>)?.let {
-                            BackupPreference(key, StringSetPreferenceValue(it))
+                        if (value.all { it is String }) {
+                            BackupPreference(key, StringSetPreferenceValue(value.filterIsInstance<String>().toSet()))
+                        } else {
+                            null
                         }
                     else -> null
                 }

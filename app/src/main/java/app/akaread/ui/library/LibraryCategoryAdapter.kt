@@ -26,11 +26,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import java.util.Locale
 
-/**
- * Adapter storing a list of manga in a certain category.
- *
- * @param view the fragment containing this adapter.
- */
 class LibraryCategoryAdapter(
     val controller: LibraryController?,
 ) : FlexibleAdapter<IFlexible<*>>(null, controller, true) {
@@ -114,11 +109,6 @@ class LibraryCategoryAdapter(
             }
     }
 
-    /**
-     * Returns the position in the adapter for the given manga.
-     *
-     * @param manga the manga to find.
-     */
     fun indexOf(categoryOrder: Int): Int =
         currentItems.indexOfFirst {
             if (it is LibraryHeaderItem) {
@@ -128,50 +118,12 @@ class LibraryCategoryAdapter(
             }
         }
 
-    /**
-     * Returns the position in the adapter for the given manga.
-     *
-     * @param manga the manga to find.
-     */
-    fun findCategoryHeader(catId: Int): LibraryHeaderItem? =
-        currentItems.find {
-            (it is LibraryHeaderItem) && it.category.id == catId
-        } as? LibraryHeaderItem
-
-    /**
-     * Returns the position in the adapter for the given manga.
-     *
-     * @param manga the manga to find.
-     */
     fun indexOf(manga: Manga): Int =
         currentItems.indexOfFirst {
             if (it is LibraryItem) {
                 it.manga.id == manga.id
             } else {
                 false
-            }
-        }
-
-    fun getHeaderPositions(): List<Int> =
-        currentItems.mapIndexedNotNull { index, it ->
-            if (it is LibraryHeaderItem) {
-                index
-            } else {
-                null
-            }
-        }
-
-    /**
-     * Returns the position in the adapter for the given manga.
-     *
-     * @param manga the manga to find.
-     */
-    fun allIndexOf(manga: Manga): List<Int> =
-        currentItems.mapIndexedNotNull { index, it ->
-            if (it is LibraryItem && it.manga.id == manga.id) {
-                index
-            } else {
-                null
             }
         }
 

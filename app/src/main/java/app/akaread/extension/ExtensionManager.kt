@@ -60,9 +60,6 @@ class ExtensionManager(
     private val trustExtension: TrustExtension = AppGraph.get().trustExtension,
     private val api: ExtensionApi = ExtensionApi(),
 ) {
-    /**
-     * The installer which installs, updates and uninstalls the extensions.
-     */
     private val installer by lazy { ExtensionInstaller(context) }
 
     private val sourceMigratorRunner by lazy { SourceMigratorRunner(context) }
@@ -77,9 +74,6 @@ class ExtensionManager(
 
     private fun getExtension(downloadId: Long): String? = installer.packageNameFor(downloadId)
 
-    /**
-     * Relay used to notify the installed extensions.
-     */
     private val _installedExtensionsFlow = MutableStateFlow(emptyList<Extension.Installed>())
     val installedExtensionsFlow = _installedExtensionsFlow.asStateFlow()
 
@@ -143,9 +137,6 @@ class ExtensionManager(
         _installedExtensionsFlow.value = extensions
     }
 
-    /**
-     * Relay used to notify the available extensions.
-     */
     private val _availableExtensionsFlow = MutableStateFlow(emptyList<Extension.Available>())
     val availableExtensionsFlow = _availableExtensionsFlow.asStateFlow()
 
@@ -217,9 +208,6 @@ class ExtensionManager(
         }
     }
 
-    /**
-     * Loads and registers the installed extensions.
-     */
     private fun initExtensions() {
         scope.launch {
             var installed: List<Extension.Installed> = emptyList()
@@ -514,10 +502,6 @@ class ExtensionManager(
         installer.setInstallationResult(pkgName, result)
     }
 
-    /** Sets the result of the installation of an extension.
-     *
-     * @param sessionId The id of the download.
-     */
     fun cancelInstallation(sessionId: Int) {
         installer.cancelInstallation(sessionId)
     }
@@ -526,11 +510,6 @@ class ExtensionManager(
         installer.cancelDownload(pkgName)
     }
 
-    /**
-     * Sets the result of the installation of an extension.
-     *
-     * @param downloadId The id of the download.
-     */
     fun setInstalling(
         downloadId: Long,
         sessionId: Int,
@@ -632,11 +611,6 @@ class ExtensionManager(
         )
     }
 
-    /**
-     * Registers the given extension in this and the source managers.
-     *
-     * @param extension The extension to be registered.
-     */
     private fun registerNewExtension(extension: Extension.Installed) {
         synchronized(extensionsLock) {
             iconMap.remove(extension.pkgName)
@@ -686,9 +660,6 @@ class ExtensionManager(
         installer.emitToFlow("Uninstalled/$pkgName", ExtensionIntallInfo(InstallStep.Done, null))
     }
 
-    /**
-     * Listener which receives events of the extensions being installed, updated or removed.
-     */
     private inner class InstallationListener : ExtensionInstallReceiver.Listener {
         override fun onExtensionInstalled(extension: Extension.Installed) {
             val registered = extension.withUpdateCheck()
@@ -734,9 +705,6 @@ class ExtensionManager(
         }
     }
 
-    /**
-     * Extension method to set the update field of an installed extension.
-     */
     private fun Extension.Installed.withUpdateCheck(): Extension.Installed = if (updateExists()) copy(hasUpdate = true) else this
 
     private fun Extension.Installed.updateExists(availableExtension: Extension.Available? = null): Boolean {

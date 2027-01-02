@@ -18,8 +18,6 @@ import dev.chrisbanes.haze.blur.hazeBlur
 import dev.chrisbanes.haze.hazeSource
 import kotlin.math.roundToInt
 
-val LocalHazeState = compositionLocalOf<HazeState?> { null }
-
 val LocalBlurBarsEnabled = compositionLocalOf { false }
 
 @OptIn(ExperimentalHazeApi::class)

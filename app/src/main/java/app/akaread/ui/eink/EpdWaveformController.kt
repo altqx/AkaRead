@@ -45,7 +45,6 @@ class OnyxEpdBridge : EpdHardwareBridge {
     override val name: String = "onyx"
 
     private data class ReflectionHandles(
-        val epdControllerClass: Class<*>,
         val updateModeClass: Class<*>,
         val setViewDefaultUpdateMode: Method?,
         val repaintEveryThing: Method?,
@@ -64,7 +63,7 @@ class OnyxEpdBridge : EpdHardwareBridge {
                 runCatching {
                     controllerClass.getMethod("repaintEveryThing", updateModeClass)
                 }.getOrNull()
-            ReflectionHandles(controllerClass, updateModeClass, setMode, repaint)
+            ReflectionHandles(updateModeClass, setMode, repaint)
         }.getOrNull()
     }
 
@@ -115,7 +114,6 @@ class QualcommEpdBridge : EpdHardwareBridge {
     override val name: String = "qualcomm"
 
     private data class ReflectionHandles(
-        val controllerClass: Class<*>,
         val setModeMethod: Method?,
         val fullRefreshMethod: Method?,
     )
@@ -133,7 +131,7 @@ class QualcommEpdBridge : EpdHardwareBridge {
                     runCatching { clazz.getMethod("setEpdMode", Int::class.javaPrimitiveType) }.getOrNull()
                 val fullRefresh =
                     runCatching { clazz.getMethod("triggerFullRefresh") }.getOrNull()
-                ReflectionHandles(clazz, setMode, fullRefresh)
+                ReflectionHandles(setMode, fullRefresh)
             }.getOrNull()
         }
     }
