@@ -38,6 +38,8 @@ import app.akaread.util.system.roundToTwoDecimal
 import app.akaread.util.system.withUIContext
 import app.akaread.util.view.withFadeTransaction
 import eu.kanade.tachiyomi.source.model.SManga
+import kotlinx.coroutines.CancellationException
+import timber.log.Timber
 import kotlin.math.roundToInt
 
 class StatsController : BaseController<ComposeViewBinding>() {
@@ -97,8 +99,17 @@ class StatsController : BaseController<ComposeViewBinding>() {
         }
     }
 
-    private fun buildUiState(context: Context): StatsOverviewUiState {
+    private suspend fun buildUiState(context: Context): StatsOverviewUiState {
         val snapshot = presenter.loadOverviewSnapshot()
+        val readingAnalytics =
+            try {
+                presenter.loadReadingAnalyticsSummary()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e)
+                null
+            }
         val mangaDistinct = snapshot.mangaDistinct
         val mangaTracks = mangaDistinct.map { manga -> manga to (manga.id?.let { snapshot.tracksByMangaId[it] }.orEmpty()) }
         val scoresList = getScoresList(mangaTracks)
@@ -176,6 +187,7 @@ class StatsController : BaseController<ComposeViewBinding>() {
             trackersCount = snapshot.trackersCount,
             statusDistribution = statusDistribution,
             scoreDistribution = scoreDistribution,
+            readingAnalytics = readingAnalytics,
         )
     }
 

@@ -1,11 +1,24 @@
 package app.akaread.ui.setting
 
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.preference.PreferenceScreen
 import app.akaread.R
 import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Category
+import app.akaread.data.database.models.Chapter
+import app.akaread.data.database.models.LibraryManga
+import app.akaread.data.database.models.Track
 import app.akaread.data.library.LibraryUpdateJob
 import app.akaread.data.preference.ChapterSwipeAction
 import app.akaread.data.preference.DEVICE_BATTERY_NOT_LOW
@@ -20,27 +33,56 @@ import app.akaread.data.preference.MANGA_OUTSIDE_RELEASE_PERIOD
 import app.akaread.data.preference.MARK_DUPLICATE_CHAPTER_READ_EXISTING
 import app.akaread.data.preference.MARK_DUPLICATE_CHAPTER_READ_NEW
 import app.akaread.data.preference.asImmediateFlowIn
+import app.akaread.data.readinglist.CblEntry
+import app.akaread.data.readinglist.CblReadingList
+import app.akaread.data.readinglist.CblReadingListParser
+import app.akaread.data.readinglist.LibraryChapterRef
+import app.akaread.data.readinglist.LibrarySeriesRef
+import app.akaread.data.readinglist.ReadingListManager
+import app.akaread.data.track.TrackManager
 import app.akaread.di.AppGraph
 import app.akaread.ui.category.CategoryController
 import app.akaread.ui.library.LibraryGridColumns
+import app.akaread.ui.reader.ReaderActivity
 import app.akaread.ui.library.LibraryPresenter
 import app.akaread.ui.library.display.TabbedLibraryDisplaySheet
+import app.akaread.ui.library.smart.SmartCategory
+import app.akaread.ui.library.smart.SmartCategoryManager
 import app.akaread.ui.main.MainActivity
+import app.akaread.ui.manga.MangaDetailsController
 import app.akaread.ui.setting.compose.ComposeSettingsController
 import app.akaread.ui.setting.compose.librarysettings.SettingsLibraryScreen
 import app.akaread.util.system.launchIO
 import app.akaread.util.system.launchUI
+import app.akaread.util.system.toast
+import app.akaread.util.system.withUIContext
 import app.akaread.util.view.withFadeTransaction
+import kotlinx.coroutines.CancellationException
+import timber.log.Timber
+import java.io.ByteArrayOutputStream
+import java.util.UUID
 import app.akaread.data.preference.PreferenceKeys as Keys
 
 class SettingsLibraryController : ComposeSettingsController() {
     override val settingsTitleRes: Int = R.string.library
 
     private val db: DatabaseHelper = AppGraph.get().databaseHelper
+    private val readingListManager: ReadingListManager = AppGraph.get().readingListManager
+    private val smartCategoryManager: SmartCategoryManager = AppGraph.get().smartCategoryManager
+    private var activeReadingListEntryByListId by mutableStateOf<Map<String, Pair<Long, Long>>>(emptyMap())
 
     @Composable
     override fun ComposeContent() {
+        val context = LocalContext.current
         val dbCategories = remember { db.getCategories().executeAsBlocking() }
+        val readingLists by readingListManager.listsFlow.collectAsState()
+        var smartCategories by remember { mutableStateOf(smartCategoryManager.getAll()) }
+        val importCblLauncher =
+            rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri != null) {
+                    importCblFromUri(context, uri)
+                }
+            }
         SettingsLibraryScreen(
             preferences = preferences,
             dbCategories = dbCategories,
@@ -50,7 +92,195 @@ class SettingsLibraryController : ComposeSettingsController() {
             onLibraryUpdateIntervalChange = ::onLibraryUpdateIntervalChange,
             onLibraryUpdateDeviceRestrictionChange = ::onLibraryUpdateDeviceRestrictionChange,
             contentPadding = contentPaddingValues(),
+            readingLists = readingLists,
+            activeReadingListEntries = activeReadingListEntryByListId,
+            smartCategories = smartCategories,
+            onImportCblClick = { importCblLauncher.launch(arrayOf("*/*")) },
+            onRelinkReadingListsClick = { relinkAllReadingLists(context) },
+            onOpenReadingListEntry = { listId, entry -> openReadingListEntry(context, listId, entry) },
+            onOpenPreviousReadingListEntry = { listId, mangaId, chapterId ->
+                navigateReadingListEntry(context, listId, mangaId, chapterId, forward = false)
+            },
+            onOpenNextReadingListEntry = { listId, mangaId, chapterId ->
+                navigateReadingListEntry(context, listId, mangaId, chapterId, forward = true)
+            },
+            onDeleteReadingList = { list ->
+                readingListManager.deleteList(list.id)
+                activeReadingListEntryByListId = activeReadingListEntryByListId - list.id
+                context.toast("Deleted reading list \"${list.name}\"")
+            },
+            onCreateSmartCategory = { name, query ->
+                runCatching {
+                    smartCategories =
+                        smartCategoryManager.upsert(
+                            SmartCategory(
+                                id = "custom_${UUID.randomUUID()}",
+                                name = name,
+                                query = query,
+                                builtIn = false,
+                                enabled = true,
+                            ),
+                        )
+                    context.toast("Created smart category \"$name\"")
+                }.onFailure { err ->
+                    context.toast(err.message ?: "Unable to create smart category")
+                }
+            },
+            onToggleSmartCategory = { id, enabled ->
+                smartCategories = smartCategoryManager.setEnabled(id, enabled)
+            },
+            onResetSmartCategoryPresets = {
+                smartCategories = smartCategoryManager.restoreBuiltInPresets()
+                context.toast("Restored ${SmartCategoryManager.BUILT_IN_PRESETS.size} smart category presets")
+            },
         )
+    }
+
+    private fun openReadingListEntry(
+        context: Context,
+        listId: String,
+        entry: CblEntry,
+    ) {
+        val mangaId = entry.linkedMangaId
+        val chapterId = entry.linkedChapterId
+        if (mangaId == null || chapterId == null) {
+            context.toast("Entry is not linked to your library")
+            return
+        }
+        activeReadingListEntryByListId = activeReadingListEntryByListId + (listId to (mangaId to chapterId))
+        openReadingListChapter(context, mangaId, chapterId)
+    }
+
+    private fun navigateReadingListEntry(
+        context: Context,
+        listId: String,
+        currentMangaId: Long,
+        currentChapterId: Long,
+        forward: Boolean,
+    ) {
+        val target =
+            if (forward) {
+                readingListManager.resolveNextChapter(
+                    listId = listId,
+                    currentMangaId = currentMangaId,
+                    currentChapterId = currentChapterId,
+                )
+            } else {
+                readingListManager.resolvePreviousChapter(
+                    listId = listId,
+                    currentMangaId = currentMangaId,
+                    currentChapterId = currentChapterId,
+                )
+            }
+        if (target == null) {
+            context.toast(if (forward) "No next linked entry" else "No previous linked entry")
+            return
+        }
+        activeReadingListEntryByListId = activeReadingListEntryByListId + (listId to (target.mangaId to target.chapterId))
+        openReadingListChapter(context, target.mangaId, target.chapterId)
+    }
+
+    private fun openReadingListChapter(
+        context: Context,
+        mangaId: Long,
+        chapterId: Long,
+    ) {
+        viewScope.launchIO {
+            try {
+                val manga = db.getManga(mangaId).executeAsBlocking()
+                val chapter = manga?.let { db.getChapter(chapterId).executeAsBlocking() }
+                withUIContext {
+                    val hostActivity = activity
+                    when {
+                        manga != null && chapter != null && hostActivity != null ->
+                            hostActivity.startActivity(ReaderActivity.newIntent(hostActivity, manga, chapter))
+                        manga != null ->
+                            hostRouter.pushController(MangaDetailsController(manga).withFadeTransaction())
+                        else ->
+                            context.toast("Series is no longer in your library")
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to open reading list entry mangaId=$mangaId chapterId=$chapterId")
+                withUIContext {
+                    context.toast("Unable to open series")
+                }
+            }
+        }
+    }
+
+    private fun importCblFromUri(
+        context: Context,
+        uri: Uri,
+    ) {
+        viewScope.launchIO {
+            try {
+                val raw = readDocumentText(context, uri)
+                val formatHint = resolveDisplayName(context, uri)
+                val libraryMangas = db.getLibraryMangas().executeAsBlocking()
+                val mangaIds = libraryMangas.mapNotNull { it.id }.distinct()
+                val chapters =
+                    if (mangaIds.isEmpty()) {
+                        emptyList()
+                    } else {
+                        db.getChapters(mangaIds).executeAsBlocking()
+                    }
+                val tracks = db.getTracks().executeAsBlocking()
+                val summary =
+                    importAndRelinkCblReadingList(
+                        raw = raw,
+                        formatHint = formatHint,
+                        readingListManager = readingListManager,
+                        libraryMangas = libraryMangas,
+                        chapters = chapters,
+                        tracks = tracks,
+                    )
+                withUIContext {
+                    context.toast(
+                        "Imported \"${summary.list.name}\" (${summary.newlyLinkedCount} linked, ${summary.remainingGhostCount} unlinked)",
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to import CBL reading list")
+                withUIContext {
+                    context.toast("Failed to import reading list: ${e.message ?: "invalid file"}")
+                }
+            }
+        }
+    }
+
+    private fun relinkAllReadingLists(context: Context) {
+        viewScope.launchIO {
+            try {
+                val libraryMangas = db.getLibraryMangas().executeAsBlocking()
+                val mangaIds = libraryMangas.mapNotNull { it.id }.distinct()
+                val chapters =
+                    if (mangaIds.isEmpty()) {
+                        emptyList()
+                    } else {
+                        db.getChapters(mangaIds).executeAsBlocking()
+                    }
+                val tracks = db.getTracks().executeAsBlocking()
+                val (seriesCatalog, chapterRefs) = buildLibraryReadingListCatalog(libraryMangas, chapters, tracks)
+                val results = readingListManager.relinkAllGhosts(seriesCatalog, chapterRefs)
+                val newlyLinked = results.sumOf { it.newlyLinkedCount }
+                val remainingGhosts = results.sumOf { it.remainingGhostCount }
+                withUIContext {
+                    context.toast("Relinked $newlyLinked entries ($remainingGhosts unlinked)")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to relink reading lists")
+                withUIContext {
+                    context.toast("Failed to relink reading lists: ${e.message ?: "unexpected error"}")
+                }
+            }
+        }
     }
 
     private fun onSearchSuggestionsChange(enabled: Boolean) {
@@ -218,6 +448,28 @@ class SettingsLibraryController : ComposeSettingsController() {
             }
 
             preferenceCategory {
+                title = "Reading Lists & Smart Categories"
+                preference {
+                    key = "reading_lists_manage"
+                    isPersistent = false
+                    title = "Reading lists"
+                    summary = "Browse, open, and manage saved CBL reading lists"
+                }
+                preference {
+                    key = "reading_lists_import_cbl"
+                    isPersistent = false
+                    title = "Import CBL reading list"
+                    summary = "Import a .cbl reading list and link entries to your library"
+                }
+                preference {
+                    key = "smart_categories_manage"
+                    isPersistent = false
+                    title = "Smart categories"
+                    summary = "Manage query-based smart category rules and presets"
+                }
+            }
+
+            preferenceCategory {
                 titleRes = R.string.global_updates
                 intListPreference(activity) {
                     key = Keys.libraryUpdateInterval
@@ -303,4 +555,125 @@ class SettingsLibraryController : ComposeSettingsController() {
                 }
             }
         }
+}
+
+private const val MAX_CBL_DOCUMENT_BYTES = 10 * 1024 * 1024
+
+private fun readDocumentText(
+    context: Context,
+    uri: Uri,
+): String =
+    context.contentResolver.openInputStream(uri)?.use { stream ->
+        val out = ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val read = stream.read(buffer)
+            if (read <= 0) break
+            total += read
+            if (total > MAX_CBL_DOCUMENT_BYTES) {
+                error("File exceeds ${MAX_CBL_DOCUMENT_BYTES / (1024 * 1024)} MB limit")
+            }
+            out.write(buffer, 0, read)
+        }
+        out.toByteArray().toString(Charsets.UTF_8)
+    } ?: error("Unable to read selected file")
+
+private fun resolveDisplayName(
+    context: Context,
+    uri: Uri,
+): String? =
+    runCatching {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (index >= 0) cursor.getString(index) else null
+            } else {
+                null
+            }
+        }
+    }.getOrNull() ?: uri.lastPathSegment
+
+private fun trackerKeyForSyncId(syncId: Int): String? =
+    when (syncId) {
+        TrackManager.MYANIMELIST -> "myanimelist"
+        TrackManager.ANILIST -> "anilist"
+        TrackManager.KITSU -> "kitsu"
+        TrackManager.SHIKIMORI -> "shikimori"
+        TrackManager.BANGUMI -> "bangumi"
+        TrackManager.KOMGA -> "komga"
+        TrackManager.MANGA_UPDATES -> "mangaupdates"
+        TrackManager.KAVITA -> "kavita"
+        TrackManager.SUWAYOMI -> "suwayomi"
+        TrackManager.HIKKA -> "hikka"
+        TrackManager.MANGABAKA -> "mangabaka"
+        TrackManager.COMICK -> "comick"
+        TrackManager.YAMTRACK -> "yamtrack"
+        else -> null
+    }
+
+internal data class CblImportSummary(
+    val list: CblReadingList,
+    val newlyLinkedCount: Int,
+    val remainingGhostCount: Int,
+)
+
+internal fun buildLibraryReadingListCatalog(
+    libraryMangas: List<LibraryManga>,
+    chapters: List<Chapter>,
+    tracks: List<Track> = emptyList(),
+): Pair<List<LibrarySeriesRef>, List<LibraryChapterRef>> {
+    val distinctMangas = libraryMangas.distinctBy { it.id }
+    val tracksByMangaId = tracks.groupBy { it.manga_id }
+    val seriesCatalog =
+        distinctMangas.mapNotNull { manga ->
+            val mangaId = manga.id ?: return@mapNotNull null
+            val trackerIds =
+                tracksByMangaId[mangaId]
+                    .orEmpty()
+                    .mapNotNull { track ->
+                        val key = trackerKeyForSyncId(track.sync_id) ?: return@mapNotNull null
+                        val mediaId = track.media_id.takeIf { it > 0L } ?: return@mapNotNull null
+                        key to mediaId.toString()
+                    }.toMap()
+            LibrarySeriesRef(
+                mangaId = mangaId,
+                title = manga.title,
+                altTitles = manga.altTitles,
+                trackerIds = trackerIds,
+            )
+        }
+    val chapterRefs =
+        chapters.mapNotNull { chapter ->
+            val chapterId = chapter.id ?: return@mapNotNull null
+            val mangaId = chapter.manga_id ?: return@mapNotNull null
+            LibraryChapterRef(
+                chapterId = chapterId,
+                mangaId = mangaId,
+                chapterNumber = chapter.chapter_number,
+                name = chapter.name,
+                read = chapter.read,
+            )
+        }
+    return seriesCatalog to chapterRefs
+}
+
+internal fun importAndRelinkCblReadingList(
+    raw: String,
+    formatHint: String?,
+    readingListManager: ReadingListManager,
+    libraryMangas: List<LibraryManga>,
+    chapters: List<Chapter>,
+    tracks: List<Track> = emptyList(),
+): CblImportSummary {
+    val parsed = CblReadingListParser.parse(raw, formatHint)
+    val saved = readingListManager.saveList(parsed)
+    val (seriesCatalog, chapterRefs) = buildLibraryReadingListCatalog(libraryMangas, chapters, tracks)
+    val relinked = readingListManager.relinkGhosts(saved.id, seriesCatalog, chapterRefs)
+    val finalList = relinked?.updatedList ?: saved
+    return CblImportSummary(
+        list = finalList,
+        newlyLinkedCount = relinked?.newlyLinkedCount ?: 0,
+        remainingGhostCount = relinked?.remainingGhostCount ?: finalList.ghostCount,
+    )
 }

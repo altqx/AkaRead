@@ -9,6 +9,11 @@ import app.akaread.data.metadata.COMIC_INFO_FILE
 import app.akaread.data.metadata.ComicInfo
 import app.akaread.data.metadata.ComicInfoPublishingStatus
 import app.akaread.data.metadata.copyFromComicInfo
+import app.akaread.data.readinglist.MetronInfoParser
+import app.akaread.data.readinglist.childElements
+import app.akaread.data.readinglist.firstChildElement
+import app.akaread.data.readinglist.firstChildText
+import app.akaread.data.readinglist.parseSecureXmlDocument
 import app.akaread.data.storage.StorageManager
 import eu.kanade.tachiyomi.source.model.Filter
 import eu.kanade.tachiyomi.source.model.FilterList
@@ -292,6 +297,13 @@ class LocalSource(
             findRootComicInfoFile(mangaDirs)?.let { file ->
                 runCatching { file.inputStream().use { ComicInfo.parse(it) } }.getOrNull()?.language?.let { return it }
             }
+            findRootMetronInfoFile(mangaDirs)?.let { file ->
+                runCatching { file.readBytes() }
+                    .getOrNull()
+                    ?.let { bytes -> runCatching { parseMetronMetadata(bytes) }.getOrNull() }
+                    ?.language
+                    ?.let { return it }
+            }
             findLegacyJsonEntry(mangaDirs)?.let { (_, file) ->
                 runCatching { file.inputStream().use { json.decodeFromStream<MangaJson>(it) } }.getOrNull()?.lang?.let { return it }
             }
@@ -304,12 +316,14 @@ class LocalSource(
             json: Json = defaultJson,
             readChapterComicInfo: (File) -> ByteArray? = { readChapterComicInfoBytes(it, manga.url) },
             onLanguage: (String) -> Unit = {},
+            readChapterMetronInfo: (File) -> ByteArray? = { readChapterMetronInfoBytes(it, manga.url) },
         ): SManga {
             val mangaDirs = baseDirs.mapNotNull { resolveSafeChild(it, manga.url) }.filter { it.isDirectory }
             if (mangaDirs.isEmpty()) return manga
 
             val noXmlFiles = findNoXmlFiles(mangaDirs)
             val rootComicInfo = findRootComicInfoFile(mangaDirs)
+            val rootMetronInfo = findRootMetronInfoFile(mangaDirs)
             if (rootComicInfo != null) {
                 val comicInfo =
                     runCatching { rootComicInfo.inputStream().use { ComicInfo.parse(it) } }
@@ -318,9 +332,56 @@ class LocalSource(
                 if (comicInfo != null) {
                     noXmlFiles.forEach(File::delete)
                     comicInfo.language?.let(onLanguage)
-                    return manga.copyWithComicInfo(comicInfo)
+                    val updated = manga.copyWithComicInfo(comicInfo)
+                    if (rootMetronInfo != null) {
+                        val metronBytes =
+                            runCatching { rootMetronInfo.readBytes() }
+                                .onFailure { Timber.e(it, "Failed to read ${MetronInfoParser.METRON_INFO_FILE} for ${manga.title}") }
+                                .getOrNull()
+                        if (metronBytes != null) {
+                            val metron =
+                                runCatching { parseMetronMetadata(metronBytes) }
+                                    .onFailure { Timber.e(it, "Failed to parse ${MetronInfoParser.METRON_INFO_FILE} for ${manga.title}") }
+                                    .getOrNull()
+                            if (metron != null) {
+                                applyMetronMetadata(
+                                    target = updated,
+                                    metron = metron,
+                                    overwriteExisting = false,
+                                    allowTitleFallback = comicInfo.series.isNullOrBlank(),
+                                )
+                                if (comicInfo.language == null) {
+                                    metron.language?.let(onLanguage)
+                                }
+                            } else {
+                                Timber.w("Failed to parse ${MetronInfoParser.METRON_INFO_FILE} for ${manga.title}")
+                            }
+                        }
+                    }
+                    return updated
                 }
-                return manga
+                if (rootMetronInfo == null) {
+                    return manga
+                }
+            }
+
+            if (rootMetronInfo != null) {
+                val metronBytes =
+                    runCatching { rootMetronInfo.readBytes() }
+                        .onFailure { Timber.e(it, "Failed to read ${MetronInfoParser.METRON_INFO_FILE} for ${manga.title}") }
+                        .getOrNull()
+                if (metronBytes != null) {
+                    val metron =
+                        runCatching { parseMetronMetadata(metronBytes) }
+                            .onFailure { Timber.e(it, "Failed to parse ${MetronInfoParser.METRON_INFO_FILE} for ${manga.title}") }
+                            .getOrNull()
+                    if (metron != null) {
+                        noXmlFiles.forEach(File::delete)
+                        metron.language?.let(onLanguage)
+                        return manga.copyWithMetronMetadata(metron)
+                    }
+                    Timber.w("Failed to parse ${MetronInfoParser.METRON_INFO_FILE} for ${manga.title}")
+                }
             }
 
             findLegacyJsonEntry(mangaDirs)?.let { (dir, jsonFile) ->
@@ -363,19 +424,56 @@ class LocalSource(
                     }
             var hadReadFailure = false
             for (chapterFile in chapterFiles) {
-                val bytes =
+                val comicBytes =
                     runCatching { readChapterComicInfo(chapterFile) }
                         .onFailure {
                             hadReadFailure = true
                             Timber.e(it, "Failed to read $COMIC_INFO_FILE from ${chapterFile.name}")
                         }.getOrNull()
-                        ?: continue
-                val comicInfo = ComicInfo.parse(bytes.inputStream()) ?: continue
-                val targetDir = chapterFile.parentFile ?: mangaDirs.first()
-                runCatching { writeBytesSafely(File(targetDir, COMIC_INFO_FILE), bytes) }
-                    .onFailure { Timber.e(it, "Failed to write extracted $COMIC_INFO_FILE for ${manga.title}") }
-                comicInfo.language?.let(onLanguage)
-                return manga.copyWithComicInfo(comicInfo)
+                val comicInfo =
+                    comicBytes?.let {
+                        runCatching { ComicInfo.parse(it.inputStream()) }
+                            .onFailure { Timber.e(it, "Failed to parse $COMIC_INFO_FILE from ${chapterFile.name}") }
+                            .getOrNull()
+                    }
+
+                val metronBytes =
+                    runCatching { readChapterMetronInfo(chapterFile) }
+                        .onFailure { Timber.e(it, "Failed to read ${MetronInfoParser.METRON_INFO_FILE} from ${chapterFile.name}") }
+                        .getOrNull()
+                val metron =
+                    metronBytes?.let {
+                        runCatching { parseMetronMetadata(it) }
+                            .onFailure { Timber.e(it, "Failed to parse ${MetronInfoParser.METRON_INFO_FILE} from ${chapterFile.name}") }
+                            .getOrNull()
+                    }
+
+                if (comicInfo != null && comicBytes != null) {
+                    val targetDir = chapterFile.parentFile ?: mangaDirs.first()
+                    runCatching { writeBytesSafely(File(targetDir, COMIC_INFO_FILE), comicBytes) }
+                        .onFailure { Timber.e(it, "Failed to write extracted $COMIC_INFO_FILE for ${manga.title}") }
+                    val updated = manga.copyWithComicInfo(comicInfo)
+                    if (metron != null && metronBytes != null) {
+                        runCatching { writeBytesSafely(File(targetDir, MetronInfoParser.METRON_INFO_FILE), metronBytes) }
+                            .onFailure { Timber.e(it, "Failed to write extracted ${MetronInfoParser.METRON_INFO_FILE} for ${manga.title}") }
+                        applyMetronMetadata(
+                            target = updated,
+                            metron = metron,
+                            overwriteExisting = false,
+                            allowTitleFallback = comicInfo.series.isNullOrBlank(),
+                        )
+                    }
+                    (comicInfo.language ?: metron?.language)?.let(onLanguage)
+                    return updated
+                }
+
+                if (metron != null && metronBytes != null) {
+                    val targetDir = chapterFile.parentFile ?: mangaDirs.first()
+                    runCatching { writeBytesSafely(File(targetDir, MetronInfoParser.METRON_INFO_FILE), metronBytes) }
+                        .onFailure { Timber.e(it, "Failed to write extracted ${MetronInfoParser.METRON_INFO_FILE} for ${manga.title}") }
+                    metron.language?.let(onLanguage)
+                    return manga.copyWithMetronMetadata(metron)
+                }
             }
 
             if (chapterFiles.isNotEmpty() && !hadReadFailure) {
@@ -479,6 +577,249 @@ class LocalSource(
                 .asSequence()
                 .flatMap { it.listFiles().orEmpty().asSequence() }
                 .firstOrNull { it.isFile && it.name.equals(COMIC_INFO_FILE, ignoreCase = true) }
+
+        private fun findRootMetronInfoFile(mangaDirs: List<File>): File? =
+            mangaDirs
+                .asSequence()
+                .flatMap { it.listFiles().orEmpty().asSequence() }
+                .firstOrNull {
+                    it.isFile &&
+                        it.length() <= MAX_COMIC_INFO_BYTES &&
+                        it.name.equals(MetronInfoParser.METRON_INFO_FILE, ignoreCase = true)
+                }
+
+        private fun readChapterMetronInfoBytes(
+            chapterFile: File,
+            seriesUrl: String? = null,
+        ): ByteArray? =
+            when (val format = resolveFormat(chapterFile)) {
+                is Format.Directory ->
+                    format.file
+                        .listFiles()
+                        ?.firstOrNull { it.isFile && it.name.equals(MetronInfoParser.METRON_INFO_FILE, ignoreCase = true) }
+                        ?.takeIf { it.length() <= MAX_COMIC_INFO_BYTES }
+                        ?.inputStream()
+                        ?.use { it.readBytesCapped() }
+                is Format.Archive -> {
+                    if (format.file.length() == 0L) return null
+                    val passphrases = vaultPassphrasesFor(format.file, seriesUrl)
+                    try {
+                        format.file.archiveReader(passphrases = passphrases).use { reader ->
+                            val entryName =
+                                reader.useEntries { entries ->
+                                    entries
+                                        .firstOrNull { entry ->
+                                            entry.isFile &&
+                                                !ArchiveFormat.isHiddenEntry(entry.name) &&
+                                                entry.name
+                                                    .substringAfterLast('/')
+                                                    .substringAfterLast('\\')
+                                                    .equals(MetronInfoParser.METRON_INFO_FILE, ignoreCase = true)
+                                        }?.name
+                                }
+                            entryName?.let { name -> reader.getInputStream(name)?.use { it.readBytesCapped() } }
+                        }
+                    } catch (_: EncryptedArchiveException) {
+                        null
+                    } catch (_: Exception) {
+                        null
+                    } finally {
+                        passphrases.forEach { it.fill('\u0000') }
+                    }
+                }
+                is Format.Epub -> {
+                    if (format.file.length() == 0L) return null
+                    runCatching {
+                        EpubFile(format.file).use { epub ->
+                            epub.getEntry(MetronInfoParser.METRON_INFO_FILE)?.let { entry ->
+                                epub.getInputStream(entry).use { it.readBytesCapped() }
+                            }
+                        }
+                    }.getOrNull()
+                }
+                is Format.Pdf, null -> null
+            }
+
+        private data class ParsedMetronMetadata(
+            val title: String?,
+            val description: String?,
+            val genres: List<String>,
+            val authors: List<String>,
+            val artists: List<String>,
+            val status: Int?,
+            val language: String?,
+        )
+
+        internal fun applyMetronInfoBytes(
+            target: SManga,
+            bytes: ByteArray,
+            overwriteExisting: Boolean,
+        ): Boolean {
+            val parsed = parseMetronMetadata(bytes) ?: return false
+            applyMetronMetadata(target, parsed, overwriteExisting)
+            return true
+        }
+
+        private fun parseMetronMetadata(bytes: ByteArray): ParsedMetronMetadata? {
+            val metronInfo = MetronInfoParser.parse(bytes.inputStream()) ?: return null
+            val root =
+                runCatching { parseSecureXmlDocument(bytes.inputStream()).documentElement }
+                    .getOrNull()
+                    ?: return ParsedMetronMetadata(
+                        title = metronInfo.seriesName,
+                        description = null,
+                        genres = emptyList(),
+                        authors = emptyList(),
+                        artists = emptyList(),
+                        status = null,
+                        language = null,
+                    )
+
+            val seriesElement = root.firstChildElement("Series")
+            val description =
+                root.firstChildText("Summary")
+                    ?: root.firstChildText("Description")
+                    ?: seriesElement?.firstChildText("Summary")
+
+            val genres = linkedSetOf<String>()
+            root.firstChildElement("Genres")?.childElements("Genre")?.forEach { elem ->
+                elem.textContent?.trim()?.takeIf { it.isNotEmpty() }?.let { genres += it }
+            }
+            root.firstChildElement("Tags")?.childElements("Tag")?.forEach { elem ->
+                elem.textContent?.trim()?.takeIf { it.isNotEmpty() }?.let { genres += it }
+            }
+            root.firstChildText("Genre")?.split(',')?.forEach { token ->
+                token.trim().takeIf { it.isNotEmpty() }?.let { genres += it }
+            }
+
+            val authors = linkedSetOf<String>()
+            val artists = linkedSetOf<String>()
+            val unroledCreators = linkedSetOf<String>()
+            root.firstChildElement("Credits")?.childElements("Credit")?.forEach { creditElem ->
+                val creator = creditElem.firstChildText("Creator") ?: return@forEach
+                val roles =
+                    creditElem
+                        .firstChildElement("Roles")
+                        ?.childElements("Role")
+                        ?.mapNotNull { it.textContent?.trim()?.lowercase(Locale.ROOT)?.takeIf(String::isNotEmpty) }
+                        .orEmpty()
+                if (roles.isEmpty()) {
+                    unroledCreators += creator
+                } else {
+                    var matched = false
+                    for (role in roles) {
+                        if (role in METRON_WRITER_ROLES) {
+                            authors += creator
+                            matched = true
+                        }
+                        if (role in METRON_ARTIST_ROLES) {
+                            artists += creator
+                            matched = true
+                        }
+                    }
+                    if (!matched) {
+                        unroledCreators += creator
+                    }
+                }
+            }
+            if (authors.isEmpty()) {
+                root.firstChildText("Writer")?.let { authors += it }
+                root.firstChildText("Author")?.let { authors += it }
+            }
+            if (artists.isEmpty()) {
+                root.firstChildText("Artist")?.let { artists += it }
+                root.firstChildText("Penciller")?.let { artists += it }
+            }
+            if (authors.isEmpty() && unroledCreators.isNotEmpty()) {
+                authors += unroledCreators
+            }
+
+            val rawStatus = root.firstChildText("Status") ?: seriesElement?.firstChildText("Status")
+            val status = parseMetronStatus(rawStatus)
+            val language =
+                normalizeLanguage(
+                    seriesElement?.firstChildText("Language")
+                        ?: root.firstChildText("Language")
+                        ?: root.firstChildText("LanguageISO"),
+                )
+
+            return ParsedMetronMetadata(
+                title = metronInfo.seriesName,
+                description = description,
+                genres = genres.toList(),
+                authors = authors.toList(),
+                artists = artists.toList(),
+                status = status,
+                language = language,
+            )
+        }
+
+        private fun parseMetronStatus(raw: String?): Int? {
+            val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            val mapped = ComicInfoPublishingStatus.toSMangaValue(trimmed)
+            if (mapped != SManga.UNKNOWN || trimmed.equals("unknown", ignoreCase = true)) {
+                return mapped
+            }
+            return when (trimmed.lowercase(Locale.ROOT)) {
+                "continuing" -> SManga.ONGOING
+                "ended", "finished", "complete" -> SManga.COMPLETED
+                "hiatus" -> SManga.ON_HIATUS
+                "abandoned", "canceled" -> SManga.CANCELLED
+                else -> null
+            }
+        }
+
+        private fun applyMetronMetadata(
+            target: SManga,
+            metron: ParsedMetronMetadata,
+            overwriteExisting: Boolean,
+            allowTitleFallback: Boolean = false,
+        ) {
+            if (!metron.title.isNullOrBlank() && (overwriteExisting || allowTitleFallback || target.title.isBlank())) {
+                target.title = metron.title
+            }
+            if (!metron.description.isNullOrBlank() && (overwriteExisting || target.description.isNullOrBlank())) {
+                target.description = metron.description
+            }
+            if (metron.authors.isNotEmpty() && (overwriteExisting || target.author.isNullOrBlank())) {
+                target.author = metron.authors.joinToString(", ")
+            }
+            if (metron.artists.isNotEmpty() && (overwriteExisting || target.artist.isNullOrBlank())) {
+                target.artist = metron.artists.joinToString(", ")
+            }
+            if (metron.genres.isNotEmpty()) {
+                if (overwriteExisting || target.genre.isNullOrBlank()) {
+                    target.genre = metron.genres.joinToString(", ")
+                } else {
+                    val existing =
+                        target.genre
+                            .orEmpty()
+                            .split(',')
+                            .map { it.trim() }
+                            .filter { it.isNotEmpty() }
+                    target.genre = (existing + metron.genres).distinct().joinToString(", ")
+                }
+            }
+            if (metron.status != null && (overwriteExisting || target.status == SManga.UNKNOWN)) {
+                target.status = metron.status
+            }
+        }
+
+        private fun SManga.copyWithMetronMetadata(metron: ParsedMetronMetadata): SManga =
+            SManga.create().apply {
+                url = this@copyWithMetronMetadata.url
+                title = this@copyWithMetronMetadata.title
+                author = this@copyWithMetronMetadata.author
+                artist = this@copyWithMetronMetadata.artist
+                description = this@copyWithMetronMetadata.description
+                genre = this@copyWithMetronMetadata.genre
+                status = this@copyWithMetronMetadata.status
+                thumbnail_url = this@copyWithMetronMetadata.thumbnail_url
+                applyMetronMetadata(this, metron, overwriteExisting = true)
+            }
+
+        private val METRON_WRITER_ROLES = setOf("writer", "story", "script", "author", "plotter")
+        private val METRON_ARTIST_ROLES = setOf("artist", "penciller", "penciler", "inker", "illustrator", "colorist", "cover", "art")
 
         private fun findNoXmlFiles(mangaDirs: List<File>): List<File> =
             mangaDirs

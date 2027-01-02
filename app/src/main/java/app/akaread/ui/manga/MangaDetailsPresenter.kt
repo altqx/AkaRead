@@ -45,6 +45,9 @@ import app.akaread.data.merged.MergedSeriesManager
 import app.akaread.util.chapter.ChapterFilter
 import app.akaread.util.chapter.ChapterSort
 import app.akaread.util.chapter.ChapterUtil
+import app.akaread.util.chapter.VolumeGroupingEngine
+import app.akaread.util.chapter.VolumeSection
+import app.akaread.util.chapter.VolumeTrackerProgress
 import app.akaread.util.chapter.isRestricted
 import kotlinx.coroutines.CancellationException
 import app.akaread.util.chapter.syncChaptersWithSource
@@ -126,6 +129,8 @@ class MangaDetailsPresenter(
         val visible: List<ChapterItem>,
         val chaptersById: Map<Long, ChapterItem>,
         val missing: List<ChapterGap>,
+        val volumeSections: List<VolumeSection<ChapterItem>>,
+        val volumeTrackerProgress: VolumeTrackerProgress,
     )
 
     private data class ChapterFilterFlags(
@@ -148,11 +153,15 @@ class MangaDetailsPresenter(
             } else {
                 emptyList()
             }
+        val volumeSections = groupChapterItemsByVolume(visible, ascending = !sortDesc)
+        val volumeTrackerProgress = computeSeriesVolumeTrackerProgress(sourceChapters.map { it.chapter })
         return ChapterFilterSnapshot(
             selectedLanguages = selectedLanguages,
             visible = visible,
             chaptersById = indexChaptersById(visible),
             missing = missing,
+            volumeSections = volumeSections,
+            volumeTrackerProgress = volumeTrackerProgress,
         )
     }
 
@@ -174,6 +183,8 @@ class MangaDetailsPresenter(
         chaptersById = resolved.chaptersById
         chapters = resolved.visible
         missingChapters = resolved.missing
+        volumeSections = resolved.volumeSections
+        volumeTrackerProgress = resolved.volumeTrackerProgress
         return resolved.visible
     }
 
@@ -217,6 +228,17 @@ class MangaDetailsPresenter(
     @Volatile
     var allChapters: List<ChapterItem> = emptyList()
         private set
+
+    @Volatile
+    var volumeSections: List<VolumeSection<ChapterItem>> = emptyList()
+        private set
+
+    @Volatile
+    var volumeTrackerProgress: VolumeTrackerProgress = VolumeTrackerProgress(0, emptyList(), 0)
+        private set
+
+    val highestCompletedVolume: Int
+        get() = volumeTrackerProgress.highestCompletedVolume
 
     val headerItem by lazy {
         MangaHeaderItem(
@@ -336,11 +358,15 @@ class MangaDetailsPresenter(
                 availableLanguages.mapTo(mutableSetOf()) { it.replace('_', '-').lowercase(Locale.ROOT) }
             val showMissingWarnings = preferences.showChapterMissingWarnings().get()
             val sortDesc = sortDescending()
-            val computedScrollType =
-                if (isLockedFromSearch) scrollType else computeScrollType(loadedChapters)
             val initialFilteredSelected = filterSelectedLanguages(selectedChapterLanguages, availableNormalized)
             val initialSnapshot =
                 buildChapterFilterSnapshot(loadedChapters, initialFilteredSelected, showMissingWarnings, sortDesc)
+            val computedScrollType =
+                if (isLockedFromSearch) {
+                    scrollType
+                } else {
+                    computeScrollType(loadedChapters, initialSnapshot.volumeTrackerProgress)
+                }
 
             withContext(Dispatchers.Main.immediate) {
                 val filteredSelected = filterSelectedLanguages(selectedChapterLanguages, availableNormalized)
@@ -366,10 +392,14 @@ class MangaDetailsPresenter(
             setDownloadedChapters(currentChapters)
             val showMissingWarnings = preferences.showChapterMissingWarnings().get()
             val sortDesc = sortDescending()
-            val computedScrollType =
-                if (isLockedFromSearch) scrollType else computeScrollType(currentChapters)
             val initialSnapshot =
                 buildChapterFilterSnapshot(currentChapters, selectedChapterLanguages, showMissingWarnings, sortDesc)
+            val computedScrollType =
+                if (isLockedFromSearch) {
+                    scrollType
+                } else {
+                    computeScrollType(currentChapters, initialSnapshot.volumeTrackerProgress)
+                }
 
             withContext(Dispatchers.Main.immediate) {
                 commitChapterFilterSnapshot(
@@ -466,13 +496,48 @@ class MangaDetailsPresenter(
             }
     }
 
-    private fun computeScrollType(chapters: List<ChapterItem>): Int =
-        when {
-            ChapterUtil.hasMultipleVolumes(chapters) -> MULTIPLE_VOLUMES
-            ChapterUtil.hasMultipleSeasons(chapters) -> MULTIPLE_SEASONS
-            ChapterUtil.hasTensOfChapters(chapters) -> TENS_OF_CHAPTERS
-            else -> 0
+    private fun computeScrollType(
+        chapters: List<ChapterItem>,
+        volumeProgress: VolumeTrackerProgress = computeSeriesVolumeTrackerProgress(chapters.map { it.chapter }),
+    ): Int = resolveChapterScrollType(chapters, volumeProgress)
+
+    fun hasVolumeGroupings(): Boolean = volumeSections.any { it.volumeNumber != null }
+
+    fun chapterVolumeNumber(chapter: Chapter): Int? = resolveChapterVolumeNumber(chapter)
+
+    fun groupVisibleChaptersByVolume(
+        ascending: Boolean = !sortDescending(),
+    ): List<VolumeSection<ChapterItem>> = groupChapterItemsByVolume(chapters, ascending = ascending)
+
+    fun groupAllChaptersByVolume(
+        ascending: Boolean = !sortDescending(),
+    ): List<VolumeSection<Chapter>> = groupChaptersByVolume(allChapters.map { it.chapter }, ascending = ascending)
+
+    fun computeVolumeTrackerProgress(
+        chapters: List<Chapter> = allChapters.map { it.chapter },
+    ): VolumeTrackerProgress = computeSeriesVolumeTrackerProgress(chapters)
+
+    private suspend fun refreshVolumeSummary() {
+        val currentVisible = chapters
+        val currentAll = allChapters
+        val ascending = !sortDescending()
+        val computedSections = groupChapterItemsByVolume(currentVisible, ascending = ascending)
+        val computedProgress = computeSeriesVolumeTrackerProgress(currentAll.map { it.chapter })
+        withContext(Dispatchers.Main.immediate) {
+            volumeSections =
+                if (chapters === currentVisible) {
+                    computedSections
+                } else {
+                    groupChapterItemsByVolume(chapters, ascending = !sortDescending())
+                }
+            volumeTrackerProgress =
+                if (allChapters === currentAll) {
+                    computedProgress
+                } else {
+                    computeSeriesVolumeTrackerProgress(allChapters.map { it.chapter })
+                }
         }
+    }
 
     /**
      * Returns the next unread chapter or null if everything is read.
@@ -914,6 +979,9 @@ class MangaDetailsPresenter(
     }
 
     suspend fun handleTrackOnMarkRead(selectedChapters: List<ChapterItem>) {
+        if (allChapters.isNotEmpty()) {
+            volumeTrackerProgress = computeSeriesVolumeTrackerProgress(allChapters.map { it.chapter })
+        }
         val latestReadChapter = selectedChapters.maxByOrNull { it.chapter_number }?.chapter ?: return
         when (preferences.autoUpdateTrackOnMarkRead().get()) {
             AutoTrackState.NEVER -> return
@@ -1066,8 +1134,6 @@ class MangaDetailsPresenter(
 
     private fun applyChapterFiltersAndNotify() {
         val currentChapters = allChapters
-        val computedScrollType =
-            if (isLockedFromSearch) scrollType else computeScrollType(currentChapters)
         val snapshot =
             buildChapterFilterSnapshot(
                 sourceChapters = currentChapters,
@@ -1075,10 +1141,18 @@ class MangaDetailsPresenter(
                 showMissingWarnings = preferences.showChapterMissingWarnings().get(),
                 sortDesc = sortDescending(),
             )
+        val computedScrollType =
+            if (isLockedFromSearch) {
+                scrollType
+            } else {
+                computeScrollType(currentChapters, snapshot.volumeTrackerProgress)
+            }
         scrollType = computedScrollType
         chaptersById = snapshot.chaptersById
         chapters = snapshot.visible
         missingChapters = snapshot.missing
+        volumeSections = snapshot.volumeSections
+        volumeTrackerProgress = snapshot.volumeTrackerProgress
         view?.updateChapters(snapshot.visible)
     }
 
@@ -1469,14 +1543,19 @@ class MangaDetailsPresenter(
                                     db.insertTrack(trackItem).executeAsBlocking()
                                     if (item.service is EnhancedTrackService || preferences.twowaySyncTracking()) {
                                         syncChaptersWithTrackServiceTwoWay(db, chapters, trackItem, item.service)
+                                        true
+                                    } else {
+                                        false
                                     }
-                                    trackItem
                                 } else {
-                                    item.track
+                                    false
                                 }
                             }
                         }
-                asyncList.awaitAll()
+                val syncedChapters = asyncList.awaitAll().any { it }
+                if (syncedChapters) {
+                    refreshVolumeSummary()
+                }
                 fetchTracks()
             }
         }
@@ -1519,6 +1598,7 @@ class MangaDetailsPresenter(
                         trackError(e)
                         null
                     }
+                var syncedChapters = false
                 if (binding != null) {
                     withContext(Dispatchers.IO) {
                         val result = db.insertTrack(binding).executeAsBlocking()
@@ -1526,8 +1606,12 @@ class MangaDetailsPresenter(
 
                         if (service is EnhancedTrackService || preferences.twowaySyncTracking()) {
                             syncChaptersWithTrackServiceTwoWay(db, chapters, binding, service)
+                            syncedChapters = true
                         }
                     }
+                }
+                if (syncedChapters) {
+                    refreshVolumeSummary()
                 }
                 fetchTracks()
             }
@@ -1690,3 +1774,65 @@ internal fun filterRemovedDownloadedChapters(
     if (removedIds.isEmpty()) return emptyList()
     return visibleChapters.filter { it.id != null && it.id in removedIds && it.isDownloaded }
 }
+
+internal fun resolveChapterVolumeNumber(chapter: Chapter): Int? {
+    val explicitVolume =
+        chapter.volume
+            ?.trim()
+            ?.takeIf(String::isNotEmpty)
+            ?.let { raw ->
+                raw.toIntOrNull()
+                    ?: raw.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }?.toInt()
+                    ?: VolumeGroupingEngine.parseVolumeNumber(raw)
+            }
+    return VolumeGroupingEngine.parseVolumeNumber(
+        chapterName = chapter.name,
+        explicitVolume = explicitVolume,
+    )
+}
+
+internal fun groupChapterItemsByVolume(
+    chapters: List<ChapterItem>,
+    ascending: Boolean = true,
+    ungroupedLabel: String = "Ungrouped",
+    volumeLabel: (Int) -> String = { "Volume $it" },
+): List<VolumeSection<ChapterItem>> =
+    VolumeGroupingEngine.groupItems(
+        items = chapters,
+        ascending = ascending,
+        ungroupedLabel = ungroupedLabel,
+        volumeLabel = volumeLabel,
+        volumeExtractor = { resolveChapterVolumeNumber(it.chapter) },
+        isRead = { it.read },
+    )
+
+internal fun groupChaptersByVolume(
+    chapters: List<Chapter>,
+    ascending: Boolean = true,
+    ungroupedLabel: String = "Ungrouped",
+    volumeLabel: (Int) -> String = { "Volume $it" },
+): List<VolumeSection<Chapter>> =
+    VolumeGroupingEngine.groupChapters(
+        chapters = chapters,
+        ascending = ascending,
+        ungroupedLabel = ungroupedLabel,
+        volumeLabel = volumeLabel,
+        volumeExtractor = ::resolveChapterVolumeNumber,
+    )
+
+internal fun computeSeriesVolumeTrackerProgress(chapters: List<Chapter>): VolumeTrackerProgress =
+    VolumeGroupingEngine.computeTrackerProgress(
+        chapters = chapters,
+        volumeExtractor = ::resolveChapterVolumeNumber,
+    )
+
+internal fun resolveChapterScrollType(
+    chapters: List<ChapterItem>,
+    volumeProgress: VolumeTrackerProgress = computeSeriesVolumeTrackerProgress(chapters.map { it.chapter }),
+): Int =
+    when {
+        volumeProgress.totalVolumes >= 2 || ChapterUtil.hasMultipleVolumes(chapters) -> MangaDetailsPresenter.MULTIPLE_VOLUMES
+        ChapterUtil.hasMultipleSeasons(chapters) -> MangaDetailsPresenter.MULTIPLE_SEASONS
+        ChapterUtil.hasTensOfChapters(chapters) -> MangaDetailsPresenter.TENS_OF_CHAPTERS
+        else -> 0
+    }

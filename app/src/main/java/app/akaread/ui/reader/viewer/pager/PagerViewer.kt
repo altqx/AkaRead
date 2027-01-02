@@ -197,10 +197,26 @@ abstract class PagerViewer(
             val navigator = config.navigator
             when (navigator.getAction(pos)) {
                 ViewerNavigation.NavigationRegion.MENU -> host.toggleMenu()
-                ViewerNavigation.NavigationRegion.NEXT -> moveToNext()
-                ViewerNavigation.NavigationRegion.PREV -> moveToPrevious()
-                ViewerNavigation.NavigationRegion.RIGHT -> moveRight()
-                ViewerNavigation.NavigationRegion.LEFT -> moveLeft()
+                ViewerNavigation.NavigationRegion.NEXT -> {
+                    if (!tryStepGuidedView(forward = true)) {
+                        moveToNext()
+                    }
+                }
+                ViewerNavigation.NavigationRegion.PREV -> {
+                    if (!tryStepGuidedView(forward = false)) {
+                        moveToPrevious()
+                    }
+                }
+                ViewerNavigation.NavigationRegion.RIGHT -> {
+                    if (!tryStepGuidedView(forward = !isReversed)) {
+                        moveRight()
+                    }
+                }
+                ViewerNavigation.NavigationRegion.LEFT -> {
+                    if (!tryStepGuidedView(forward = isReversed)) {
+                        moveLeft()
+                    }
+                }
             }
         }
         pager.longTapListener = f@{
@@ -456,6 +472,7 @@ abstract class PagerViewer(
      */
     private fun onTransitionSelected(transition: ChapterTransition) {
         Timber.d("onTransitionSelected: $transition")
+        activity.viewModel.resetGuidedView()
         val toChapter = transition.to
         if (toChapter != null) {
             Timber.d("Request preload destination chapter because we're on the transition")
@@ -583,6 +600,9 @@ abstract class PagerViewer(
             Timber.d("Page $page not found in adapter")
         }
     }
+
+    private fun tryStepGuidedView(forward: Boolean): Boolean =
+        currentPage is ReaderPage && !isZoomedIn() && activity.stepGuidedViewPanel(forward)
 
     override fun moveToNext() {
         moveRight()

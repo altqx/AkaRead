@@ -6,8 +6,15 @@ import android.view.Display
 import android.view.View
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -39,11 +46,13 @@ import app.akaread.ui.reader.viewer.webgpu.WebGpuDownscaler
 import app.akaread.ui.reader.viewer.webgpu.WebGpuEinkPreset
 import app.akaread.ui.reader.viewer.webgpu.WebGpuTransitionAnimation
 import app.akaread.ui.reader.viewer.webgpu.WebGpuUpscaler
+import app.akaread.ui.setting.compose.ClickPreferenceRow
 import app.akaread.ui.setting.compose.ConnectedTogglePreferenceRow
 import app.akaread.ui.setting.compose.InfoBannerCard
 import app.akaread.ui.setting.compose.ListPreferenceRow
 import app.akaread.ui.setting.compose.MultiChoiceDialog
 import app.akaread.ui.setting.compose.SegmentedPreferenceGroup
+import app.akaread.ui.setting.compose.SettingsAlertDialog
 import app.akaread.ui.setting.compose.SingleChoiceDialog
 import app.akaread.ui.setting.compose.SliderPreferenceRow
 import app.akaread.ui.setting.compose.SwitchPreferenceRow
@@ -121,6 +130,12 @@ fun ReaderSettingsScreen(
     onIntListClick: IntListDialogLauncher = { _, _, _, _, _, _ -> },
     onStringListClick: StringListDialogLauncher = { _, _, _, _, _, _ -> },
     onMultiSelectClick: MultiSelectDialogLauncher = { _, _, _, _, _, _, _, _ -> },
+    yomitanDictionarySummary: String = "",
+    onImportYomitanDictionaryClick: () -> Unit = {},
+    hasLoadedYomitanDictionaries: Boolean = false,
+    onClearYomitanDictionariesClick: () -> Unit = {},
+    srsDeckSummary: String = "",
+    onExportSrsAnkiTsvClick: () -> Unit = {},
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
 ) {
@@ -278,6 +293,11 @@ fun ReaderSettingsScreen(
     val dualPageRotateToFit by dualPageRotateToFitPref.collectAsState()
     val dualPageRotateToFitInvertPref = remember { preferences.dualPageRotateToFitInvert() }
     val dualPageRotateToFitInvert by dualPageRotateToFitInvertPref.collectAsState()
+    val guidedViewEnabledPref = remember { preferences.guidedViewEnabled() }
+    val guidedViewEnabled by guidedViewEnabledPref.collectAsState()
+    val owOcrEndpointUrlPref = remember { preferences.owOcrEndpointUrl() }
+    val owOcrEndpointUrl by owOcrEndpointUrlPref.collectAsState()
+    var showOwOcrUrlDialog by remember { mutableStateOf(false) }
 
     val navigationModeWebtoonPref = remember { preferences.navigationModeWebtoon() }
     val navigationModeWebtoon by navigationModeWebtoonPref.collectAsState()
@@ -535,6 +555,7 @@ fun ReaderSettingsScreen(
                 put(Keys.doublePageSpreadGapDp, 6)
                 put(Keys.dualPageRotateToFit, 6)
                 put(Keys.dualPageRotateToFitInvert, 6)
+                put(Keys.guidedViewEnabled, 6)
                 var nextIdx = 7
                 if (pageLayout == PageLayout.AUTOMATIC.value) {
                     put("info_automatic_can_still_switch", nextIdx++)
@@ -564,7 +585,12 @@ fun ReaderSettingsScreen(
                 put(Keys.loadAheadOnlyOverWifi, nextIdx++)
                 put("category_actions", nextIdx)
                 put(Keys.readWithLongTap, nextIdx)
-                put("create_folder_per_manga", nextIdx)
+                put("create_folder_per_manga", nextIdx++)
+                put("category_ocr", nextIdx)
+                put("import_yomitan_dictionary", nextIdx)
+                put("clear_yomitan_dictionaries", nextIdx)
+                put("export_srs_anki_tsv", nextIdx)
+                put(Keys.owOcrEndpointUrl, nextIdx)
             }
         }
     val highlightedKey = rememberScrollToKeyEffect(listState, keyToIndex)
@@ -1426,6 +1452,16 @@ fun ReaderSettingsScreen(
                         )
                     }
                 }
+                item { shapes ->
+                    SwitchPreferenceRow(
+                        title = "Guided view",
+                        summary = "Detect manga panels and step panel-by-panel",
+                        checked = guidedViewEnabled,
+                        onCheckedChange = { guidedViewEnabledPref.set(it) },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.guidedViewEnabled,
+                    )
+                }
             }
         }
 
@@ -1728,6 +1764,52 @@ fun ReaderSettingsScreen(
                 }
             }
         }
+
+        item(key = "group_reader_ocr") {
+            SegmentedPreferenceGroup(
+                title = "OCR & Dictionary",
+                headerHighlighted = highlightedKey == "category_ocr",
+            ) {
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = "Import Yomitan dictionary (.zip)",
+                        summary = yomitanDictionarySummary.ifBlank { "Import a Yomitan .zip dictionary" },
+                        onClick = onImportYomitanDictionaryClick,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "import_yomitan_dictionary",
+                    )
+                }
+                if (hasLoadedYomitanDictionaries) {
+                    item { shapes ->
+                        ClickPreferenceRow(
+                            title = "Clear Yomitan dictionaries",
+                            summary = "Remove imported dictionaries from device",
+                            onClick = onClearYomitanDictionariesClick,
+                            shapes = shapes,
+                            highlighted = highlightedKey == "clear_yomitan_dictionaries",
+                        )
+                    }
+                }
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = "Export SRS deck (Anki TSV)",
+                        summary = srsDeckSummary.ifBlank { "Export saved vocabulary cards as Anki TSV" },
+                        onClick = onExportSrsAnkiTsvClick,
+                        shapes = shapes,
+                        highlighted = highlightedKey == "export_srs_anki_tsv",
+                    )
+                }
+                item { shapes ->
+                    ClickPreferenceRow(
+                        title = "OwOCR server URL",
+                        summary = owOcrEndpointUrl.ifBlank { "Not configured" },
+                        onClick = { showOwOcrUrlDialog = true },
+                        shapes = shapes,
+                        highlighted = highlightedKey == Keys.owOcrEndpointUrl,
+                    )
+                }
+            }
+        }
     }
 
     when (val dialog = activeDialog) {
@@ -1758,6 +1840,43 @@ fun ReaderSettingsScreen(
                 readerKeymapJsonPref.set(ReaderKeymapCodec.encode(updated))
             },
             onDismiss = { showKeymapDialog = false },
+        )
+    }
+
+    if (showOwOcrUrlDialog) {
+        var draftUrl by remember(owOcrEndpointUrl) { mutableStateOf(owOcrEndpointUrl) }
+        SettingsAlertDialog(
+            title = "OwOCR server URL",
+            onDismiss = { showOwOcrUrlDialog = false },
+            text = {
+                OutlinedTextField(
+                    value = draftUrl,
+                    onValueChange = { draftUrl = it },
+                    singleLine = true,
+                    placeholder = { Text("http://127.0.0.1:7331/ocr") },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        owOcrEndpointUrlPref.set(draftUrl.trim())
+                        showOwOcrUrlDialog = false
+                    },
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Text(stringResource(android.R.string.ok))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showOwOcrUrlDialog = false },
+                    shapes = ButtonDefaults.shapes(),
+                ) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
         )
     }
 }

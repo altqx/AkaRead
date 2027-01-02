@@ -31,12 +31,17 @@ import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.export.LibraryExporter
 import app.akaread.data.preference.PreferenceKeys
 import app.akaread.data.storage.StorageManager
+import app.akaread.data.sync.CloudSyncCoordinator
+import app.akaread.data.sync.CloudSyncJob
+import app.akaread.data.sync.KoSyncClient
+import app.akaread.data.sync.WebDavConfig
 import app.akaread.source.SourceManager
 import eu.kanade.tachiyomi.source.online.HttpSource
 import app.akaread.ui.download.OfflineLibraryController
 import app.akaread.ui.main.MainActivity
 import app.akaread.ui.setting.compose.ComposeSettingsController
 import app.akaread.ui.setting.compose.backupsettings.BackupSettingsScreen
+import app.akaread.ui.setting.compose.backupsettings.CloudSyncUiState
 import app.akaread.ui.setting.compose.backupsettings.StorageBreakdownController
 import app.akaread.ui.setting.compose.collectAsState
 import app.akaread.util.view.withFadeTransaction
@@ -73,6 +78,8 @@ class SettingsBackupController : ComposeSettingsController() {
 
     private var backupValidateJob: Job? = null
 
+    private var pendingGoogleDriveCodeVerifier: String? = null
+
     @Composable
     override fun ComposeContent() {
         LaunchedEffect(Unit) {
@@ -83,6 +90,20 @@ class SettingsBackupController : ComposeSettingsController() {
         val backupsDirectory by preferences.backupsDirectory().collectAsState()
         val numberOfBackups by preferences.numberOfBackups().collectAsState()
         val lastAutoBackupTimestamp by preferences.lastAutoBackupTimestamp().collectAsState()
+        val syncYomiHost by preferences.syncYomiHost().collectAsState()
+        val syncYomiApiKey by preferences.syncYomiApiKey().collectAsState()
+        val webDavUrl by preferences.webDavUrl().collectAsState()
+        val webDavUsername by preferences.webDavUsername().collectAsState()
+        val webDavPassword by preferences.webDavPassword().collectAsState()
+        val webDavRemotePath by preferences.webDavRemotePath().collectAsState()
+        val koSyncServerUrl by preferences.koSyncServerUrl().collectAsState()
+        val koSyncUsername by preferences.koSyncUsername().collectAsState()
+        val koSyncPasswordHash by preferences.koSyncPasswordHash().collectAsState()
+        val koSyncDeviceName by preferences.koSyncDeviceName().collectAsState()
+        val googleDriveClientId by preferences.googleDriveClientId().collectAsState()
+        val googleDriveAccessToken by preferences.googleDriveAccessToken().collectAsState()
+        val googleDriveRefreshToken by preferences.googleDriveRefreshToken().collectAsState()
+        val syncExcludeDevicePrefs by preferences.syncExcludeDevicePreferences().collectAsState()
         val context = LocalContext.current
         val usingUnifiedStorage = baseStorageDirectory.isNotBlank()
         val formattedBaseStoragePath =
@@ -195,6 +216,32 @@ class SettingsBackupController : ComposeSettingsController() {
             numberOfBackups = numberOfBackups,
             onNumberOfBackupsChange = { preferences.numberOfBackups().set(it) },
             lastAutoBackupSummary = lastAutoBackupSummary,
+            cloudSyncState =
+                CloudSyncUiState(
+                    syncYomiHost = syncYomiHost,
+                    syncYomiApiKey = syncYomiApiKey,
+                    webDavUrl = webDavUrl,
+                    webDavUsername = webDavUsername,
+                    webDavPassword = webDavPassword,
+                    webDavRemotePath = webDavRemotePath,
+                    koSyncServerUrl = koSyncServerUrl,
+                    koSyncUsername = koSyncUsername,
+                    koSyncHasPassword = koSyncPasswordHash.isNotBlank(),
+                    koSyncDeviceName = koSyncDeviceName,
+                    googleDriveClientId = googleDriveClientId,
+                    googleDriveConnected =
+                        googleDriveAccessToken.isNotBlank() ||
+                            (googleDriveClientId.isNotBlank() && googleDriveRefreshToken.isNotBlank()),
+                    excludeDevicePreferences = syncExcludeDevicePrefs,
+                ),
+            onSaveSyncYomi = ::onSaveSyncYomi,
+            onSaveWebDav = ::onSaveWebDav,
+            onSaveKoSync = ::onSaveKoSync,
+            onLaunchGoogleDriveAuth = ::onLaunchGoogleDriveAuth,
+            onCompleteGoogleDriveAuth = ::onCompleteGoogleDriveAuth,
+            onDisconnectGoogleDrive = ::onDisconnectGoogleDrive,
+            onExcludeDevicePreferencesChange = { preferences.syncExcludeDevicePreferences().set(it) },
+            onSyncNowClick = ::onSyncNowClick,
             contentPadding = contentPaddingValues(),
         )
     }
@@ -281,6 +328,36 @@ class SettingsBackupController : ComposeSettingsController() {
                     entryRange = 1..12
 
                     visibleIf(preferences.backupInterval()) { it > 0 }
+                }
+            }
+
+            preferenceCategory {
+                titleRes = R.string.pref_category_sync
+
+                preference {
+                    key = PreferenceKeys.syncYomiHost
+                    titleRes = R.string.pref_sync_syncyomi_v2
+                }
+                preference {
+                    key = PreferenceKeys.webDavUrl
+                    titleRes = R.string.pref_sync_webdav
+                }
+                preference {
+                    key = PreferenceKeys.koSyncServerUrl
+                    titleRes = R.string.pref_sync_kosync
+                }
+                preference {
+                    key = PreferenceKeys.googleDriveClientId
+                    titleRes = R.string.pref_sync_google_drive
+                }
+                switchPreference {
+                    key = PreferenceKeys.syncExcludeDevicePreferences
+                    titleRes = R.string.pref_sync_exclude_device_prefs
+                    summaryRes = R.string.pref_sync_exclude_device_prefs_summary
+                }
+                preference {
+                    key = "pref_cloud_sync_now"
+                    title = "Sync Now"
                 }
             }
 
@@ -400,6 +477,157 @@ class SettingsBackupController : ComposeSettingsController() {
     private fun onBackupsDirectoryClick() {
         launchFilePicker(backupsDirectoryLauncher, Intent(Intent.ACTION_OPEN_DOCUMENT_TREE))
     }
+
+    private fun onSaveSyncYomi(
+        host: String,
+        apiKey: String,
+    ) {
+        val trimmedHost = host.trim()
+        val trimmedKey = apiKey.trim()
+        if (trimmedHost != preferences.syncYomiHost().get()) {
+            preferences.syncYomiCursor().set("")
+        }
+        preferences.syncYomiHost().set(trimmedHost)
+        preferences.syncYomiApiKey().set(trimmedKey)
+        scheduleCloudSyncIfConfigured()
+        activity?.toast("SyncYomi settings saved")
+    }
+
+    private fun onSaveWebDav(
+        url: String,
+        username: String,
+        password: String,
+        remotePath: String,
+    ) {
+        val trimmedUrl = url.trim()
+        val normalizedPath = remotePath.trim().ifBlank { WebDavConfig.DEFAULT_REMOTE_FILENAME }
+        if (trimmedUrl != preferences.webDavUrl().get() || normalizedPath != preferences.webDavRemotePath().get()) {
+            preferences.webDavLastEtag().set("")
+        }
+        preferences.webDavUrl().set(trimmedUrl)
+        preferences.webDavUsername().set(username.trim())
+        preferences.webDavPassword().set(password)
+        preferences.webDavRemotePath().set(normalizedPath)
+        scheduleCloudSyncIfConfigured()
+        activity?.toast("WebDAV settings saved")
+    }
+
+    private fun onSaveKoSync(
+        serverUrl: String,
+        username: String,
+        password: String,
+        deviceName: String,
+    ) {
+        val trimmedUrl = serverUrl.trim()
+        val trimmedUser = username.trim()
+        preferences.koSyncServerUrl().set(trimmedUrl)
+        preferences.koSyncUsername().set(trimmedUser)
+        preferences.koSyncDeviceName().set(deviceName.trim())
+        when {
+            password.isNotEmpty() -> preferences.koSyncPasswordHash().set(KoSyncClient.hashPassword(password))
+            trimmedUrl.isBlank() && trimmedUser.isBlank() -> preferences.koSyncPasswordHash().set("")
+        }
+        scheduleCloudSyncIfConfigured()
+        activity?.toast("KOSync settings saved")
+    }
+
+    private fun onLaunchGoogleDriveAuth(
+        clientId: String,
+        redirectUri: String,
+    ) {
+        val appContext = applicationContext ?: activity?.applicationContext ?: return
+        val trimmedClientId = clientId.trim()
+        val trimmedRedirectUri = redirectUri.trim().ifBlank { CloudSyncCoordinator.DEFAULT_GOOGLE_DRIVE_REDIRECT_URI }
+        if (trimmedClientId.isBlank()) {
+            activity?.toast("Enter a Google Drive OAuth client ID")
+            return
+        }
+        preferences.googleDriveClientId().set(trimmedClientId)
+        val authRequest =
+            CloudSyncCoordinator
+                .fromAppGraph(appContext)
+                .buildGoogleDriveAuthRequest(trimmedClientId, trimmedRedirectUri)
+        pendingGoogleDriveCodeVerifier = authRequest.codeVerifier
+        activity?.openInBrowser(authRequest.authorizationUrl)
+    }
+
+    private fun onCompleteGoogleDriveAuth(
+        clientId: String,
+        redirectUri: String,
+        authCode: String,
+    ) {
+        val appContext = applicationContext ?: activity?.applicationContext ?: return
+        val trimmedClientId = clientId.trim()
+        val trimmedRedirectUri = redirectUri.trim().ifBlank { CloudSyncCoordinator.DEFAULT_GOOGLE_DRIVE_REDIRECT_URI }
+        val trimmedCode = authCode.trim()
+        val coordinator = CloudSyncCoordinator.fromAppGraph(appContext)
+        val verifier = pendingGoogleDriveCodeVerifier?.takeIf { it.isNotBlank() } ?: coordinator.pendingGoogleDriveCodeVerifier()
+        if (trimmedClientId.isBlank() || trimmedCode.isBlank() || verifier.isBlank()) {
+            activity?.toast("Launch browser authorization first, then paste the code")
+            return
+        }
+        preferences.googleDriveClientId().set(trimmedClientId)
+        viewScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    coordinator.completeGoogleDriveAuth(
+                        clientId = trimmedClientId,
+                        redirectUri = trimmedRedirectUri,
+                        authorizationCode = trimmedCode,
+                        codeVerifier = verifier,
+                    )
+                }
+                pendingGoogleDriveCodeVerifier = null
+                scheduleCloudSyncIfConfigured()
+                activity?.toast("Google Drive connected")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                activity?.toast(e.message ?: "Google Drive authorization failed")
+            }
+        }
+    }
+
+    private fun onDisconnectGoogleDrive() {
+        val appContext = applicationContext ?: activity?.applicationContext ?: return
+        CloudSyncCoordinator.fromAppGraph(appContext).disconnectGoogleDrive()
+        pendingGoogleDriveCodeVerifier = null
+        scheduleCloudSyncIfConfigured()
+        activity?.toast("Google Drive disconnected")
+    }
+
+    private fun onSyncNowClick() {
+        val context = activity ?: applicationContext ?: return
+        if (!hasConfiguredCloudSyncBackend()) {
+            context.toast("Configure a cloud sync backend first")
+            return
+        }
+        CloudSyncJob.startNow(context)
+        context.toast("Cloud sync started")
+    }
+
+    private fun scheduleCloudSyncIfConfigured() {
+        val appContext = applicationContext ?: activity?.applicationContext ?: return
+        if (hasConfiguredCloudSyncBackend()) {
+            CloudSyncJob.setupTask(appContext)
+        } else {
+            CloudSyncJob.setupTask(appContext, intervalHours = 0L)
+        }
+    }
+
+    private fun hasConfiguredCloudSyncBackend(): Boolean =
+        (preferences.syncYomiHost().get().isNotBlank() && preferences.syncYomiApiKey().get().isNotBlank()) ||
+            preferences.webDavUrl().get().isNotBlank() ||
+            (
+                preferences.koSyncServerUrl().get().isNotBlank() &&
+                    preferences.koSyncUsername().get().isNotBlank() &&
+                    preferences.koSyncPasswordHash().get().isNotBlank()
+            ) ||
+            preferences.googleDriveAccessToken().get().isNotBlank() ||
+            (
+                preferences.googleDriveClientId().get().isNotBlank() &&
+                    preferences.googleDriveRefreshToken().get().isNotBlank()
+            )
 
     override fun onCreateOptionsMenu(
         menu: Menu,

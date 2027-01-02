@@ -22,6 +22,51 @@ data class StatsOverviewUiState(
     val trackersCount: Int = 0,
     val statusDistribution: List<StatsBarUi> = emptyList(),
     val scoreDistribution: List<StatsBarUi> = emptyList(),
+    val readingAnalytics: ReadingAnalyticsSummary? = null,
+)
+
+data class RecentReadingDayUi(
+    val label: String,
+    val durationMs: Long,
+    val durationText: String,
+    val pagesTurned: Int,
+    val sessionCount: Int,
+)
+
+data class RoomRepositorySummary(
+    val favoriteSeriesCount: Int = 0,
+    val totalChaptersCount: Int = 0,
+    val unreadChaptersCount: Int = 0,
+    val categoryCount: Int = 0,
+    val historyEntryCount: Int = 0,
+    val trackedSeriesCount: Int = 0,
+    val stubSourceCount: Int = 0,
+)
+
+data class ReadingAnalyticsSummary(
+    val hasSessions: Boolean = false,
+    val totalSessions: Int = 0,
+    val currentStreakDays: Int = 0,
+    val longestStreakDays: Int = 0,
+    val pagesPerHour: Double? = null,
+    val peakHour: Int? = null,
+    val peakHourLabel: String? = null,
+    val sevenDayDurationMs: Long = 0L,
+    val sevenDayDurationText: String = "",
+    val sevenDayPages: Int = 0,
+    val sevenDayActiveDays: Int = 0,
+    val thirtyDayDurationMs: Long = 0L,
+    val thirtyDayDurationText: String = "",
+    val thirtyDayPages: Int = 0,
+    val thirtyDayActiveDays: Int = 0,
+    val thirtyDayGoalMetDays: Int = 0,
+    val completionForecastSeriesTitle: String? = null,
+    val completionForecastChapters: Int = 0,
+    val completionForecastDurationMs: Long = 0L,
+    val completionForecastDurationText: String? = null,
+    val topGenre: String? = null,
+    val recentDays: List<RecentReadingDayUi> = emptyList(),
+    val roomSummary: RoomRepositorySummary = RoomRepositorySummary(),
 )
 
 data class StatsBarUi(

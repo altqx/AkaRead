@@ -46,6 +46,14 @@ import app.akaread.util.lang.capitalizeWords
 import app.akaread.util.lang.chopByWords
 import app.akaread.util.lang.removeArticles
 import app.akaread.ui.library.smart.CategoryAutoMoveEngine
+import app.akaread.ui.library.smart.CategoryDisplayEntry
+import app.akaread.ui.library.smart.CategorySubFolderManager
+import app.akaread.ui.library.smart.CategoryTreeBuilder
+import app.akaread.ui.library.smart.CategoryTreeNode
+import app.akaread.ui.library.smart.FlattenedCategoryTreeRow
+import app.akaread.ui.library.smart.SeriesSubFolder
+import app.akaread.ui.library.smart.SmartCategory
+import app.akaread.ui.library.smart.SmartCategoryManager
 import app.akaread.util.mapStatus
 import app.akaread.util.system.executeOnIO
 import app.akaread.util.system.launchIO
@@ -94,6 +102,8 @@ class LibraryPresenter(
     private val trackManager: TrackManager = AppGraph.get().trackManager,
     private val customMangaManager: CustomMangaManager = AppGraph.get().customMangaManager,
     private val categoryAutoMoveEngine: CategoryAutoMoveEngine = AppGraph.get().categoryAutoMoveEngine,
+    private val smartCategoryManager: SmartCategoryManager = AppGraph.get().smartCategoryManager,
+    private val categorySubFolderManager: CategorySubFolderManager = AppGraph.get().categorySubFolderManager,
 ) : BaseCoroutinePresenter<LibraryController>(),
     DownloadQueue.DownloadListener {
     private val context = preferences.context
@@ -138,6 +148,9 @@ class LibraryPresenter(
     /** Sectioned items by category id, for the Compose library pager. */
     val sectionedItems: Map<Int, List<LibraryItem>>
         get() = sectionedLibraryItems
+    var subFolderEntriesByCategory: Map<Int, List<CategoryDisplayEntry>> = emptyMap()
+        private set
+    private var smartCategoriesByVirtualId: Map<Int, SmartCategory> = emptyMap()
     var currentCategory = -1
         private set
     private class LibraryMetadataCache(
@@ -421,6 +434,12 @@ class LibraryPresenter(
                 !libraryIsGrouped ||
                 categories.size <= 1
         sectionedLibraryItems = items.groupBy { it.header.category.id ?: 0 }
+        subFolderEntriesByCategory =
+            resolveSubFolderEntriesByCategory(
+                sectionedItems = sectionedLibraryItems,
+                subFolderManager = categorySubFolderManager,
+                mangaOf = { it.manga },
+            )
         if (!showAll && currentCategory == -1) {
             currentCategory = categories
                 .find {
@@ -487,10 +506,11 @@ class LibraryPresenter(
         val filteredItems =
             items
                 .filter f@{ item ->
+                    val itemCategoryId = item.header.catId
                     if (!showEmptyCategoriesWhileFiltering && item.manga.isHidden()) {
                         val subItems =
-                            sectionedLibraryItems[item.manga.category]?.takeUnless { it.size <= 1 }
-                                ?: hiddenItemsByCategory[item.manga.category].orEmpty()
+                            sectionedLibraryItems[itemCategoryId]?.takeUnless { it.size <= 1 }
+                                ?: hiddenItemsByCategory[itemCategoryId].orEmpty()
                         if (subItems.isEmpty()) {
                             return@f filtersOff
                         } else {
@@ -511,7 +531,7 @@ class LibraryPresenter(
                             }
                         }
                     } else if (item.manga.isBlank() || item.manga.isHidden()) {
-                        missingCategorySet.remove(item.manga.category)
+                        missingCategorySet.remove(itemCategoryId)
                         return@f if (showAllCategories) {
                             filtersOff || showEmptyCategoriesWhileFiltering
                         } else {
@@ -533,7 +553,7 @@ class LibraryPresenter(
                             tracksByMangaId,
                         )
                     if (matches) {
-                        missingCategorySet.remove(item.manga.category)
+                        missingCategorySet.remove(itemCategoryId)
                     }
                     matches
                 }.toMutableList()
@@ -773,6 +793,8 @@ class LibraryPresenter(
 
         val sortTitleCache = mutableMapOf<Long, String>()
         val randomSeed = preferences.randomSortSeed().get()
+        val categoryOrderById =
+            categories.withIndex().associate { (index, category) -> (category.id ?: 0) to index }
 
         fun sortAlphabetical(
             i1: LibraryItem,
@@ -889,8 +911,8 @@ class LibraryPresenter(
                     compare
                 }
             } else {
-                val category = i1.header.category.order
-                val category2 = i2.header.category.order
+                val category = categoryOrderById[i1.header.category.id ?: 0] ?: i1.header.category.order
+                val category2 = categoryOrderById[i2.header.category.id ?: 0] ?: i2.header.category.order
                 category.compareTo(category2)
             }
         }
@@ -927,6 +949,7 @@ class LibraryPresenter(
         }
         val hiddenItems = mutableListOf<LibraryItem>()
         var hiddenByCategory: Map<Int, List<LibraryItem>> = emptyMap()
+        var realCategoriesSnapshot: List<Category> = categories
 
         val items =
             if (groupType <= BY_DEFAULT || !libraryIsGrouped) {
@@ -939,20 +962,18 @@ class LibraryPresenter(
                 val catItemAll = LibraryHeaderItem({ categoryAll }, -1)
                 val categorySet = mutableSetOf<Int>()
                 val headerItems =
-                    (
-                        categories.mapNotNull { category ->
-                            val id = category.id
-                            if (id == null) {
-                                null
-                            } else {
-                                id to LibraryHeaderItem({ getCategory(id) }, id)
-                            }
-                        } + (-1 to catItemAll) + (0 to LibraryHeaderItem({ getCategory(0) }, 0))
-                    ).toMap()
+                    LinkedHashMap<Int, LibraryHeaderItem>().apply {
+                        categories.forEach { category ->
+                            val id = category.id ?: return@forEach
+                            put(id, LibraryHeaderItem({ getCategory(id) }, id))
+                        }
+                        put(-1, catItemAll)
+                        put(0, LibraryHeaderItem({ getCategory(0) }, 0))
+                    }
 
                 val rawItems =
                     libraryManga
-                        .mapNotNull {
+                        .mapNotNullTo(mutableListOf()) {
                             val headerItem =
                                 (
                                     if (!libraryIsGrouped) {
@@ -960,7 +981,7 @@ class LibraryPresenter(
                                     } else {
                                         headerItems[it.category]
                                     }
-                                ) ?: return@mapNotNull null
+                                ) ?: return@mapNotNullTo null
                             categorySet.add(it.category)
                             LibraryItem(it, headerItem, viewContext)
                         }
@@ -977,6 +998,36 @@ class LibraryPresenter(
                     }
 
                 if (categorySet.contains(0)) categories.add(0, createDefaultCategory())
+                val orderedRealCategories = orderCategoriesByHierarchy(categories).toList()
+                categories.clear()
+                categories.addAll(orderedRealCategories)
+                realCategoriesSnapshot = categories.toList()
+
+                val virtualSmartMap = LinkedHashMap<Int, SmartCategory>()
+                if (libraryIsGrouped && !controllerIsSubClass) {
+                    val enabledSmartCategories = smartCategoryManager.getEnabled()
+                    if (enabledSmartCategories.isNotEmpty()) {
+                        val distinctItems = rawItems.distinctBy { it.manga.id }
+                        var nextOrder = (categories.maxOfOrNull { it.order } ?: -1) + 1
+                        enabledSmartCategories.forEach { smartCategory ->
+                            val matched = smartCategoryManager.evaluate(smartCategory, distinctItems)
+                            if (matched.isNotEmpty()) {
+                                val virtualCategory = smartCategory.toVirtualCategory(nextOrder++)
+                                val virtualId = virtualCategory.id ?: return@forEach
+                                virtualSmartMap[virtualId] = smartCategory
+                                categories.add(virtualCategory)
+                                val smartHeader = LibraryHeaderItem({ getCategory(virtualId) }, virtualId)
+                                headerItems[virtualId] = smartHeader
+                                categorySet.add(virtualId)
+                                matched.forEach { item ->
+                                    rawItems.add(LibraryItem(item.manga, smartHeader, viewContext))
+                                }
+                            }
+                        }
+                    }
+                }
+                smartCategoriesByVirtualId = virtualSmartMap
+
                 val collapseEnabled = libraryIsGrouped && showAll && categories.size > 1 && categoriesHidden.isNotEmpty()
                 val activeCollapsedIds =
                     if (collapseEnabled) {
@@ -990,7 +1041,7 @@ class LibraryPresenter(
                     partitionCollapsedItems(
                         items = rawItems,
                         collapsedCategoryIds = activeCollapsedIds,
-                        categoryIdOf = { it.manga.category },
+                        categoryIdOf = { it.header.catId },
                     )
                 val items = partition.visibleItems
                 hiddenByCategory = partition.hiddenByCategory
@@ -1042,6 +1093,7 @@ class LibraryPresenter(
 
                 items
             } else {
+                smartCategoriesByVirtualId = emptyMap()
                 val custom = getCustomMangaItems(libraryManga)
                 this.categories = custom.categories
                 hiddenItems.addAll(custom.hiddenItems)
@@ -1049,7 +1101,7 @@ class LibraryPresenter(
                 custom.items
             }
 
-        this.allCategories = categories
+        this.allCategories = realCategoriesSnapshot
 
         return LoadedLibrary(items, hiddenItems, hiddenByCategory)
     }
@@ -1628,7 +1680,17 @@ class LibraryPresenter(
         if (newSort == LibrarySort.Random && (previousSort == LibrarySort.Random || preferences.randomSortSeed().get() == 0)) {
             preferences.randomSortSeed().set(LibrarySortComparators.nextRandomSeed(preferences.randomSortSeed().get()))
         }
-        if (catId == -1 || category.isDynamic) {
+        val smartCategory = smartCategoriesByVirtualId[catId]
+        if (smartCategory != null) {
+            val sort = newSort ?: LibrarySort.Title
+            val updated =
+                smartCategory.copy(
+                    sortMode = sort.mainValue,
+                    ascending = category.isAscending(),
+                )
+            smartCategoryManager.upsert(updated)
+            smartCategoriesByVirtualId = smartCategoriesByVirtualId + (catId to updated)
+        } else if (catId == -1 || category.isDynamic) {
             val sort = newSort ?: LibrarySort.Title
             preferences.librarySortingMode().set(sort.mainValue)
             preferences.librarySortingAscending().set(category.isAscending())
@@ -1705,7 +1767,7 @@ class LibraryPresenter(
             if (allCategoriesExpanded()) {
                 preferences
                     .collapsedCategories()
-                    .set(allCategories.map { it.id.toString() }.toMutableSet())
+                    .set(categories.mapNotNull { it.id?.toString() }.toMutableSet())
             } else {
                 preferences.collapsedCategories().set(mutableSetOf())
             }
@@ -1735,6 +1797,70 @@ class LibraryPresenter(
         } else {
             categories.none { it.isHidden }
         }
+
+    fun getSmartCategories(): List<SmartCategory> = smartCategoryManager.getAll()
+
+    fun getEnabledSmartCategories(): List<SmartCategory> = smartCategoryManager.getEnabled()
+
+    fun isSmartCategory(categoryId: Int): Boolean = categoryId in smartCategoriesByVirtualId
+
+    fun evaluateSmartCategory(
+        smartCategory: SmartCategory,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): List<LibraryItem> =
+        smartCategoryManager.evaluate(
+            smartCategory = smartCategory,
+            items =
+                allLibraryItems
+                    .filter { !it.manga.isBlank() && !it.manga.isHidden() }
+                    .distinctBy { it.manga.id },
+            nowMillis = nowMillis,
+        )
+
+    fun getSubFoldersForCategory(categoryId: Int): List<SeriesSubFolder> =
+        categorySubFolderManager.getFoldersForCategory(categoryId)
+
+    fun getDisplayEntriesForCategory(categoryId: Int): List<CategoryDisplayEntry> =
+        subFolderEntriesByCategory[categoryId]
+            ?: resolveSubFolderEntriesForCategory(
+                categoryId = categoryId,
+                items = getItemsForCategory(categoryId),
+                subFolderManager = categorySubFolderManager,
+                mangaOf = { it.manga },
+            )
+
+    fun upsertSubFolder(folder: SeriesSubFolder) {
+        categorySubFolderManager.upsertFolder(folder)
+        restoreLibrary()
+    }
+
+    fun deleteSubFolder(folderId: String) {
+        categorySubFolderManager.deleteFolder(folderId)
+        restoreLibrary()
+    }
+
+    fun toggleSubFolderCollapsed(folderId: String): Boolean {
+        val collapsed = categorySubFolderManager.toggleCollapsed(folderId)
+        restoreLibrary()
+        return collapsed
+    }
+
+    fun buildCategoryTree(): List<CategoryTreeNode> {
+        val seriesByCategoryId =
+            categories.mapNotNull { it.id }.associateWith { categoryId ->
+                getItemsForCategory(categoryId).map { it.manga }
+            }
+        val unreadTotals = CategoryTreeBuilder.unreadChapterTotals(seriesByCategoryId)
+        val seriesCounts = seriesByCategoryId.mapValues { it.value.size }
+        return CategoryTreeBuilder.build(
+            categories = categories,
+            unreadChaptersByCategoryId = unreadTotals,
+            seriesCountByCategoryId = seriesCounts,
+        )
+    }
+
+    fun flattenCategoryTree(expandedPaths: Set<String>): List<FlattenedCategoryTreeRow> =
+        CategoryTreeBuilder.flatten(buildCategoryTree(), expandedPaths)
 
     fun downloadChapters(
         mangaList: List<Manga>,
@@ -2253,4 +2379,120 @@ internal fun computeBulkEditState(
         }
 
     return BulkEditState(commonStatus, commonSeriesType, sharedTags, sourceSharedTags)
+}
+
+internal data class EvaluatedSmartCategory(
+    val smartCategory: SmartCategory,
+    val virtualCategory: Category,
+    val matchedSeries: List<LibraryManga>,
+)
+
+internal fun evaluateEnabledSmartCategories(
+    smartCategoryManager: SmartCategoryManager,
+    series: List<LibraryManga>,
+    startOrder: Int,
+    nowMillis: Long = System.currentTimeMillis(),
+    fallbackLanguage: (LibraryManga) -> String? = { null },
+    matchesSource: (LibraryManga, String) -> Boolean = { _, _ -> false },
+    sourceName: (LibraryManga) -> String = { "" },
+): List<EvaluatedSmartCategory> {
+    val distinctSeries = series.distinctBy { it.id }
+    val enabled = smartCategoryManager.getEnabled()
+    if (enabled.isEmpty() || distinctSeries.isEmpty()) return emptyList()
+    var nextOrder = startOrder
+    return buildList(enabled.size) {
+        enabled.forEach { smartCategory ->
+            val matched =
+                smartCategoryManager.evaluateSeries(
+                    smartCategory = smartCategory,
+                    series = distinctSeries,
+                    nowMillis = nowMillis,
+                    fallbackLanguage = fallbackLanguage,
+                    matchesSource = matchesSource,
+                    sourceName = sourceName,
+                )
+            if (matched.isNotEmpty()) {
+                add(
+                    EvaluatedSmartCategory(
+                        smartCategory = smartCategory,
+                        virtualCategory = smartCategory.toVirtualCategory(nextOrder++),
+                        matchedSeries = matched,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+internal fun orderCategoriesByHierarchy(
+    categories: List<Category>,
+    delimiter: String = CategoryTreeBuilder.DEFAULT_DELIMITER,
+): List<Category> {
+    if (categories.size <= 1 || !CategoryTreeBuilder.hasHierarchy(categories, delimiter)) {
+        return categories.toList()
+    }
+    val defaultCategories = categories.filter { it.id == 0 }
+    val regularCategories = categories.filter { it.id != 0 }
+    val roots = CategoryTreeBuilder.build(regularCategories, delimiter = delimiter)
+    val ordered = ArrayList<Category>(categories.size)
+    val seen = Collections.newSetFromMap(IdentityHashMap<Category, Boolean>())
+    defaultCategories.forEach { category ->
+        if (seen.add(category)) {
+            ordered.add(category)
+        }
+    }
+    fun visit(nodes: List<CategoryTreeNode>) {
+        nodes.forEach { node ->
+            node.category?.let { category ->
+                if (seen.add(category)) {
+                    ordered.add(category)
+                }
+            }
+            visit(node.children)
+        }
+    }
+    visit(roots)
+    regularCategories.forEach { category ->
+        if (seen.add(category)) {
+            ordered.add(category)
+        }
+    }
+    return ordered
+}
+
+internal inline fun <T> resolveSubFolderEntriesForCategory(
+    categoryId: Int,
+    items: List<T>,
+    subFolderManager: CategorySubFolderManager,
+    folders: List<SeriesSubFolder> = subFolderManager.getFoldersForCategory(categoryId),
+    mangaOf: (T) -> LibraryManga,
+): List<CategoryDisplayEntry> {
+    val series =
+        items.mapNotNull { item ->
+            mangaOf(item).takeIf { !it.isBlank() && !it.isHidden() }
+        }
+    return subFolderManager.groupSeries(categoryId, series, folders)
+}
+
+internal inline fun <T> resolveSubFolderEntriesByCategory(
+    sectionedItems: Map<Int, List<T>>,
+    subFolderManager: CategorySubFolderManager,
+    mangaOf: (T) -> LibraryManga,
+): Map<Int, List<CategoryDisplayEntry>> {
+    if (sectionedItems.isEmpty()) return emptyMap()
+    val foldersByCategory = subFolderManager.getAll().groupBy { it.categoryId }
+    if (foldersByCategory.isEmpty()) return emptyMap()
+    val result = LinkedHashMap<Int, List<CategoryDisplayEntry>>(foldersByCategory.size)
+    sectionedItems.forEach { (categoryId, items) ->
+        val folders = foldersByCategory[categoryId] ?: return@forEach
+        result[categoryId] =
+            resolveSubFolderEntriesForCategory(
+                categoryId = categoryId,
+                items = items,
+                subFolderManager = subFolderManager,
+                folders = folders,
+                mangaOf = mangaOf,
+            )
+    }
+    return result
 }
