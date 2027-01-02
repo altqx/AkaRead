@@ -97,6 +97,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -194,6 +195,7 @@ private fun staggeredContentType(displayMode: LibraryDisplayMode): String =
 fun LibraryScreen(
     state: LibraryUiState,
     modifier: Modifier = Modifier,
+    scrollPositions: LibraryScrollPositions = remember { LibraryScrollPositions() },
     groupType: Int = 0,
     mainShellState: MainShellState? = null,
     hopperVisible: Boolean = state.hopperVisible,
@@ -650,6 +652,7 @@ fun LibraryScreen(
                                 groupType = groupType,
                                 categoryIndex = page,
                                 contentPadding = listContentPadding,
+                                scrollPositions = scrollPositions,
                                 scrollOffsetProviders = scrollOffsetProviders,
                                 onItemClick = onItemClick,
                                 onItemLongClick = onItemLongClick,
@@ -665,6 +668,7 @@ fun LibraryScreen(
                             state = state,
                             groupType = groupType,
                             contentPadding = listContentPadding,
+                            scrollPositions = scrollPositions,
                             scrollOffsetProviders = scrollOffsetProviders,
                             scrollToCategoryIndex = pendingScrollCategoryIndex,
                             scrollToCategoryToken = pendingScrollToken,
@@ -1338,6 +1342,7 @@ private fun LibraryContinuousContent(
     state: LibraryUiState,
     groupType: Int,
     contentPadding: PaddingValues,
+    scrollPositions: LibraryScrollPositions,
     scrollOffsetProviders: MutableMap<Int, () -> Int>,
     scrollToCategoryIndex: Int,
     scrollToCategoryToken: Int,
@@ -1397,6 +1402,9 @@ private fun LibraryContinuousContent(
     LibraryItemsLayout(
         state = state,
         contentPadding = contentPadding,
+        groupType = groupType,
+        scrollCategoryId = null,
+        scrollPositions = scrollPositions,
         labelForIndex = labelForContinuousIndex,
         onGlobalSearchClick = onGlobalSearchClick,
         onFastScrollDraggingChanged = onFastScrollDraggingChanged,
@@ -1569,8 +1577,39 @@ private fun LazyStaggeredGridState.asScrollAdapter(columnsProvider: () -> Int) =
     )
 
 @Composable
+private fun RememberScrollPosition(
+    adapter: LazyScrollAdapter,
+    key: LibraryScrollKey,
+    positions: LibraryScrollPositions,
+) {
+    val currentKey by rememberUpdatedState(key)
+    DisposableEffect(adapter, positions) {
+        onDispose {
+            positions[currentKey] =
+                LibraryScrollPosition(adapter.firstVisibleItemIndex(), adapter.firstVisibleItemScrollOffset())
+        }
+    }
+}
+
+@Composable
+private fun ScrollToTopEffect(
+    token: Int,
+    scrollToTop: suspend () -> Unit,
+) {
+    var handledToken by rememberSaveable { mutableIntStateOf(token) }
+    LaunchedEffect(token) {
+        if (token == handledToken) return@LaunchedEffect
+        handledToken = token
+        if (token > 0) scrollToTop()
+    }
+}
+
+@Composable
 private fun LibraryItemsLayout(
     state: LibraryUiState,
+    groupType: Int,
+    scrollCategoryId: Int?,
+    scrollPositions: LibraryScrollPositions,
     contentPadding: PaddingValues,
     labelForIndex: (Int) -> String,
     onGlobalSearchClick: () -> Unit,
@@ -1586,10 +1625,21 @@ private fun LibraryItemsLayout(
     val baseEnd = contentPadding.calculateEndPadding(layoutDirection)
     val baseTop = contentPadding.calculateTopPadding()
     val baseBottom = contentPadding.calculateBottomPadding()
+    val scrollKey =
+        LibraryScrollKey(
+            groupType = groupType,
+            categoryId = scrollCategoryId,
+            displayMode = state.displayMode,
+            staggered = state.useStaggeredGrid,
+            searchQuery = globalSearchQuery,
+        )
+    val initialPosition = remember(state.displayMode, state.useStaggeredGrid) { scrollPositions[scrollKey] }
 
     if (state.displayMode == LibraryDisplayMode.LIST) {
-        val listState = rememberLazyListState()
-        scrollEffects(remember(listState) { listState.asScrollAdapter() })
+        val listState = rememberLazyListState(initialPosition.itemIndex, initialPosition.itemOffset)
+        val scrollAdapter = remember(listState) { listState.asScrollAdapter() }
+        RememberScrollPosition(scrollAdapter, scrollKey, scrollPositions)
+        scrollEffects(scrollAdapter)
         Box(modifier = Modifier.fillMaxSize()) {
             LazyColumn(
                 state = listState,
@@ -1640,8 +1690,10 @@ private fun LibraryItemsLayout(
                 )
 
             if (state.useStaggeredGrid) {
-                val staggeredState = rememberLazyStaggeredGridState()
-                scrollEffects(remember(staggeredState) { staggeredState.asScrollAdapter { currentColumns } })
+                val staggeredState = rememberLazyStaggeredGridState(initialPosition.itemIndex, initialPosition.itemOffset)
+                val scrollAdapter = remember(staggeredState) { staggeredState.asScrollAdapter { currentColumns } }
+                RememberScrollPosition(scrollAdapter, scrollKey, scrollPositions)
+                scrollEffects(scrollAdapter)
                 LazyVerticalStaggeredGrid(
                     columns = StaggeredGridCells.Fixed(columns),
                     state = staggeredState,
@@ -1669,8 +1721,10 @@ private fun LibraryItemsLayout(
                     onDraggingChanged = onFastScrollDraggingChanged,
                 )
             } else {
-                val gridState = rememberLazyGridState()
-                scrollEffects(remember(gridState) { gridState.asScrollAdapter { currentColumns } })
+                val gridState = rememberLazyGridState(initialPosition.itemIndex, initialPosition.itemOffset)
+                val scrollAdapter = remember(gridState) { gridState.asScrollAdapter { currentColumns } }
+                RememberScrollPosition(scrollAdapter, scrollKey, scrollPositions)
+                scrollEffects(scrollAdapter)
                 LazyVerticalGrid(
                     state = gridState,
                     columns = GridCells.Fixed(columns),
@@ -1795,14 +1849,12 @@ private fun ContinuousScrollEffects(
             currentOnScrollToCategoryConsumed(scrollToCategoryToken)
         }
     }
-    LaunchedEffect(scrollToTopToken) {
-        if (scrollToTopToken > 0) {
-            programmaticScrollCount.incrementAndGet()
-            try {
-                adapter.animateScrollToItem(0)
-            } finally {
-                programmaticScrollCount.decrementAndGet()
-            }
+    ScrollToTopEffect(scrollToTopToken) {
+        programmaticScrollCount.incrementAndGet()
+        try {
+            adapter.animateScrollToItem(0)
+        } finally {
+            programmaticScrollCount.decrementAndGet()
         }
     }
 }
@@ -1826,9 +1878,7 @@ private fun CategoryPageScrollEffects(
             currentOnPageScrollStateChanged(categoryIndex, atTop, scrolling)
         }
     }
-    LaunchedEffect(scrollToTopToken) {
-        if (scrollToTopToken > 0) adapter.animateScrollToItem(0)
-    }
+    ScrollToTopEffect(scrollToTopToken) { adapter.animateScrollToItem(0) }
 }
 
 @Composable
@@ -1910,6 +1960,7 @@ private fun LibraryCategoryPage(
     groupType: Int,
     categoryIndex: Int,
     contentPadding: PaddingValues,
+    scrollPositions: LibraryScrollPositions,
     scrollOffsetProviders: MutableMap<Int, () -> Int>,
     onItemClick: (MangaItemUi) -> Unit,
     onItemLongClick: (MangaItemUi) -> Unit,
@@ -1963,6 +2014,9 @@ private fun LibraryCategoryPage(
     LibraryItemsLayout(
         state = state,
         contentPadding = contentPadding,
+        groupType = groupType,
+        scrollCategoryId = state.categories.getOrNull(categoryIndex)?.id ?: categoryIndex,
+        scrollPositions = scrollPositions,
         labelForIndex = labelForPageIndex,
         onGlobalSearchClick = onGlobalSearchClick,
         onFastScrollDraggingChanged = onFastScrollDraggingChanged,

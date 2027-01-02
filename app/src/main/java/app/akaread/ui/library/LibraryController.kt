@@ -62,6 +62,7 @@ import app.akaread.data.notification.Notifications
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.databinding.MarkReadStatusDialogBinding
 import app.akaread.presentation.library.LibraryScreen
+import app.akaread.presentation.library.LibraryScrollPositions
 import app.akaread.presentation.library.LibrarySelectionAction
 import app.akaread.presentation.library.LibrarySelectionState
 import app.akaread.presentation.library.LibraryUiState
@@ -230,6 +231,8 @@ open class LibraryController(
         }
     private var hasReceivedLibraryUpdate = false
     private var isRefreshingCompose = false
+    private val scrollPositions =
+        if (this is FilteredLibraryController) LibraryScrollPositions() else mainLibraryScrollPositions
     private var scrollToTopToken = 0
     private var currentPageAtTop = true
     private var currentPageScrolling = false
@@ -736,6 +739,7 @@ open class LibraryController(
                 val snackbarBottomOffsetDp = with(density) { snackbarBottomOffsetPx.toDp() }
                 LibraryScreen(
                     state = state,
+                    scrollPositions = scrollPositions,
                     groupType = groupTypeState,
                     mainShellState = shellState,
                     hopperVisible = hopperVisibleState,
@@ -2462,6 +2466,8 @@ open class LibraryController(
 
         @Volatile
         private var cachedUiState: LibraryUiState? = null
+
+        private val mainLibraryScrollPositions = LibraryScrollPositions()
 
         fun clearCachedUiState() {
             cachedUiState = null
