@@ -5,7 +5,6 @@ import android.view.Menu
 import android.view.MenuInflater
 import android.view.MenuItem
 import android.view.View
-import androidx.recyclerview.widget.RecyclerView
 import com.bluelinelabs.conductor.ControllerChangeHandler
 import com.bluelinelabs.conductor.ControllerChangeType
 import app.akaread.R
@@ -124,25 +123,6 @@ class FilteredLibraryController(
     }
 
     override fun showFloatingBar() = false
-
-    override fun showCategories(
-        show: Boolean,
-        closeSearch: Boolean,
-        category: Int,
-    ) {
-        super.showCategories(show, closeSearch, category)
-    }
-
-    override fun onActionStateChanged(
-        viewHolder: RecyclerView.ViewHolder?,
-        actionState: Int,
-    ) {
-        super.onActionStateChanged(viewHolder, actionState)
-    }
-
-    override fun onItemReleased(position: Int) {
-        super.onItemReleased(position)
-    }
 
     override fun onCreateOptionsMenu(
         menu: Menu,

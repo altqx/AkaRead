@@ -113,21 +113,8 @@ open class UpdatesGridGlanceWidget : GlanceAppWidget() {
             if (useLock) {
                 null
             } else {
-                val (rowCount, columnCount) =
-                    previewSize.calculateRowAndColumnCount(
-                        cellWidthDp = coverWidth.value + 6f,
-                        cellHeightDp = coverHeight.value + 8f,
-                        maxRows = maxRows,
-                        maxColumns = maxColumns,
-                    )
-                val cellCount = minOf(rowCount * columnCount, maxCoversForMemoryBudget())
-                val processList = RecentsPresenter.getRecentManga(customAmount = cellCount)
-                loadCovers(
-                    processList
-                        .sortedByDescending { it.second }
-                        .take(cellCount)
-                        .mapNotNull { (manga, _) -> manga.takeIf { it.id != null } },
-                )
+                val (rowCount, columnCount) = calculateCoverGrid(previewSize)
+                loadCovers(selectRecentManga(rowCount * columnCount))
             }
         provideContent {
             if (useLock) {
@@ -170,24 +157,10 @@ open class UpdatesGridGlanceWidget : GlanceAppWidget() {
             val (rowCount, columnCount) =
                 ids
                     .flatMap { manager.getAppWidgetSizes(it) }
-                    .map {
-                        it.calculateRowAndColumnCount(
-                            cellWidthDp = coverWidth.value + 6f,
-                            cellHeightDp = coverHeight.value + 8f,
-                            maxRows = maxRows,
-                            maxColumns = maxColumns,
-                        )
-                    }.maxBy { (rows, columns) -> rows * columns }
-            // The OS enforces a hard per-widget bitmap memory ceiling (device/density-dependent,
-            // reported as low as ~13MB on some devices) and throws rather than degrading, so cap
-            // how many covers we ever decode by an actual byte budget, not just a cell count.
-            val cellCount = minOf(rowCount * columnCount, maxCoversForMemoryBudget())
-            val processList = list ?: RecentsPresenter.getRecentManga(customAmount = cellCount)
+                    .map(::calculateCoverGrid)
+                    .maxBy { (rows, columns) -> rows * columns }
             val encoded =
-                processList
-                    .sortedByDescending { it.second }
-                    .take(cellCount)
-                    .mapNotNull { (manga, _) -> manga.takeIf { it.id != null } }
+                selectRecentManga(rowCount * columnCount, list)
                     .joinToString("\n") { manga ->
                         "${manga.id}\t${if (manga.favorite) "1" else "0"}\t${manga.source}\t${manga.thumbnail_url.orEmpty()}"
                     }
@@ -236,16 +209,29 @@ open class UpdatesGridGlanceWidget : GlanceAppWidget() {
         }
     }
 
-    /**
-     * How many ARGB_8888 covers at [coverWidth]x[coverHeight] fit in [MAX_COVER_BITMAP_BYTES]. Covers
-     * are decoded at a device-density-dependent pixel size, so this scales down automatically on
-     * higher-density devices instead of relying on a fixed cell count.
-     */
-    private fun maxCoversForMemoryBudget(): Int {
-        val widthPx = coverWidth.value.toInt().dpToPx
-        val heightPx = coverHeight.value.toInt().dpToPx
-        val bytesPerCover = widthPx.toLong() * heightPx.toLong() * 4L
-        return (MAX_COVER_BITMAP_BYTES / bytesPerCover).toInt().coerceAtLeast(1)
+    private fun calculateCoverGrid(size: DpSize): Pair<Int, Int> =
+        size.calculateRowAndColumnCount(
+            cellWidthDp = coverWidth.value + 6f,
+            cellHeightDp = coverHeight.value + 8f,
+            maxRows = maxRows,
+            maxColumns = maxColumns,
+        )
+
+    private suspend fun selectRecentManga(
+        gridCells: Int,
+        list: List<Pair<Manga, Long>>? = null,
+    ): List<Manga> {
+        val maxCovers =
+            ContinueReadingSnapshotCodec.maxCoversForMemoryBudget(
+                coverWidthPx = coverWidth.value.toInt().dpToPx,
+                coverHeightPx = coverHeight.value.toInt().dpToPx,
+            )
+        val cellCount = minOf(gridCells, maxCovers)
+        val processList = list ?: RecentsPresenter.getRecentManga(customAmount = cellCount)
+        return processList
+            .sortedByDescending { it.second }
+            .take(cellCount)
+            .mapNotNull { (manga, _) -> manga.takeIf { it.id != null } }
     }
 
     companion object {
@@ -254,11 +240,6 @@ open class UpdatesGridGlanceWidget : GlanceAppWidget() {
         // Roughly matches targetCellWidth=4 / targetCellHeight=2 from the widget's provider info
         // XML, using the same 64/95 dp-per-cell divisors as calculateRowAndColumnCount.
         private val PreviewSize = DpSize(width = 256.dp, height = 190.dp)
-
-        // Conservative budget for this widget's own decoded covers, well under the OS's observed
-        // per-widget RemoteViews bitmap ceiling (~13MB on one test device) to leave headroom for
-        // other overhead (e.g. a widget host combining separate portrait/landscape RemoteViews).
-        private const val MAX_COVER_BITMAP_BYTES = 4L * 1024 * 1024
 
         /** Reconstructs the handful of [Manga] fields a cover fetch needs; see [loadData]. */
         private fun decodeMangaList(raw: String?): List<Manga> =

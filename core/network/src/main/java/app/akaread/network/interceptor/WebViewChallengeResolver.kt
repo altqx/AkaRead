@@ -119,9 +119,9 @@ class WebViewChallengeResolver(
             }
             val view =
                 WebViewPackageSpoofGate.withSpoofing { WebView(themedContext()) }.apply {
-                    setDefaultChallengeSettings()
+                    setDefaultWebViewSettings()
                     // Empty User-Agent causes Chromium WebView to revert to the system default.
-                    setChallengeUserAgent(requestHeaders["User-Agent"]?.takeIf { it.isNotBlank() } ?: userAgentProvider())
+                    setWebViewUserAgent(requestHeaders["User-Agent"]?.takeIf { it.isNotBlank() } ?: userAgentProvider())
                 }
             val challenge =
                 CloudflareChallenge(

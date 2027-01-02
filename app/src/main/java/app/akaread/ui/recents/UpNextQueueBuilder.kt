@@ -332,87 +332,25 @@ object UpNextQueueBuilder {
         nowMillis: Long,
         excludedSeriesIds: Set<Long>,
         evaluatedSeriesIds: Set<Long>,
-    ): List<Pair<Long, Long>> {
-        if (nowMillis <= 0L) return emptyList()
-        val cutoff = maxOf(1L, nowMillis - FRESH_DROP_WINDOW_MS)
-        val bestTsByManga = HashMap<Long, Long>()
-
-        val fetchSql =
-            """
-            SELECT c.${ChapterTable.COL_MANGA_ID}, MAX(c.${ChapterTable.COL_DATE_UPLOAD}, c.${ChapterTable.COL_DATE_FETCH}) AS ts
-            FROM ${ChapterTable.TABLE} c
-            CROSS JOIN ${MangaTable.TABLE} m ON m.${MangaTable.COL_ID} = c.${ChapterTable.COL_MANGA_ID}
-            WHERE c.${ChapterTable.COL_DATE_FETCH} >= ? AND c.${ChapterTable.COL_DATE_FETCH} <= ?
-              AND c.${ChapterTable.COL_READ} = 0
-              AND c.${ChapterTable.COL_LAST_PAGE_READ} <= 0
-              AND c.${ChapterTable.COL_DATE_UPLOAD} <= ?
-              AND m.${MangaTable.COL_FAVORITE} = 1
-              AND m.${MangaTable.COL_STATUS} = ${SManga.ONGOING}
-              AND NOT EXISTS (
-                  SELECT 1 FROM ${ChapterTable.TABLE} c2
-                  WHERE c2.${ChapterTable.COL_MANGA_ID} = m.${MangaTable.COL_ID}
-                    AND c2.${ChapterTable.COL_READ} = 0
-                    AND c2.${ChapterTable.COL_ID} != c.${ChapterTable.COL_ID}
-              )
-              AND (
-                  EXISTS (SELECT 1 FROM ${ChapterTable.TABLE} cr WHERE cr.${ChapterTable.COL_MANGA_ID} = m.${MangaTable.COL_ID} AND cr.${ChapterTable.COL_READ} = 1)
-                  OR EXISTS (
-                      SELECT 1 FROM ${ChapterTable.TABLE} ch
-                      JOIN ${HistoryTable.TABLE} h ON h.${HistoryTable.COL_CHAPTER_ID} = ch.${ChapterTable.COL_ID}
-                      WHERE ch.${ChapterTable.COL_MANGA_ID} = m.${MangaTable.COL_ID}
-                        AND h.${HistoryTable.COL_LAST_READ} > 0
-                  )
-              )
-            """.trimIndent()
-        collectMaxTimestamps(
+    ): List<Pair<Long, Long>> =
+        queryRecentUnreadCandidates(
             sqliteDb = sqliteDb,
-            sql = fetchSql,
-            args = arrayOf(cutoff, nowMillis, nowMillis),
+            nowMillis = nowMillis,
+            windowMs = FRESH_DROP_WINDOW_MS,
             excludedSeriesIds = excludedSeriesIds,
             evaluatedSeriesIds = evaluatedSeriesIds,
-            out = bestTsByManga,
+            tierFilterSql =
+                """
+                AND c.${ChapterTable.COL_LAST_PAGE_READ} <= 0
+                AND m.${MangaTable.COL_STATUS} = ${SManga.ONGOING}
+                AND NOT EXISTS (
+                    SELECT 1 FROM ${ChapterTable.TABLE} c2
+                    WHERE c2.${ChapterTable.COL_MANGA_ID} = m.${MangaTable.COL_ID}
+                      AND c2.${ChapterTable.COL_READ} = 0
+                      AND c2.${ChapterTable.COL_ID} != c.${ChapterTable.COL_ID}
+                )
+                """.trimIndent(),
         )
-
-        val uploadSql =
-            """
-            SELECT c.${ChapterTable.COL_MANGA_ID}, c.${ChapterTable.COL_DATE_UPLOAD} AS ts
-            FROM ${ChapterTable.TABLE} c
-            CROSS JOIN ${MangaTable.TABLE} m ON m.${MangaTable.COL_ID} = c.${ChapterTable.COL_MANGA_ID}
-            WHERE c.${ChapterTable.COL_READ} = 0
-              AND c.${ChapterTable.COL_DATE_UPLOAD} >= ? AND c.${ChapterTable.COL_DATE_UPLOAD} <= ?
-              AND c.${ChapterTable.COL_DATE_FETCH} < ?
-              AND c.${ChapterTable.COL_LAST_PAGE_READ} <= 0
-              AND m.${MangaTable.COL_FAVORITE} = 1
-              AND m.${MangaTable.COL_STATUS} = ${SManga.ONGOING}
-              AND NOT EXISTS (
-                  SELECT 1 FROM ${ChapterTable.TABLE} c2
-                  WHERE c2.${ChapterTable.COL_MANGA_ID} = m.${MangaTable.COL_ID}
-                    AND c2.${ChapterTable.COL_READ} = 0
-                    AND c2.${ChapterTable.COL_ID} != c.${ChapterTable.COL_ID}
-              )
-              AND (
-                  EXISTS (SELECT 1 FROM ${ChapterTable.TABLE} cr WHERE cr.${ChapterTable.COL_MANGA_ID} = m.${MangaTable.COL_ID} AND cr.${ChapterTable.COL_READ} = 1)
-                  OR EXISTS (
-                      SELECT 1 FROM ${ChapterTable.TABLE} ch
-                      JOIN ${HistoryTable.TABLE} h ON h.${HistoryTable.COL_CHAPTER_ID} = ch.${ChapterTable.COL_ID}
-                      WHERE ch.${ChapterTable.COL_MANGA_ID} = m.${MangaTable.COL_ID}
-                        AND h.${HistoryTable.COL_LAST_READ} > 0
-                  )
-              )
-            """.trimIndent()
-        collectMaxTimestamps(
-            sqliteDb = sqliteDb,
-            sql = uploadSql,
-            args = arrayOf(cutoff, nowMillis, cutoff),
-            excludedSeriesIds = excludedSeriesIds,
-            evaluatedSeriesIds = evaluatedSeriesIds,
-            out = bestTsByManga,
-        )
-
-        return bestTsByManga.entries
-            .sortedByDescending { it.value }
-            .map { it.key to it.value }
-    }
 
     private fun streamTier2Candidates(
         sqliteDb: SupportSQLiteDatabase,
@@ -475,12 +413,56 @@ object UpNextQueueBuilder {
         excludedSeriesIds: Set<Long>,
         evaluatedSeriesIds: Set<Long>,
     ): List<Pair<Long, Long>> {
-        if (nowMillis <= 0L) return emptyList()
-        val returnCutoff = maxOf(1L, nowMillis - HIATUS_RETURN_WINDOW_MS)
         val prevMaxTs = nowMillis - HIATUS_GAP_MS
-        val bestTsByManga = HashMap<Long, Long>()
+        return queryRecentUnreadCandidates(
+            sqliteDb = sqliteDb,
+            nowMillis = nowMillis,
+            windowMs = HIATUS_RETURN_WINDOW_MS,
+            excludedSeriesIds = excludedSeriesIds,
+            evaluatedSeriesIds = evaluatedSeriesIds,
+            tierFilterSql =
+                """
+                AND (
+                    m.${MangaTable.COL_STATUS} = ${SManga.ON_HIATUS}
+                    OR NOT EXISTS (
+                        SELECT 1 FROM ${ChapterTable.TABLE} cr2
+                        WHERE cr2.${ChapterTable.COL_MANGA_ID} = m.${MangaTable.COL_ID}
+                          AND cr2.${ChapterTable.COL_READ} = 1
+                          AND (cr2.${ChapterTable.COL_DATE_UPLOAD} > ? OR cr2.${ChapterTable.COL_DATE_FETCH} > ?)
+                    )
+                )
+                """.trimIndent(),
+            tierFilterArgs = arrayOf(prevMaxTs, prevMaxTs),
+        )
+    }
 
-        val fetchSql =
+    private fun queryRecentUnreadCandidates(
+        sqliteDb: SupportSQLiteDatabase,
+        nowMillis: Long,
+        windowMs: Long,
+        excludedSeriesIds: Set<Long>,
+        evaluatedSeriesIds: Set<Long>,
+        tierFilterSql: String,
+        tierFilterArgs: Array<out Any?> = emptyArray(),
+    ): List<Pair<Long, Long>> {
+        if (nowMillis <= 0L) return emptyList()
+        val cutoff = maxOf(1L, nowMillis - windowMs)
+        val bestTsByManga = HashMap<Long, Long>()
+        val commonSuffix =
+            """
+            AND m.${MangaTable.COL_FAVORITE} = 1
+            AND (
+                EXISTS (SELECT 1 FROM ${ChapterTable.TABLE} cr WHERE cr.${ChapterTable.COL_MANGA_ID} = m.${MangaTable.COL_ID} AND cr.${ChapterTable.COL_READ} = 1)
+                OR EXISTS (
+                    SELECT 1 FROM ${ChapterTable.TABLE} ch
+                    JOIN ${HistoryTable.TABLE} h ON h.${HistoryTable.COL_CHAPTER_ID} = ch.${ChapterTable.COL_ID}
+                    WHERE ch.${ChapterTable.COL_MANGA_ID} = m.${MangaTable.COL_ID}
+                      AND h.${HistoryTable.COL_LAST_READ} > 0
+                )
+            )
+            """.trimIndent()
+
+        val fetchPrefix =
             """
             SELECT c.${ChapterTable.COL_MANGA_ID}, MAX(c.${ChapterTable.COL_DATE_UPLOAD}, c.${ChapterTable.COL_DATE_FETCH}) AS ts
             FROM ${ChapterTable.TABLE} c
@@ -488,36 +470,17 @@ object UpNextQueueBuilder {
             WHERE c.${ChapterTable.COL_DATE_FETCH} >= ? AND c.${ChapterTable.COL_DATE_FETCH} <= ?
               AND c.${ChapterTable.COL_READ} = 0
               AND c.${ChapterTable.COL_DATE_UPLOAD} <= ?
-              AND m.${MangaTable.COL_FAVORITE} = 1
-              AND (
-                  EXISTS (SELECT 1 FROM ${ChapterTable.TABLE} cr WHERE cr.${ChapterTable.COL_MANGA_ID} = m.${MangaTable.COL_ID} AND cr.${ChapterTable.COL_READ} = 1)
-                  OR EXISTS (
-                      SELECT 1 FROM ${ChapterTable.TABLE} ch
-                      JOIN ${HistoryTable.TABLE} h ON h.${HistoryTable.COL_CHAPTER_ID} = ch.${ChapterTable.COL_ID}
-                      WHERE ch.${ChapterTable.COL_MANGA_ID} = m.${MangaTable.COL_ID}
-                        AND h.${HistoryTable.COL_LAST_READ} > 0
-                  )
-              )
-              AND (
-                  m.${MangaTable.COL_STATUS} = ${SManga.ON_HIATUS}
-                  OR NOT EXISTS (
-                      SELECT 1 FROM ${ChapterTable.TABLE} cr2
-                      WHERE cr2.${ChapterTable.COL_MANGA_ID} = m.${MangaTable.COL_ID}
-                        AND cr2.${ChapterTable.COL_READ} = 1
-                        AND (cr2.${ChapterTable.COL_DATE_UPLOAD} > ? OR cr2.${ChapterTable.COL_DATE_FETCH} > ?)
-                  )
-              )
             """.trimIndent()
         collectMaxTimestamps(
             sqliteDb = sqliteDb,
-            sql = fetchSql,
-            args = arrayOf(returnCutoff, nowMillis, nowMillis, prevMaxTs, prevMaxTs),
+            sql = "$fetchPrefix\n$commonSuffix\n$tierFilterSql",
+            args = arrayOf<Any?>(cutoff, nowMillis, nowMillis, *tierFilterArgs),
             excludedSeriesIds = excludedSeriesIds,
             evaluatedSeriesIds = evaluatedSeriesIds,
             out = bestTsByManga,
         )
 
-        val uploadSql =
+        val uploadPrefix =
             """
             SELECT c.${ChapterTable.COL_MANGA_ID}, c.${ChapterTable.COL_DATE_UPLOAD} AS ts
             FROM ${ChapterTable.TABLE} c
@@ -525,30 +488,11 @@ object UpNextQueueBuilder {
             WHERE c.${ChapterTable.COL_READ} = 0
               AND c.${ChapterTable.COL_DATE_UPLOAD} >= ? AND c.${ChapterTable.COL_DATE_UPLOAD} <= ?
               AND c.${ChapterTable.COL_DATE_FETCH} < ?
-              AND m.${MangaTable.COL_FAVORITE} = 1
-              AND (
-                  EXISTS (SELECT 1 FROM ${ChapterTable.TABLE} cr WHERE cr.${ChapterTable.COL_MANGA_ID} = m.${MangaTable.COL_ID} AND cr.${ChapterTable.COL_READ} = 1)
-                  OR EXISTS (
-                      SELECT 1 FROM ${ChapterTable.TABLE} ch
-                      JOIN ${HistoryTable.TABLE} h ON h.${HistoryTable.COL_CHAPTER_ID} = ch.${ChapterTable.COL_ID}
-                      WHERE ch.${ChapterTable.COL_MANGA_ID} = m.${MangaTable.COL_ID}
-                        AND h.${HistoryTable.COL_LAST_READ} > 0
-                  )
-              )
-              AND (
-                  m.${MangaTable.COL_STATUS} = ${SManga.ON_HIATUS}
-                  OR NOT EXISTS (
-                      SELECT 1 FROM ${ChapterTable.TABLE} cr2
-                      WHERE cr2.${ChapterTable.COL_MANGA_ID} = m.${MangaTable.COL_ID}
-                        AND cr2.${ChapterTable.COL_READ} = 1
-                        AND (cr2.${ChapterTable.COL_DATE_UPLOAD} > ? OR cr2.${ChapterTable.COL_DATE_FETCH} > ?)
-                  )
-              )
             """.trimIndent()
         collectMaxTimestamps(
             sqliteDb = sqliteDb,
-            sql = uploadSql,
-            args = arrayOf(returnCutoff, nowMillis, returnCutoff, prevMaxTs, prevMaxTs),
+            sql = "$uploadPrefix\n$commonSuffix\n$tierFilterSql",
+            args = arrayOf<Any?>(cutoff, nowMillis, cutoff, *tierFilterArgs),
             excludedSeriesIds = excludedSeriesIds,
             evaluatedSeriesIds = evaluatedSeriesIds,
             out = bestTsByManga,

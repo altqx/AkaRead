@@ -55,6 +55,29 @@ import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+private class LazyScrollbarAdapter(
+    val totalItemsCount: () -> Int,
+    val visibleItemsCount: () -> Int,
+    val canScrollForward: () -> Boolean,
+    val canScrollBackward: () -> Boolean,
+    val isScrollInProgress: () -> Boolean,
+    val middleScrollFraction: (effectiveMaxScroll: Int) -> Float,
+    val scrollToItem: suspend (Int) -> Unit,
+)
+
+private fun computeScrollFraction(
+    firstVisibleIndex: Int,
+    firstVisibleOffset: Int,
+    firstItemMainAxisSize: Int,
+    mainAxisItemSpacing: Int,
+    rowScale: Int,
+    effectiveMaxScroll: Int,
+): Float {
+    val firstStride = (firstItemMainAxisSize + mainAxisItemSpacing).coerceAtLeast(1)
+    val firstProgress = (firstVisibleOffset.toFloat() / firstStride).coerceIn(0f, 1f)
+    return ((firstVisibleIndex + firstProgress * rowScale) / effectiveMaxScroll.toFloat()).coerceIn(0f, 1f)
+}
+
 @Composable
 fun FastListScrollbar(
     listState: LazyListState,
@@ -65,61 +88,29 @@ fun FastListScrollbar(
     modifier: Modifier = Modifier,
     blurState: HazeState? = null,
 ) {
-    val isScrollable by remember(listState) {
-        derivedStateOf {
-            listState.layoutInfo.totalItemsCount > 1 &&
-                (listState.canScrollForward || listState.canScrollBackward)
-        }
-    }
-    val isScrolling by remember(listState) {
-        derivedStateOf { listState.isScrollInProgress }
-    }
-    val scrollTargets = remember(listState) { Channel<Int>(Channel.CONFLATED) }
-    LaunchedEffect(listState, scrollTargets) {
-        for (target in scrollTargets) {
-            listState.scrollToItem(target)
-        }
-    }
-    val scrollFractionProvider =
+    val adapter =
         remember(listState) {
-            {
-                when {
-                    !listState.canScrollBackward -> 0f
-                    !listState.canScrollForward -> 1f
-                    else -> {
-                        val info = listState.layoutInfo
-                        val visibleItems = info.visibleItemsInfo
-                        val effectiveMaxScroll = (info.totalItemsCount - visibleItems.size).coerceAtLeast(1)
-                        val firstItem = visibleItems.firstOrNull()
-                        val firstStride = ((firstItem?.size ?: 1) + info.mainAxisItemSpacing).coerceAtLeast(1)
-                        val firstProgress = (listState.firstVisibleItemScrollOffset.toFloat() / firstStride).coerceIn(0f, 1f)
-                        ((listState.firstVisibleItemIndex + firstProgress) / effectiveMaxScroll.toFloat()).coerceIn(0f, 1f)
-                    }
-                }
-            }
+            LazyScrollbarAdapter(
+                totalItemsCount = { listState.layoutInfo.totalItemsCount },
+                visibleItemsCount = { listState.layoutInfo.visibleItemsInfo.size },
+                canScrollForward = { listState.canScrollForward },
+                canScrollBackward = { listState.canScrollBackward },
+                isScrollInProgress = { listState.isScrollInProgress },
+                middleScrollFraction = { effectiveMaxScroll ->
+                    val info = listState.layoutInfo
+                    computeScrollFraction(
+                        firstVisibleIndex = listState.firstVisibleItemIndex,
+                        firstVisibleOffset = listState.firstVisibleItemScrollOffset,
+                        firstItemMainAxisSize = info.visibleItemsInfo.firstOrNull()?.size ?: 1,
+                        mainAxisItemSpacing = info.mainAxisItemSpacing,
+                        rowScale = 1,
+                        effectiveMaxScroll = effectiveMaxScroll,
+                    )
+                },
+                scrollToItem = { listState.scrollToItem(it) },
+            )
         }
-    val totalItemsCountProvider = remember(listState) { { listState.layoutInfo.totalItemsCount } }
-    val effectiveMaxScrollProvider =
-        remember(listState) {
-            {
-                val info = listState.layoutInfo
-                (info.totalItemsCount - info.visibleItemsInfo.size).coerceAtLeast(1)
-            }
-        }
-    LibraryFastScrollbar(
-        isScrollable = isScrollable,
-        isScrolling = isScrolling,
-        scrollFractionProvider = scrollFractionProvider,
-        totalItemsCountProvider = totalItemsCountProvider,
-        effectiveMaxScrollProvider = effectiveMaxScrollProvider,
-        topPadding = topPadding,
-        bottomPadding = bottomPadding,
-        labelForIndex = labelForIndex,
-        onScrollToIndex = { target -> scrollTargets.trySend(target) },
-        onDraggingChanged = onDraggingChanged,
-        modifier = modifier,
-        blurState = blurState,
-    )
+    FastLazyScrollbar(adapter, topPadding, bottomPadding, labelForIndex, onDraggingChanged, modifier, blurState)
 }
 
 @Composable
@@ -132,72 +123,41 @@ fun FastGridScrollbar(
     modifier: Modifier = Modifier,
     blurState: HazeState? = null,
 ) {
-    val isScrollable by remember(gridState) {
-        derivedStateOf {
-            gridState.layoutInfo.totalItemsCount > 1 &&
-                (gridState.canScrollForward || gridState.canScrollBackward)
-        }
-    }
-    val isScrolling by remember(gridState) {
-        derivedStateOf { gridState.isScrollInProgress }
-    }
-    val scrollTargets = remember(gridState) { Channel<Int>(Channel.CONFLATED) }
-    LaunchedEffect(gridState, scrollTargets) {
-        for (target in scrollTargets) {
-            gridState.scrollToItem(target)
-        }
-    }
-    val scrollFractionProvider =
+    val adapter =
         remember(gridState) {
-            {
-                when {
-                    !gridState.canScrollBackward -> 0f
-                    !gridState.canScrollForward -> 1f
-                    else -> {
-                        val info = gridState.layoutInfo
-                        val visibleItems = info.visibleItemsInfo
-                        val effectiveMaxScroll = (info.totalItemsCount - visibleItems.size).coerceAtLeast(1)
-                        val firstItem = visibleItems.firstOrNull()
-                        var leadingRowItems = 0
-                        if (firstItem != null) {
-                            val firstRow = firstItem.row
-                            val firstY = firstItem.offset.y
-                            for (i in visibleItems.indices) {
-                                val item = visibleItems[i]
-                                val sameRow = if (firstRow >= 0) item.row == firstRow else item.offset.y == firstY
-                                if (sameRow) leadingRowItems++
-                            }
+            LazyScrollbarAdapter(
+                totalItemsCount = { gridState.layoutInfo.totalItemsCount },
+                visibleItemsCount = { gridState.layoutInfo.visibleItemsInfo.size },
+                canScrollForward = { gridState.canScrollForward },
+                canScrollBackward = { gridState.canScrollBackward },
+                isScrollInProgress = { gridState.isScrollInProgress },
+                middleScrollFraction = { effectiveMaxScroll ->
+                    val info = gridState.layoutInfo
+                    val visibleItems = info.visibleItemsInfo
+                    val firstItem = visibleItems.firstOrNull()
+                    var leadingRowItems = 0
+                    if (firstItem != null) {
+                        val firstRow = firstItem.row
+                        val firstY = firstItem.offset.y
+                        for (i in visibleItems.indices) {
+                            val item = visibleItems[i]
+                            val sameRow = if (firstRow >= 0) item.row == firstRow else item.offset.y == firstY
+                            if (sameRow) leadingRowItems++
                         }
-                        val rowScale = leadingRowItems.coerceAtLeast(1)
-                        val firstStride = ((firstItem?.size?.height ?: 1) + info.mainAxisItemSpacing).coerceAtLeast(1)
-                        val firstProgress = (gridState.firstVisibleItemScrollOffset.toFloat() / firstStride).coerceIn(0f, 1f)
-                        ((gridState.firstVisibleItemIndex + firstProgress * rowScale) / effectiveMaxScroll.toFloat()).coerceIn(0f, 1f)
                     }
-                }
-            }
+                    computeScrollFraction(
+                        firstVisibleIndex = gridState.firstVisibleItemIndex,
+                        firstVisibleOffset = gridState.firstVisibleItemScrollOffset,
+                        firstItemMainAxisSize = firstItem?.size?.height ?: 1,
+                        mainAxisItemSpacing = info.mainAxisItemSpacing,
+                        rowScale = leadingRowItems.coerceAtLeast(1),
+                        effectiveMaxScroll = effectiveMaxScroll,
+                    )
+                },
+                scrollToItem = { gridState.scrollToItem(it) },
+            )
         }
-    val totalItemsCountProvider = remember(gridState) { { gridState.layoutInfo.totalItemsCount } }
-    val effectiveMaxScrollProvider =
-        remember(gridState) {
-            {
-                val info = gridState.layoutInfo
-                (info.totalItemsCount - info.visibleItemsInfo.size).coerceAtLeast(1)
-            }
-        }
-    LibraryFastScrollbar(
-        isScrollable = isScrollable,
-        isScrolling = isScrolling,
-        scrollFractionProvider = scrollFractionProvider,
-        totalItemsCountProvider = totalItemsCountProvider,
-        effectiveMaxScrollProvider = effectiveMaxScrollProvider,
-        topPadding = topPadding,
-        bottomPadding = bottomPadding,
-        labelForIndex = labelForIndex,
-        onScrollToIndex = { target -> scrollTargets.trySend(target) },
-        onDraggingChanged = onDraggingChanged,
-        modifier = modifier,
-        blurState = blurState,
-    )
+    FastLazyScrollbar(adapter, topPadding, bottomPadding, labelForIndex, onDraggingChanged, modifier, blurState)
 }
 
 @Composable
@@ -210,56 +170,84 @@ fun FastStaggeredGridScrollbar(
     modifier: Modifier = Modifier,
     blurState: HazeState? = null,
 ) {
-    val isScrollable by remember(staggeredState) {
+    val adapter =
+        remember(staggeredState) {
+            LazyScrollbarAdapter(
+                totalItemsCount = { staggeredState.layoutInfo.totalItemsCount },
+                visibleItemsCount = { staggeredState.layoutInfo.visibleItemsInfo.size },
+                canScrollForward = { staggeredState.canScrollForward },
+                canScrollBackward = { staggeredState.canScrollBackward },
+                isScrollInProgress = { staggeredState.isScrollInProgress },
+                middleScrollFraction = { effectiveMaxScroll ->
+                    val info = staggeredState.layoutInfo
+                    val visibleItems = info.visibleItemsInfo
+                    val firstItem = visibleItems.firstOrNull()
+                    var maxLane = 0
+                    for (i in visibleItems.indices) {
+                        val lane = visibleItems[i].lane
+                        if (lane > maxLane) maxLane = lane
+                    }
+                    val isFullLine =
+                        firstItem != null &&
+                            info.viewportSize.width > 0 &&
+                            firstItem.size.width >= (info.viewportSize.width * 3) / 4
+                    computeScrollFraction(
+                        firstVisibleIndex = staggeredState.firstVisibleItemIndex,
+                        firstVisibleOffset = staggeredState.firstVisibleItemScrollOffset,
+                        firstItemMainAxisSize = firstItem?.size?.height ?: 1,
+                        mainAxisItemSpacing = info.mainAxisItemSpacing,
+                        rowScale = if (isFullLine) 1 else (maxLane + 1),
+                        effectiveMaxScroll = effectiveMaxScroll,
+                    )
+                },
+                scrollToItem = { staggeredState.scrollToItem(it) },
+            )
+        }
+    FastLazyScrollbar(adapter, topPadding, bottomPadding, labelForIndex, onDraggingChanged, modifier, blurState)
+}
+
+@Composable
+private fun FastLazyScrollbar(
+    adapter: LazyScrollbarAdapter,
+    topPadding: Dp,
+    bottomPadding: Dp,
+    labelForIndex: (Int) -> String,
+    onDraggingChanged: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    blurState: HazeState? = null,
+) {
+    val isScrollable by remember(adapter) {
         derivedStateOf {
-            staggeredState.layoutInfo.totalItemsCount > 1 &&
-                (staggeredState.canScrollForward || staggeredState.canScrollBackward)
+            adapter.totalItemsCount() > 1 &&
+                (adapter.canScrollForward() || adapter.canScrollBackward())
         }
     }
-    val isScrolling by remember(staggeredState) {
-        derivedStateOf { staggeredState.isScrollInProgress }
+    val isScrolling by remember(adapter) {
+        derivedStateOf { adapter.isScrollInProgress() }
     }
-    val scrollTargets = remember(staggeredState) { Channel<Int>(Channel.CONFLATED) }
-    LaunchedEffect(staggeredState, scrollTargets) {
+    val scrollTargets = remember(adapter) { Channel<Int>(Channel.CONFLATED) }
+    LaunchedEffect(adapter, scrollTargets) {
         for (target in scrollTargets) {
-            staggeredState.scrollToItem(target)
+            adapter.scrollToItem(target)
         }
     }
     val scrollFractionProvider =
-        remember(staggeredState) {
+        remember(adapter) {
             {
                 when {
-                    !staggeredState.canScrollBackward -> 0f
-                    !staggeredState.canScrollForward -> 1f
+                    !adapter.canScrollBackward() -> 0f
+                    !adapter.canScrollForward() -> 1f
                     else -> {
-                        val info = staggeredState.layoutInfo
-                        val visibleItems = info.visibleItemsInfo
-                        val effectiveMaxScroll = (info.totalItemsCount - visibleItems.size).coerceAtLeast(1)
-                        val firstItem = visibleItems.firstOrNull()
-                        var maxLane = 0
-                        for (i in visibleItems.indices) {
-                            val lane = visibleItems[i].lane
-                            if (lane > maxLane) maxLane = lane
-                        }
-                        val isFullLine =
-                            firstItem != null &&
-                                info.viewportSize.width > 0 &&
-                                firstItem.size.width >= (info.viewportSize.width * 3) / 4
-                        val rowScale = if (isFullLine) 1 else (maxLane + 1)
-                        val firstStride = ((firstItem?.size?.height ?: 1) + info.mainAxisItemSpacing).coerceAtLeast(1)
-                        val firstProgress = (staggeredState.firstVisibleItemScrollOffset.toFloat() / firstStride).coerceIn(0f, 1f)
-                        ((staggeredState.firstVisibleItemIndex + firstProgress * rowScale) / effectiveMaxScroll.toFloat()).coerceIn(0f, 1f)
+                        val effectiveMaxScroll = (adapter.totalItemsCount() - adapter.visibleItemsCount()).coerceAtLeast(1)
+                        adapter.middleScrollFraction(effectiveMaxScroll)
                     }
                 }
             }
         }
-    val totalItemsCountProvider = remember(staggeredState) { { staggeredState.layoutInfo.totalItemsCount } }
+    val totalItemsCountProvider = remember(adapter) { { adapter.totalItemsCount() } }
     val effectiveMaxScrollProvider =
-        remember(staggeredState) {
-            {
-                val info = staggeredState.layoutInfo
-                (info.totalItemsCount - info.visibleItemsInfo.size).coerceAtLeast(1)
-            }
+        remember(adapter) {
+            { (adapter.totalItemsCount() - adapter.visibleItemsCount()).coerceAtLeast(1) }
         }
     LibraryFastScrollbar(
         isScrollable = isScrollable,

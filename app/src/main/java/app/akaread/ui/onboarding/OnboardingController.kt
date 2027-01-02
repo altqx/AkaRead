@@ -11,8 +11,6 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatDelegate
@@ -21,27 +19,24 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.setViewTreeLifecycleOwner
-import androidx.lifecycle.setViewTreeViewModelStoreOwner
-import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import app.akaread.di.fromAppGraph
 import com.google.android.material.color.DynamicColors
 import app.akaread.R
 import app.akaread.data.preference.PreferencesHelper
 import app.akaread.ui.base.controller.BaseController
+import app.akaread.ui.base.controller.compose.ComposeViewBinding
+import app.akaread.ui.base.controller.compose.createComposeViewBinding
+import app.akaread.ui.base.controller.compose.setOwnersFrom
 import app.akaread.ui.main.MainActivity
 import app.akaread.ui.setting.SettingsBackupController
-import app.akaread.ui.base.controller.compose.ComposeViewBinding
+import app.akaread.ui.setting.applyThemeSelection
 import app.akaread.ui.setting.compose.appearance.darkThemesForPicker
-import app.akaread.ui.setting.compose.appearance.isThemeSelected
 import app.akaread.ui.setting.compose.appearance.lightThemesForPicker
 import app.akaread.ui.setting.compose.collectAsState
 import app.akaread.ui.source.browse.repos.RepoController
@@ -58,19 +53,10 @@ class OnboardingController : BaseController<ComposeViewBinding>() {
     private var onboardingState by mutableStateOf(OnboardingState())
     private var isThemeRecreating = false
 
-    override fun createBinding(inflater: LayoutInflater): ComposeViewBinding {
-        val hostActivity = activity as? ComponentActivity
-        val composeView = ComposeView(hostActivity ?: inflater.context)
-        composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
-        if (hostActivity != null) {
-            composeView.setViewTreeLifecycleOwner(hostActivity)
-            composeView.setViewTreeViewModelStoreOwner(hostActivity)
-            composeView.setViewTreeSavedStateRegistryOwner(hostActivity)
+    override fun createBinding(inflater: LayoutInflater): ComposeViewBinding =
+        createComposeViewBinding(activity ?: inflater.context).apply {
+            activity?.let(::setOwnersFrom)
         }
-        composeView.layoutParams =
-            ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        return ComposeViewBinding(composeView)
-    }
 
     override fun onViewCreated(view: View) {
         super.onViewCreated(view)
@@ -207,31 +193,7 @@ class OnboardingController : BaseController<ComposeViewBinding>() {
         isDarkList: Boolean,
         context: Context,
     ) {
-        val listNightMode =
-            if (isDarkList) AppCompatDelegate.MODE_NIGHT_YES else AppCompatDelegate.MODE_NIGHT_NO
-        val selected =
-            !isThemeSelected(
-                theme,
-                isDarkList,
-                preferences.lightTheme().get(),
-                preferences.darkTheme().get(),
-                preferences.nightMode().get(),
-            )
-        if (isDarkList) {
-            preferences.darkTheme().set(theme)
-        } else {
-            preferences.lightTheme().set(theme)
-        }
-        if (!selected || preferences.nightMode().get() != AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM) {
-            preferences.nightMode().set(listNightMode)
-        }
-        val notifyOnly =
-            (
-                preferences.nightMode().get() == AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM &&
-                    listNightMode != context.appDelegateNightMode()
-            ) ||
-                (!selected && listNightMode == context.appDelegateNightMode())
-        if (!notifyOnly) {
+        if (applyThemeSelection(preferences, theme, isDarkList, context)) {
             recreateActivity()
         }
     }

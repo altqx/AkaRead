@@ -5,6 +5,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -144,26 +145,25 @@ fun CrashScreen(
                 ) {
                     Text(text = stringResource(R.string.crash_screen_restart_application))
                 }
+                val safeModeModifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                val safeModeContent: @Composable RowScope.() -> Unit = {
+                    Text(text = stringResource(R.string.couch_safe_mode_restart_without_extensions))
+                }
                 if (suggestSafeMode) {
                     FilledTonalButton(
                         onClick = onRestartWithoutExtensionsClick,
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp),
-                    ) {
-                        Text(text = stringResource(R.string.couch_safe_mode_restart_without_extensions))
-                    }
+                        modifier = safeModeModifier,
+                        content = safeModeContent,
+                    )
                 } else {
                     OutlinedButton(
                         onClick = onRestartWithoutExtensionsClick,
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp),
-                    ) {
-                        Text(text = stringResource(R.string.couch_safe_mode_restart_without_extensions))
-                    }
+                        modifier = safeModeModifier,
+                        content = safeModeContent,
+                    )
                 }
             }
         }

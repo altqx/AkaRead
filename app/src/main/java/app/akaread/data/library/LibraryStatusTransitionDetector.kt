@@ -32,16 +32,6 @@ object LibraryStatusTransitionDetector {
             SManga.UPCOMING,
         )
 
-    private val DORMANCY_ELIGIBLE_STATUSES =
-        setOf(
-            SManga.UNKNOWN,
-            SManga.ONGOING,
-            SManga.LICENSED,
-            SManga.PUBLISHING_FINISHED,
-            SManga.ON_HIATUS,
-            SManga.UPCOMING,
-        )
-
     fun detect(
         previousStatus: Int,
         newStatus: Int,
@@ -61,7 +51,7 @@ object LibraryStatusTransitionDetector {
         val thresholdMs = TimeUnit.DAYS.toMillis(dormancyThresholdDays.coerceAtLeast(1L))
         val wasOnHiatus = previousStatus == SManga.ON_HIATUS
         val wasDormant =
-            previousStatus in DORMANCY_ELIGIBLE_STATUSES &&
+            previousStatus in NON_COMPLETED_STATUSES &&
                 elapsedMs != null &&
                 elapsedMs > thresholdMs
 

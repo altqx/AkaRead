@@ -121,17 +121,11 @@ fun BulkActionBar(
                     if (item.dropdownItems.isNotEmpty()) {
                         var expanded by remember(item.id) { mutableStateOf(false) }
                         Box(contentAlignment = Alignment.Center) {
-                            IconButton(
+                            BulkActionIconButton(
+                                item = item,
+                                tint = tint,
                                 onClick = { expanded = true },
-                                enabled = item.enabled,
-                            ) {
-                                Icon(
-                                    painter = painterResource(item.iconRes),
-                                    contentDescription = stringResource(item.labelRes),
-                                    tint = tint,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
+                            )
                             AkaDropdownMenu(
                                 expanded = expanded,
                                 onDismissRequest = { expanded = false },
@@ -148,20 +142,33 @@ fun BulkActionBar(
                             }
                         }
                     } else {
-                        IconButton(
+                        BulkActionIconButton(
+                            item = item,
+                            tint = tint,
                             onClick = { onActionClick(item.id) },
-                            enabled = item.enabled,
-                        ) {
-                            Icon(
-                                painter = painterResource(item.iconRes),
-                                contentDescription = stringResource(item.labelRes),
-                                tint = tint,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
+                        )
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun BulkActionIconButton(
+    item: BulkActionItem,
+    tint: Color,
+    onClick: () -> Unit,
+) {
+    IconButton(
+        onClick = onClick,
+        enabled = item.enabled,
+    ) {
+        Icon(
+            painter = painterResource(item.iconRes),
+            contentDescription = stringResource(item.labelRes),
+            tint = tint,
+            modifier = Modifier.size(22.dp),
+        )
     }
 }

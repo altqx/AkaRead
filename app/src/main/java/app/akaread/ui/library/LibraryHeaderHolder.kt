@@ -306,7 +306,7 @@ class LibraryHeaderHolder(
                     onCatSortClicked(category, item)
                     val nCategory = (adapter.getItem(flexibleAdapterPosition) as? LibraryHeaderItem)?.category
                     val isAscending = nCategory?.isAscending() ?: false
-                    val drawableRes = getSortRes(item, isAscending)
+                    val drawableRes = getSortRes(LibrarySort.valueOf(item), isAscending)
                     sheet.setDrawable(item, drawableRes)
                     false
                 }
@@ -328,25 +328,6 @@ class LibraryHeaderHolder(
             LibrarySort.Random -> R.drawable.ic_shuffle_24dp
             else -> {
                 if (if (sortMode.hasInvertedSort) !isAscending else isAscending) {
-                    R.drawable.ic_arrow_downward_24dp
-                } else {
-                    R.drawable.ic_arrow_upward_24dp
-                }
-            }
-        }
-    }
-
-    private fun getSortRes(
-        sortingMode: Int?,
-        isAscending: Boolean,
-        @DrawableRes defaultDrawableRes: Int = R.drawable.ic_check_24dp,
-    ): Int {
-        sortingMode ?: return defaultDrawableRes
-        return when (val sortMode = LibrarySort.valueOf(sortingMode)) {
-            LibrarySort.DragAndDrop -> defaultDrawableRes
-            LibrarySort.Random -> R.drawable.ic_shuffle_24dp
-            else -> {
-                if (if (sortMode?.hasInvertedSort == true) !isAscending else isAscending) {
                     R.drawable.ic_arrow_downward_24dp
                 } else {
                     R.drawable.ic_arrow_upward_24dp

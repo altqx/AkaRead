@@ -6,6 +6,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInstaller
+import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.core.content.IntentCompat
@@ -53,34 +54,22 @@ class ExtensionInstallBroadcast : BroadcastReceiver() {
 
         val pendingResult = goAsync()
         val appContext = context.applicationContext
-        val dataUri = intent.data
-        installScope.launch {
-            try {
-                val sessionId =
-                    PackageInstallerSessionWriter.writeAndCommit(appContext, dataUri) { sid, flags ->
-                        val newIntent =
-                            Intent(appContext, ExtensionInstallBroadcast::class.java)
-                                .setAction(PACKAGE_INSTALLED_ACTION)
-                                .putExtra(ExtensionInstaller.EXTRA_DOWNLOAD_ID, downloadId)
-                                .putExtra(EXTRA_SESSION_ID, sid)
-                        PendingIntent.getBroadcast(
-                            appContext,
-                            downloadId.hashCode(),
-                            newIntent,
-                            flags,
-                        )
-                    }
-                extensionManager.setInstalling(downloadId, sessionId)
-            } catch (error: Exception) {
-                Timber.e(error, "Failed to start extension install session for downloadId=%d", downloadId)
-                extensionManager.setInstallationResult(downloadId, false)
-                withContext(Dispatchers.Main) {
-                    appContext.toast(error.message)
-                }
-            } finally {
-                pendingResult.finish()
-            }
-        }
+        launchInstallSession(
+            appContext = appContext,
+            dataUri = intent.data,
+            downloadId = downloadId,
+            extensionManager = extensionManager,
+            callbackTarget = ExtensionInstallBroadcast::class.java,
+            createPendingIntent = { callbackIntent, flags ->
+                PendingIntent.getBroadcast(
+                    appContext,
+                    downloadId.hashCode(),
+                    callbackIntent,
+                    flags,
+                )
+            },
+            onComplete = { pendingResult.finish() },
+        )
     }
 
     companion object {
@@ -185,39 +174,29 @@ class ExtensionInstallActivity : Activity() {
         }
 
         val appContext = applicationContext
-        val dataUri = intent.data
-        installScope.launch {
-            try {
-                val sessionId =
-                    PackageInstallerSessionWriter.writeAndCommit(appContext, dataUri) { sid, flags ->
-                        val newIntent =
-                            Intent(appContext, ExtensionInstallActivity::class.java)
-                                .setAction(PACKAGE_INSTALLED_ACTION)
-                                .putExtra(ExtensionInstaller.EXTRA_DOWNLOAD_ID, downloadId)
-                                .putExtra(EXTRA_SESSION_ID, sid)
-                        PendingIntent.getActivity(
-                            appContext,
-                            downloadId.hashCode(),
-                            newIntent,
-                            flags,
-                            activityOptionsBackgroundOptions()?.toBundle(),
-                        )
-                    }
-                extensionManager.setInstalling(downloadId, sessionId)
-            } catch (error: Exception) {
-                Timber.e(error, "Failed to start extension install session for downloadId=%d", downloadId)
-                extensionManager.setInstallationResult(downloadId, false)
-                withContext(Dispatchers.Main) {
-                    appContext.toast(error.message)
-                }
-            } finally {
+        launchInstallSession(
+            appContext = appContext,
+            dataUri = intent.data,
+            downloadId = downloadId,
+            extensionManager = extensionManager,
+            callbackTarget = ExtensionInstallActivity::class.java,
+            createPendingIntent = { callbackIntent, flags ->
+                PendingIntent.getActivity(
+                    appContext,
+                    downloadId.hashCode(),
+                    callbackIntent,
+                    flags,
+                    activityOptionsBackgroundOptions()?.toBundle(),
+                )
+            },
+            onComplete = {
                 withContext(Dispatchers.Main) {
                     if (!isFinishing && !isDestroyed) {
                         finish()
                     }
                 }
-            }
-        }
+            },
+        )
     }
 
     private fun startLegacyInstall() {
@@ -279,6 +258,39 @@ class ExtensionInstallActivity : Activity() {
                 Timber.i("The installer reported a failure ($resultCode)")
                 extensionManager.setInstallationResult(downloadId, false)
             }
+        }
+    }
+}
+
+private fun launchInstallSession(
+    appContext: Context,
+    dataUri: Uri?,
+    downloadId: Long,
+    extensionManager: ExtensionManager,
+    callbackTarget: Class<*>,
+    createPendingIntent: (Intent, Int) -> PendingIntent,
+    onComplete: suspend () -> Unit,
+) {
+    installScope.launch {
+        try {
+            val sessionId =
+                PackageInstallerSessionWriter.writeAndCommit(appContext, dataUri) { sid, flags ->
+                    val callbackIntent =
+                        Intent(appContext, callbackTarget)
+                            .setAction(PACKAGE_INSTALLED_ACTION)
+                            .putExtra(ExtensionInstaller.EXTRA_DOWNLOAD_ID, downloadId)
+                            .putExtra(EXTRA_SESSION_ID, sid)
+                    createPendingIntent(callbackIntent, flags)
+                }
+            extensionManager.setInstalling(downloadId, sessionId)
+        } catch (error: Exception) {
+            Timber.e(error, "Failed to start extension install session for downloadId=%d", downloadId)
+            extensionManager.setInstallationResult(downloadId, false)
+            withContext(Dispatchers.Main) {
+                appContext.toast(error.message)
+            }
+        } finally {
+            onComplete()
         }
     }
 }

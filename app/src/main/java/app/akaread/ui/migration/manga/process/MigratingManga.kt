@@ -32,11 +32,6 @@ class MigratingManga(
     }
 
     suspend fun mangaSource(): Source = sourceManager.getOrStub(manga()?.source ?: -1)
-
-    fun toModal(): MigrationProcessItem {
-        // Create the model object.
-        return MigrationProcessItem(this)
-    }
 }
 
 class MigrationStatus {

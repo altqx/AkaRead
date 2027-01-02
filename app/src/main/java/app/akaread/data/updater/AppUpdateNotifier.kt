@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import androidx.annotation.StringRes
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
@@ -227,34 +228,26 @@ internal class AppUpdateNotifier(
     }
 
     fun onDownloadError(url: String) {
-        with(NotificationCompat.Builder(context, Notifications.CHANNEL_COMMON)) {
-            setContentTitle(context.getString(R.string.app_name))
-            setContentText(context.getString(R.string.download_error))
-            setSmallIcon(android.R.drawable.stat_sys_warning)
-            setOnlyAlertOnce(false)
-            setAutoCancel(false)
-            setOngoing(false)
-            setProgress(0, 0, false)
-            color = ContextCompat.getColor(context, R.color.primaryAkaRead)
-            addAction(
-                R.drawable.ic_notification_refresh_24dp,
-                context.getString(R.string.retry),
-                NotificationReceiver.startAppUpdatePendingJob(context, url),
-            )
-            addAction(
-                R.drawable.ic_notification_close_24dp,
-                context.getString(R.string.cancel),
-                NotificationReceiver.dismissNotificationPendingBroadcast(context, Notifications.ID_UPDATER),
-            )
-            addReleasePageAction()
-            show(Notifications.ID_UPDATER)
-        }
+        showErrorNotification(
+            messageRes = R.string.download_error,
+            retryIntent = NotificationReceiver.startAppUpdatePendingJob(context, url),
+        )
     }
 
     fun onInstallError(uri: Uri) {
+        showErrorNotification(
+            messageRes = R.string.could_not_install_update,
+            retryIntent = NotificationHandler.installApkPendingActivity(context, uri),
+        )
+    }
+
+    private fun showErrorNotification(
+        @StringRes messageRes: Int,
+        retryIntent: PendingIntent,
+    ) {
         with(NotificationCompat.Builder(context, Notifications.CHANNEL_COMMON)) {
             setContentTitle(context.getString(R.string.app_name))
-            setContentText(context.getString(R.string.could_not_install_update))
+            setContentText(context.getString(messageRes))
             setSmallIcon(android.R.drawable.stat_sys_warning)
             setOnlyAlertOnce(false)
             setAutoCancel(false)
@@ -264,7 +257,7 @@ internal class AppUpdateNotifier(
             addAction(
                 R.drawable.ic_notification_refresh_24dp,
                 context.getString(R.string.retry),
-                NotificationHandler.installApkPendingActivity(context, uri),
+                retryIntent,
             )
             addAction(
                 R.drawable.ic_notification_close_24dp,

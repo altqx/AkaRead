@@ -111,12 +111,7 @@ class SettingsBackupController : ComposeSettingsController() {
                     if (uri == null) {
                         activity.toast(R.string.backup_restore_invalid_uri)
                     } else {
-                        val flags =
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                                Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                        runCatching {
-                            activity.contentResolver.takePersistableUriPermission(uri, flags)
-                        }
+                        takePersistableUriPermission(activity, uri)
                         (activity as? MainActivity)?.showNotificationPermissionPrompt(true)
                         activity.toast(R.string.creating_backup)
                         BackupCreatorJob.startNow(activity, uri, backupFlags)
@@ -144,12 +139,7 @@ class SettingsBackupController : ComposeSettingsController() {
                     if (uri == null) {
                         activity.toast(R.string.backup_restore_invalid_uri)
                     } else {
-                        val flags =
-                            Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                                Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                        runCatching {
-                            activity.contentResolver.takePersistableUriPermission(uri, flags)
-                        }
+                        takePersistableUriPermission(activity, uri)
                         preferences.backupsDirectory().set(uri.toString())
                     }
                 }
@@ -159,12 +149,7 @@ class SettingsBackupController : ComposeSettingsController() {
             rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
                 val activity = activity
                 if (activity != null && uri != null) {
-                    val flags =
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                    runCatching {
-                        activity.contentResolver.takePersistableUriPermission(uri, flags)
-                    }
+                    takePersistableUriPermission(activity, uri)
                     preferences.baseStorageDirectory().set(uri.toString())
                 }
             }
@@ -328,40 +313,40 @@ class SettingsBackupController : ComposeSettingsController() {
             intent.type = "*/*"
             val title = applicationContext?.getString(R.string.select_backup_file)
             val chooser = Intent.createChooser(intent, title)
-            try {
-                val launcher = restoreBackupLauncher
-                if (launcher != null) {
-                    launcher.launch(chooser)
-                } else {
-                    activity?.toast(R.string.file_picker_error)
-                }
-            } catch (e: ActivityNotFoundException) {
-                activity?.toast(R.string.file_picker_error)
-            }
+            launchFilePicker(restoreBackupLauncher, chooser)
         } else {
             context.toast(R.string.restore_in_progress)
         }
     }
 
     private fun onStorageDirectoryClick() {
-        try {
-            val launcher = storageDirectoryLauncher
-            if (launcher != null) {
-                launcher.launch(null)
-            } else {
-                activity?.toast(R.string.file_picker_error)
-            }
-        } catch (e: ActivityNotFoundException) {
-            activity?.toast(R.string.file_picker_error)
-        }
+        launchFilePicker(storageDirectoryLauncher, null)
     }
 
     private fun onExportLibraryConfirm(options: LibraryExporter.ExportOptions) {
         exportOptions = options
+        launchFilePicker(exportLibraryLauncher, LibraryExporter.getExportFilename())
+    }
+
+    private fun takePersistableUriPermission(
+        activity: Activity,
+        uri: Uri,
+    ) {
+        val flags =
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        runCatching {
+            activity.contentResolver.takePersistableUriPermission(uri, flags)
+        }
+    }
+
+    private fun <T> launchFilePicker(
+        launcher: ActivityResultLauncher<T>?,
+        input: T,
+    ) {
         try {
-            val launcher = exportLibraryLauncher
             if (launcher != null) {
-                launcher.launch(LibraryExporter.getExportFilename())
+                launcher.launch(input)
             } else {
                 activity?.toast(R.string.file_picker_error)
             }
@@ -413,17 +398,7 @@ class SettingsBackupController : ComposeSettingsController() {
     }
 
     private fun onBackupsDirectoryClick() {
-        try {
-            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-            val launcher = backupsDirectoryLauncher
-            if (launcher != null) {
-                launcher.launch(intent)
-            } else {
-                activity?.toast(R.string.file_picker_error)
-            }
-        } catch (e: ActivityNotFoundException) {
-            activity?.toast(R.string.file_picker_error)
-        }
+        launchFilePicker(backupsDirectoryLauncher, Intent(Intent.ACTION_OPEN_DOCUMENT_TREE))
     }
 
     override fun onCreateOptionsMenu(
@@ -442,22 +417,12 @@ class SettingsBackupController : ComposeSettingsController() {
 
     fun createBackup(flags: Int) {
         backupFlags = flags
-        try {
-            val intent =
-                Intent(Intent.ACTION_CREATE_DOCUMENT)
-                    .addCategory(Intent.CATEGORY_OPENABLE)
-                    .setType("application/*")
-                    .putExtra(Intent.EXTRA_TITLE, Backup.getBackupFilename())
-
-            val launcher = createBackupLauncher
-            if (launcher != null) {
-                launcher.launch(intent)
-            } else {
-                activity?.toast(R.string.file_picker_error)
-            }
-        } catch (e: ActivityNotFoundException) {
-            activity?.toast(R.string.file_picker_error)
-        }
+        val intent =
+            Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/*")
+                .putExtra(Intent.EXTRA_TITLE, Backup.getBackupFilename())
+        launchFilePicker(createBackupLauncher, intent)
     }
 
     private fun showBackupCreateDialog() {

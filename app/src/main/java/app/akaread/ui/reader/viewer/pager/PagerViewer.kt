@@ -675,66 +675,11 @@ abstract class PagerViewer(
             // zoomed in, holding a direction pans via startDpadPanLoop rather than firing pan()
             // directly here, so simultaneously held directions combine into a diagonal pan
             // instead of relying on (unreliable, single-key) OS key-repeat for each axis.
-            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                if (activity.menuVisible) return false
-                if (!isDown) {
-                    isDpadRightHeld = false
-                } else if (isZoomedIn()) {
-                    isDpadRightHeld = true
-                    if (isInitialDown && this !is VerticalPagerViewer && currentPageHolder()?.canPanRight() == false) {
-                        moveRight()
-                    } else {
-                        startDpadPanLoop(event.keyCode, event.repeatCount > 0)
-                    }
-                } else if (isInitialDown) {
-                    moveRight()
-                }
-            }
-            KeyEvent.KEYCODE_DPAD_LEFT -> {
-                if (activity.menuVisible) return false
-                if (!isDown) {
-                    isDpadLeftHeld = false
-                } else if (isZoomedIn()) {
-                    isDpadLeftHeld = true
-                    if (isInitialDown && this !is VerticalPagerViewer && currentPageHolder()?.canPanLeft() == false) {
-                        moveLeft()
-                    } else {
-                        startDpadPanLoop(event.keyCode, event.repeatCount > 0)
-                    }
-                } else if (isInitialDown) {
-                    moveLeft()
-                }
-            }
-            KeyEvent.KEYCODE_DPAD_DOWN -> {
-                if (activity.menuVisible) return false
-                if (!isDown) {
-                    isDpadDownHeld = false
-                } else if (isZoomedIn()) {
-                    isDpadDownHeld = true
-                    if (isInitialDown && this is VerticalPagerViewer && currentPageHolder()?.canPanDown() == false) {
-                        moveDown()
-                    } else {
-                        startDpadPanLoop(event.keyCode, event.repeatCount > 0)
-                    }
-                } else if (isInitialDown) {
-                    moveDown()
-                }
-            }
-            KeyEvent.KEYCODE_DPAD_UP -> {
-                if (activity.menuVisible) return false
-                if (!isDown) {
-                    isDpadUpHeld = false
-                } else if (isZoomedIn()) {
-                    isDpadUpHeld = true
-                    if (isInitialDown && this is VerticalPagerViewer && currentPageHolder()?.canPanUp() == false) {
-                        moveUp()
-                    } else {
-                        startDpadPanLoop(event.keyCode, event.repeatCount > 0)
-                    }
-                } else if (isInitialDown) {
-                    moveUp()
-                }
-            }
+            KeyEvent.KEYCODE_DPAD_RIGHT,
+            KeyEvent.KEYCODE_DPAD_LEFT,
+            KeyEvent.KEYCODE_DPAD_DOWN,
+            KeyEvent.KEYCODE_DPAD_UP,
+            -> return handleDpadKeyEvent(event, isDown, isInitialDown)
             KeyEvent.KEYCODE_PAGE_DOWN -> if (isInitialDown) moveDown()
             KeyEvent.KEYCODE_PAGE_UP -> if (isInitialDown) moveUp()
             KeyEvent.KEYCODE_SPACE -> {
@@ -754,6 +699,58 @@ abstract class PagerViewer(
             else -> return false
         }
         return true
+    }
+
+    private fun handleDpadKeyEvent(
+        event: KeyEvent,
+        isDown: Boolean,
+        isInitialDown: Boolean,
+    ): Boolean {
+        if (activity.menuVisible) return false
+        val keyCode = event.keyCode
+        if (!isDown) {
+            setDpadHeld(keyCode, false)
+        } else if (isZoomedIn()) {
+            setDpadHeld(keyCode, true)
+            if (isInitialDown && isAtEdgeOnPagingAxis(keyCode)) {
+                moveInDpadDirection(keyCode)
+            } else {
+                startDpadPanLoop(keyCode, event.repeatCount > 0)
+            }
+        } else if (isInitialDown) {
+            moveInDpadDirection(keyCode)
+        }
+        return true
+    }
+
+    private fun setDpadHeld(
+        keyCode: Int,
+        held: Boolean,
+    ) {
+        when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_RIGHT -> isDpadRightHeld = held
+            KeyEvent.KEYCODE_DPAD_LEFT -> isDpadLeftHeld = held
+            KeyEvent.KEYCODE_DPAD_DOWN -> isDpadDownHeld = held
+            KeyEvent.KEYCODE_DPAD_UP -> isDpadUpHeld = held
+        }
+    }
+
+    private fun isAtEdgeOnPagingAxis(keyCode: Int): Boolean =
+        when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_RIGHT -> this !is VerticalPagerViewer && currentPageHolder()?.canPanRight() == false
+            KeyEvent.KEYCODE_DPAD_LEFT -> this !is VerticalPagerViewer && currentPageHolder()?.canPanLeft() == false
+            KeyEvent.KEYCODE_DPAD_DOWN -> this is VerticalPagerViewer && currentPageHolder()?.canPanDown() == false
+            KeyEvent.KEYCODE_DPAD_UP -> this is VerticalPagerViewer && currentPageHolder()?.canPanUp() == false
+            else -> false
+        }
+
+    private fun moveInDpadDirection(keyCode: Int) {
+        when (keyCode) {
+            KeyEvent.KEYCODE_DPAD_RIGHT -> moveRight()
+            KeyEvent.KEYCODE_DPAD_LEFT -> moveLeft()
+            KeyEvent.KEYCODE_DPAD_DOWN -> moveDown()
+            KeyEvent.KEYCODE_DPAD_UP -> moveUp()
+        }
     }
 
     fun splitDoublePages(currentPage: ReaderPage) {

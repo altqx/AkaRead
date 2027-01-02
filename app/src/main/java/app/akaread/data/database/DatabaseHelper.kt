@@ -18,7 +18,5 @@ open class DatabaseHelper(
     MangaCategoryQueries,
     HistoryQueries,
     StubSourceQueries {
-    inline fun inTransaction(crossinline block: () -> Unit) = roomDb.inTransaction(block)
-
-    inline fun <T> inTransactionReturn(crossinline block: () -> T): T = roomDb.inTransactionReturn(block)
+    inline fun inTransaction(crossinline block: () -> Unit) = roomDb.runInTransaction { block() }
 }

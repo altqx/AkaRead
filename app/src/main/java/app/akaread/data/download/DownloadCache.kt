@@ -521,25 +521,8 @@ class DownloadCache(
         chapters: List<Chapter>,
         manga: Manga,
     ) {
-        val id = manga.id ?: return
-        val lowerNames =
-            chapters
-                .flatMap { provider.getValidChapterDirNames(it) }
-                .flatMap {
-                    val normalized = normalizeChapterCacheKey(it)
-                    listOf(normalized, "$normalized.cbz")
-                }.toSet()
-        if (lowerNames.isEmpty()) return
-        synchronized(renewLock) {
-            mangaFiles[id]?.removeAll(lowerNames)
-            updateDownloadCount(id)
-            activeScanMutations?.add(CacheMutation.RemoveNames(id, lowerNames))
-        }
-        val normalizedNames = lowerNames.map(::normalizeChapterCacheKey).distinct()
-        scope.launch {
-            runCatching { downloadIndexRepository.deleteByMangaIdAndChapterDirs(id, normalizedNames) }
-                .onFailure { Timber.e(it, "Failed to delete chapters from download index") }
-        }
+        if (manga.id == null) return
+        removeFolders(chapters.flatMap { provider.getValidChapterDirNames(it) }, manga)
     }
 
     fun removeFolders(
@@ -547,22 +530,17 @@ class DownloadCache(
         manga: Manga,
     ) {
         val id = manga.id ?: return
-        val lowerNames =
-            folders
-                .flatMap {
-                    val normalized = normalizeChapterCacheKey(it)
-                    listOf(normalized, "$normalized.cbz")
-                }.toSet()
-        if (lowerNames.isEmpty()) return
+        val normalizedNames = folders.map(::normalizeChapterCacheKey).distinct()
+        if (normalizedNames.isEmpty()) return
+        val lowerNames = normalizedNames.flatMap { listOf(it, "$it.cbz") }.toSet()
         synchronized(renewLock) {
             mangaFiles[id]?.removeAll(lowerNames)
             updateDownloadCount(id)
             activeScanMutations?.add(CacheMutation.RemoveNames(id, lowerNames))
         }
-        val normalizedNames = lowerNames.map(::normalizeChapterCacheKey).distinct()
         scope.launch {
             runCatching { downloadIndexRepository.deleteByMangaIdAndChapterDirs(id, normalizedNames) }
-                .onFailure { Timber.e(it, "Failed to delete folders from download index") }
+                .onFailure { Timber.e(it, "Failed to delete chapters from download index") }
         }
     }
 
@@ -661,36 +639,24 @@ class DownloadCache(
                     runCatching {
                         DocumentsContract.buildDocumentUriUsingTree(node.treeUri, node.documentId)
                     }.getOrNull()
-                val safChildren = childUri?.let(::querySafChildren)
-                if (safChildren != null) {
-                    safChildren.mapNotNull { child ->
-                        if (isIgnoredChapterArtifactName(child.displayName)) return@mapNotNull null
-                        ScannedChapterArtifact(
-                            rawName = child.displayName,
-                            isDirectory = child.isDirectory,
-                            sizeBytes = if (child.isDirectory) 0L else child.sizeBytes,
-                        )
-                    }
-                } else {
-                    val fallback = node.fallbackDir ?: childUri?.let { runCatching { UniFile.fromUri(context, it) }.getOrNull() }
-                    fallback?.let(::listUniFileChapterArtifacts).orEmpty()
-                }
+                childUri?.let(::querySafChildren)?.let(::toChapterArtifacts)
+                    ?: (node.fallbackDir ?: childUri?.let { runCatching { UniFile.fromUri(context, it) }.getOrNull() })
+                        ?.let(::listUniFileChapterArtifacts)
+                        .orEmpty()
             }
-            is ScannedMangaDirNode.UniFileDir -> {
-                val safChildren = querySafChildren(node.dir.uri)
-                if (safChildren != null) {
-                    safChildren.mapNotNull { child ->
-                        if (isIgnoredChapterArtifactName(child.displayName)) return@mapNotNull null
-                        ScannedChapterArtifact(
-                            rawName = child.displayName,
-                            isDirectory = child.isDirectory,
-                            sizeBytes = if (child.isDirectory) 0L else child.sizeBytes,
-                        )
-                    }
-                } else {
-                    listUniFileChapterArtifacts(node.dir)
-                }
-            }
+            is ScannedMangaDirNode.UniFileDir ->
+                querySafChildren(node.dir.uri)?.let(::toChapterArtifacts)
+                    ?: listUniFileChapterArtifacts(node.dir)
+        }
+
+    private fun toChapterArtifacts(safChildren: List<SafChildDocument>): List<ScannedChapterArtifact> =
+        safChildren.mapNotNull { child ->
+            if (isIgnoredChapterArtifactName(child.displayName)) return@mapNotNull null
+            ScannedChapterArtifact(
+                rawName = child.displayName,
+                isDirectory = child.isDirectory,
+                sizeBytes = if (child.isDirectory) 0L else child.sizeBytes,
+            )
         }
 
     private fun listUniFileChapterArtifacts(mangaDir: UniFile): List<ScannedChapterArtifact> =

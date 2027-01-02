@@ -61,17 +61,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.akaread.R
-import app.akaread.presentation.browse.rememberShellScrollConnection
-import app.akaread.presentation.browse.scrollOffsetFromTopPx
 import app.akaread.ui.base.controller.BaseController
 import app.akaread.ui.base.controller.compose.ComposeViewBinding
 import app.akaread.ui.base.controller.compose.createComposeViewBinding
 import app.akaread.ui.base.controller.compose.setOwnersFrom
 import app.akaread.ui.main.SearchControllerInterface
 import app.akaread.ui.main.compose.mainShellState
-import app.akaread.ui.main.compose.recordAppBarScrollProgress
-import app.akaread.ui.main.compose.recordBottomBarHiddenProgress
 import app.akaread.ui.main.compose.rememberShellContentPadding
+import app.akaread.ui.source.rememberControllerShellScrollConnection
 import app.akaread.ui.setting.SettingsAppearanceController
 import app.akaread.ui.setting.SettingsBackupController
 import app.akaread.ui.setting.SettingsController
@@ -176,16 +173,7 @@ class SettingsSearchController :
                 val shellState = mainShellState
                 val palette = rememberSettingsSurfacePalette()
                 val listState = rememberLazyListState()
-                val scrollConnection =
-                    rememberShellScrollConnection(
-                        getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
-                        setAppBarProgress = ::recordAppBarScrollProgress,
-                        getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
-                        setBottomBarProgress = ::recordBottomBarHiddenProgress,
-                        appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
-                        twoStageAppBarProvider = { shellState?.hasMorphingHeader == true },
-                        scrollOffsetFromTopPx = { listState.scrollOffsetFromTopPx() },
-                    )
+                val scrollConnection = rememberControllerShellScrollConnection(shellState, listState)
                 val layoutDirection = LocalLayoutDirection.current
                 val shellPadding =
                     rememberShellContentPadding(

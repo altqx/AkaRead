@@ -254,9 +254,7 @@ object Notifications {
     ): Boolean {
         if (!channelId.isNullOrBlank()) {
             ensureChannelsCreated(context)
-            val manager =
-                context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-            val channel = manager.getNotificationChannel(channelId) ?: return false
+            val channel = context.notificationManager.getNotificationChannel(channelId) ?: return false
             return channel.importance != NotificationManager.IMPORTANCE_NONE
         }
         return false

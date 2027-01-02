@@ -215,41 +215,21 @@ fun GlobalProxyConfigDialog(
                     }
                 }
                 if (selectedType != ProxyType.DIRECT) {
-                    OutlinedTextField(
-                        value = host,
-                        onValueChange = {
+                    ProxyEndpointFields(
+                        host = host,
+                        onHostChange = {
                             host = it
                             errorMessage = null
                         },
-                        label = { Text(stringResource(R.string.net_proxy_host)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = portText,
-                        onValueChange = {
-                            portText = it.filter(Char::isDigit)
+                        portText = portText,
+                        onPortTextChange = {
+                            portText = it
                             errorMessage = null
                         },
-                        label = { Text(stringResource(R.string.net_proxy_port)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = username,
-                        onValueChange = { username = it },
-                        label = { Text(stringResource(R.string.net_proxy_username)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text(stringResource(R.string.net_proxy_password)) },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        username = username,
+                        onUsernameChange = { username = it },
+                        password = password,
+                        onPasswordChange = { password = it },
                     )
                 }
                 OutlinedTextField(
@@ -278,25 +258,16 @@ fun GlobalProxyConfigDialog(
                 }
                 Button(
                     onClick = {
-                        val endpoint =
+                        val resolved =
                             if (selectedType == ProxyType.DIRECT) {
-                                ProxyEndpoint(ProxyType.DIRECT)
+                                ProxyEndpoint(ProxyType.DIRECT) to null
                             } else {
-                                val parsedPort = portText.toIntOrNull() ?: 0
-                                ProxyEndpointValidator.validate(selectedType, host, parsedPort)
+                                validateProxyConfig(selectedType, host, portText, username, password)
                             }
-                        if (endpoint == null) {
+                        if (resolved == null) {
                             errorMessage = invalidMsg
-                        } else {
-                            val creds =
-                                if (selectedType != ProxyType.DIRECT && (username.isNotEmpty() || password.isNotEmpty())) {
-                                    ProxyCredentials(username, password)
-                                } else {
-                                    null
-                                }
-                            if (onSave(endpoint, creds, bypassHosts.trim())) {
-                                onDismiss()
-                            }
+                        } else if (onSave(resolved.first, resolved.second, bypassHosts.trim())) {
+                            onDismiss()
                         }
                     },
                     shapes = ButtonDefaults.shapes(),
@@ -377,41 +348,21 @@ fun SourceProxyConfigDialog(
                     }
                 }
                 if (mode == SourceProxyMode.CUSTOM) {
-                    OutlinedTextField(
-                        value = host,
-                        onValueChange = {
+                    ProxyEndpointFields(
+                        host = host,
+                        onHostChange = {
                             host = it
                             errorMessage = null
                         },
-                        label = { Text(stringResource(R.string.net_proxy_host)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = portText,
-                        onValueChange = {
-                            portText = it.filter(Char::isDigit)
+                        portText = portText,
+                        onPortTextChange = {
+                            portText = it
                             errorMessage = null
                         },
-                        label = { Text(stringResource(R.string.net_proxy_port)) },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = username,
-                        onValueChange = { username = it },
-                        label = { Text(stringResource(R.string.net_proxy_username)) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text(stringResource(R.string.net_proxy_password)) },
-                        visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        username = username,
+                        onUsernameChange = { username = it },
+                        password = password,
+                        onPasswordChange = { password = it },
                     )
                 }
                 errorMessage?.let { err ->
@@ -427,25 +378,16 @@ fun SourceProxyConfigDialog(
                 }
                 Button(
                     onClick = {
-                        val endpoint =
+                        val resolved: Pair<ProxyEndpoint?, ProxyCredentials?>? =
                             if (mode == SourceProxyMode.CUSTOM) {
-                                val parsedPort = portText.toIntOrNull() ?: 0
-                                ProxyEndpointValidator.validate(proxyType, host, parsedPort)
+                                validateProxyConfig(proxyType, host, portText, username, password)
                             } else {
-                                null
+                                null to null
                             }
-                        if (mode == SourceProxyMode.CUSTOM && endpoint == null) {
+                        if (resolved == null) {
                             errorMessage = invalidMsg
-                        } else {
-                            val creds =
-                                if (mode == SourceProxyMode.CUSTOM && (username.isNotEmpty() || password.isNotEmpty())) {
-                                    ProxyCredentials(username, password)
-                                } else {
-                                    null
-                                }
-                            if (onSave(mode, endpoint, creds)) {
-                                onDismiss()
-                            }
+                        } else if (onSave(mode, resolved.first, resolved.second)) {
+                            onDismiss()
                         }
                     },
                     shapes = ButtonDefaults.shapes(),
@@ -455,6 +397,67 @@ fun SourceProxyConfigDialog(
             }
         },
     )
+}
+
+@Composable
+private fun ProxyEndpointFields(
+    host: String,
+    onHostChange: (String) -> Unit,
+    portText: String,
+    onPortTextChange: (String) -> Unit,
+    username: String,
+    onUsernameChange: (String) -> Unit,
+    password: String,
+    onPasswordChange: (String) -> Unit,
+) {
+    OutlinedTextField(
+        value = host,
+        onValueChange = onHostChange,
+        label = { Text(stringResource(R.string.net_proxy_host)) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = portText,
+        onValueChange = { onPortTextChange(it.filter(Char::isDigit)) },
+        label = { Text(stringResource(R.string.net_proxy_port)) },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = username,
+        onValueChange = onUsernameChange,
+        label = { Text(stringResource(R.string.net_proxy_username)) },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+    OutlinedTextField(
+        value = password,
+        onValueChange = onPasswordChange,
+        label = { Text(stringResource(R.string.net_proxy_password)) },
+        visualTransformation = PasswordVisualTransformation(),
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+private fun validateProxyConfig(
+    type: ProxyType,
+    host: String,
+    portText: String,
+    username: String,
+    password: String,
+): Pair<ProxyEndpoint, ProxyCredentials?>? {
+    val parsedPort = portText.toIntOrNull() ?: 0
+    val endpoint = ProxyEndpointValidator.validate(type, host, parsedPort) ?: return null
+    val creds =
+        if (username.isNotEmpty() || password.isNotEmpty()) {
+            ProxyCredentials(username, password)
+        } else {
+            null
+        }
+    return endpoint to creds
 }
 
 @Composable

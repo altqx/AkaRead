@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -108,27 +109,15 @@ fun SearchHistoryContent(
                 )
             }
             if (!savedCollapsed) {
-                itemsIndexed(
-                    items = savedEntries,
-                    key = { _, entry -> "saved_${entry.id}" },
-                ) { index, entry ->
-                    if (index > 0) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 12.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                        )
-                    }
-                    SearchHistoryRow(
-                        entry = entry,
-                        isTopOfGroup = index == 0,
-                        isBottomOfGroup = index == savedEntries.lastIndex,
-                        onEntryClick = { onEntryClick(entry) },
-                        onFillClick = { onFillClick(entry.query) },
-                        onTrailingClick = { onTrailingClick(entry) },
-                        onDeleteClick = { onDeleteClick(entry) },
-                        onCopyClick = { onCopyClick(entry) },
-                    )
-                }
+                searchHistoryItems(
+                    entries = savedEntries,
+                    keyPrefix = "saved",
+                    onEntryClick = onEntryClick,
+                    onFillClick = onFillClick,
+                    onTrailingClick = onTrailingClick,
+                    onDeleteClick = onDeleteClick,
+                    onCopyClick = onCopyClick,
+                )
             }
         }
         if (recentEntries.isNotEmpty()) {
@@ -139,28 +128,48 @@ fun SearchHistoryContent(
                     onClearAll = onClearAllClick,
                 )
             }
-            itemsIndexed(
-                items = recentEntries,
-                key = { _, entry -> "recent_${entry.id}" },
-            ) { index, entry ->
-                if (index > 0) {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 12.dp),
-                        color = MaterialTheme.colorScheme.outlineVariant,
-                    )
-                }
-                SearchHistoryRow(
-                    entry = entry,
-                    isTopOfGroup = index == 0,
-                    isBottomOfGroup = index == recentEntries.lastIndex,
-                    onEntryClick = { onEntryClick(entry) },
-                    onFillClick = { onFillClick(entry.query) },
-                    onTrailingClick = { onTrailingClick(entry) },
-                    onDeleteClick = { onDeleteClick(entry) },
-                    onCopyClick = { onCopyClick(entry) },
-                )
-            }
+            searchHistoryItems(
+                entries = recentEntries,
+                keyPrefix = "recent",
+                onEntryClick = onEntryClick,
+                onFillClick = onFillClick,
+                onTrailingClick = onTrailingClick,
+                onDeleteClick = onDeleteClick,
+                onCopyClick = onCopyClick,
+            )
         }
+    }
+}
+
+private fun LazyListScope.searchHistoryItems(
+    entries: List<SearchHistoryEntry>,
+    keyPrefix: String,
+    onEntryClick: (SearchHistoryEntry) -> Unit,
+    onFillClick: (String) -> Unit,
+    onTrailingClick: (SearchHistoryEntry) -> Unit,
+    onDeleteClick: (SearchHistoryEntry) -> Unit,
+    onCopyClick: (SearchHistoryEntry) -> Unit,
+) {
+    itemsIndexed(
+        items = entries,
+        key = { _, entry -> "${keyPrefix}_${entry.id}" },
+    ) { index, entry ->
+        if (index > 0) {
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 12.dp),
+                color = MaterialTheme.colorScheme.outlineVariant,
+            )
+        }
+        SearchHistoryRow(
+            entry = entry,
+            isTopOfGroup = index == 0,
+            isBottomOfGroup = index == entries.lastIndex,
+            onEntryClick = { onEntryClick(entry) },
+            onFillClick = { onFillClick(entry.query) },
+            onTrailingClick = { onTrailingClick(entry) },
+            onDeleteClick = { onDeleteClick(entry) },
+            onCopyClick = { onCopyClick(entry) },
+        )
     }
 }
 

@@ -15,7 +15,7 @@ import app.akaread.util.PkceUtil
 import app.akaread.util.system.withIOContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
@@ -117,17 +117,7 @@ class MyAnimeListApi internal constructor(
                     .parseAs<JsonObject>()
                     .let {
                         val nodes = it["data"]!!.jsonArray.map { data -> data.jsonObject["node"]!!.jsonObject }
-                        val resolved =
-                            nodes.map { node ->
-                                if (hasInlineMangaDetails(node)) {
-                                    parseMangaDetails(node) to null
-                                } else {
-                                    val id = node["id"]!!.jsonPrimitive.int
-                                    null to async { getMangaDetails(id) }
-                                }
-                            }
-                        resolved
-                            .map { (inline, deferred) -> inline ?: deferred!!.await() }
+                        resolveMangaDetails(nodes)
                             .filter { trackSearch -> !trackSearch.publishing_type.contains("novel") }
                     }
             }
@@ -219,16 +209,7 @@ class MyAnimeListApi internal constructor(
                             ignoreCase = true,
                         )
                     }
-            val matches =
-                matchingNodes
-                    .map { node ->
-                        if (hasInlineMangaDetails(node)) {
-                            parseMangaDetails(node) to null
-                        } else {
-                            val id = node["id"]!!.jsonPrimitive.int
-                            null to async { getMangaDetails(id) }
-                        }
-                    }.map { (inline, deferred) -> inline ?: deferred!!.await() }
+            val matches = resolveMangaDetails(matchingNodes)
 
             if (!obj["paging"]!!
                     .jsonObject["next"]
@@ -240,6 +221,19 @@ class MyAnimeListApi internal constructor(
             } else {
                 matches
             }
+        }
+
+    private suspend fun resolveMangaDetails(nodes: List<JsonObject>): List<TrackSearch> =
+        coroutineScope {
+            nodes
+                .map { node ->
+                    if (hasInlineMangaDetails(node)) {
+                        parseMangaDetails(node) to null
+                    } else {
+                        val id = node["id"]!!.jsonPrimitive.int
+                        null to async { getMangaDetails(id) }
+                    }
+                }.map { (inline, deferred) -> inline ?: deferred!!.await() }
         }
 
     private suspend fun getListPage(offset: Int): JsonObject =

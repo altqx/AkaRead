@@ -163,8 +163,6 @@ class HttpPageLoader(
         }
     }
 
-    private fun findCompletedTempPageFile(pageIndex: Int): UniFile? = partialTempIndex.findCompletedPage(pageIndex)
-
     private suspend fun fetchPageListWithRetry(): List<Page> =
         try {
             source.getPageList(chapter.chapter)
@@ -359,7 +357,7 @@ class HttpPageLoader(
     ) {
         try {
             if (!force) {
-                val partialFile = findCompletedTempPageFile(page.index)
+                val partialFile = partialTempIndex.findCompletedPage(page.index)
                 if (partialFile != null) {
                     val resolver = preferences.context.contentResolver
                     page.uri = partialFile.uri

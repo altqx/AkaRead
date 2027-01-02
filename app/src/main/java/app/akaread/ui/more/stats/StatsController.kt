@@ -19,16 +19,13 @@ import androidx.compose.ui.unit.dp
 import app.akaread.R
 import app.akaread.data.database.models.LibraryManga
 import app.akaread.data.database.models.Track
-import app.akaread.presentation.browse.rememberShellScrollConnection
-import app.akaread.presentation.browse.scrollOffsetFromTopPx
 import app.akaread.ui.base.controller.BaseController
 import app.akaread.ui.base.controller.compose.ComposeViewBinding
 import app.akaread.ui.base.controller.compose.createComposeViewBinding
 import app.akaread.ui.base.controller.compose.setOwnersFrom
 import app.akaread.ui.main.compose.mainShellState
-import app.akaread.ui.main.compose.recordAppBarScrollProgress
-import app.akaread.ui.main.compose.recordBottomBarHiddenProgress
 import app.akaread.ui.main.compose.rememberShellContentPadding
+import app.akaread.ui.source.rememberControllerShellScrollConnection
 import app.akaread.ui.more.stats.compose.StatsBarUi
 import app.akaread.ui.more.stats.compose.StatsOverviewScreen
 import app.akaread.ui.more.stats.compose.StatsOverviewUiState
@@ -85,16 +82,7 @@ class StatsController : BaseController<ComposeViewBinding>() {
                     }
                 } else {
                     val listState = rememberLazyListState()
-                    val scrollConnection =
-                        rememberShellScrollConnection(
-                            getAppBarProgress = { shellState?.appBarScrollProgress ?: 0f },
-                            setAppBarProgress = ::recordAppBarScrollProgress,
-                            getBottomBarProgress = { shellState?.bottomBarHiddenProgress ?: 0f },
-                            setBottomBarProgress = ::recordBottomBarHiddenProgress,
-                            appBarRangePxProvider = { shellState?.actualAppBarHeightPx?.toFloat() ?: 0f },
-                            twoStageAppBarProvider = { shellState?.hasMorphingHeader == true },
-                            scrollOffsetFromTopPx = { listState.scrollOffsetFromTopPx() },
-                        )
+                    val scrollConnection = rememberControllerShellScrollConnection(shellState, listState)
                     StatsOverviewScreen(
                         state = state,
                         modifier = Modifier.nestedScroll(scrollConnection),

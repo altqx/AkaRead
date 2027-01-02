@@ -503,23 +503,6 @@ class SettingsReaderController : ComposeSettingsController() {
                         } else {
                             false
                         }
-                    activityBinding?.root?.post {
-                        isVisible =
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                                activityBinding
-                                    ?.root
-                                    ?.rootWindowInsets
-                                    ?.displayCutout
-                                    ?.safeInsetTop != null ||
-                                    activityBinding
-                                        ?.root
-                                        ?.rootWindowInsets
-                                        ?.displayCutout
-                                        ?.safeInsetBottom != null
-                            } else {
-                                false
-                            }
-                    }
                 }
                 switchPreference {
                     bindTo(preferences.landscapeZoom())

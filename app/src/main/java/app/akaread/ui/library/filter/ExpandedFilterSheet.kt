@@ -182,7 +182,7 @@ class ExpandedFilterSheet(
         }
 
         binding.clearFiltersButton.setOnClickListener {
-            clearFilters()
+            clearFilterCallback()
             dismiss()
         }
         binding.closeButton.setOnClickListener {
@@ -193,10 +193,6 @@ class ExpandedFilterSheet(
             applyFilters()
             dismiss()
         }
-    }
-
-    private fun clearFilters() {
-        clearFilterCallback()
     }
 
     private fun applyFilters() {

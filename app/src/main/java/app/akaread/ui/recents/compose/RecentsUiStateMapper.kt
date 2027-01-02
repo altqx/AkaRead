@@ -30,7 +30,6 @@ import java.text.DecimalFormatSymbols
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.time.ZoneId
-import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.time.Clock
 import kotlin.time.Instant as KotlinInstant
@@ -656,13 +655,6 @@ class RecentsUiStateMapper(
 
     private fun footerSection(recentsType: Int?): SectionSpec =
         when (recentsType) {
-            RecentMangaHeaderItem.CONTINUE_READING ->
-                SectionSpec(
-                    "continue_reading",
-                    context.getString(R.string.continue_reading),
-                    RecentsSectionType.ContinueReading,
-                    context.getString(R.string.view_history),
-                )
             RecentMangaHeaderItem.NEW_CHAPTERS ->
                 SectionSpec(
                     "new_chapters",

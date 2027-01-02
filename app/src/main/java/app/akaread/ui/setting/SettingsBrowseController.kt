@@ -80,23 +80,10 @@ class SettingsBrowseController : ComposeSettingsController() {
     }
 
     private fun matchPinnedSources() {
-        val ogSources = preferences.migrationSources().get()
-        val pinnedSources =
-            preferences.pinnedCatalogues().get().joinToString("/")
-        preferences.migrationSources().set(pinnedSources)
-        (activity as? MainActivity)?.setUndoSnackBar(
-            view?.snack(
-                R.string.migration_sources_changed,
-            ) {
-                setAction(R.string.undo) {
-                    preferences.migrationSources().set(ogSources)
-                }
-            },
-        )
+        updateMigrationSourcesWithUndo(preferences.pinnedCatalogues().get().joinToString("/"))
     }
 
     private fun matchEnabledSources() {
-        val ogSources = preferences.migrationSources().get()
         val languages = preferences.enabledLanguages().get()
         val hiddenCatalogues = preferences.hiddenSources().get()
         val enabledSources =
@@ -106,11 +93,14 @@ class SettingsBrowseController : ComposeSettingsController() {
                 .filterNot { it.id.toString() in hiddenCatalogues }
                 .sortedBy { "(${it.lang}) ${it.name}" }
                 .joinToString("/") { it.id.toString() }
-        preferences.migrationSources().set(enabledSources)
+        updateMigrationSourcesWithUndo(enabledSources)
+    }
+
+    private fun updateMigrationSourcesWithUndo(sources: String) {
+        val ogSources = preferences.migrationSources().get()
+        preferences.migrationSources().set(sources)
         (activity as? MainActivity)?.setUndoSnackBar(
-            view?.snack(
-                R.string.migration_sources_changed,
-            ) {
+            view?.snack(R.string.migration_sources_changed) {
                 setAction(R.string.undo) {
                     preferences.migrationSources().set(ogSources)
                 }
@@ -201,22 +191,6 @@ class SettingsBrowseController : ComposeSettingsController() {
                                     context,
                                     Notifications.CHANNEL_EXT_UPDATED,
                                 )
-                            onChange {
-                                false
-                            }
-                            onClick {
-                                val intent =
-                                    Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
-                                        putExtra(Settings.EXTRA_APP_PACKAGE, BuildConfig.APPLICATION_ID)
-                                        putExtra(
-                                            Settings.EXTRA_CHANNEL_ID,
-                                            Notifications.CHANNEL_EXT_UPDATED,
-                                        )
-                                    }
-                                runCatching { startActivity(intent) }.onFailure {
-                                    activity?.toast(it.message ?: context.getString(R.string.unknown_error))
-                                }
-                            }
                         }
                     preferences.automaticExtUpdates().asImmediateFlowIn(viewScope) { value ->
                         arrayOf(intPref, infoPref, switchPref).forEach { it?.isVisible = value }
@@ -255,18 +229,6 @@ class SettingsBrowseController : ComposeSettingsController() {
                         .asImmediateFlowIn(viewScope) { history ->
                             isVisible = history.isNotEmpty()
                         }
-
-                    onClick {
-                        val oldHistory = preferences.browseSearchHistory().get()
-                        preferences.clearSearchHistory()
-                        (activity as? MainActivity)?.setUndoSnackBar(
-                            view?.snack(R.string.search_history_cleared) {
-                                setAction(R.string.undo) {
-                                    preferences.browseSearchHistory().set(oldHistory)
-                                }
-                            },
-                        )
-                    }
                 }
             }
 
@@ -293,49 +255,12 @@ class SettingsBrowseController : ComposeSettingsController() {
                     key = "match_pinned_sources"
                     titleRes = R.string.match_pinned_sources
                     summaryRes = R.string.only_enable_pinned_for_migration
-                    onClick {
-                        val ogSources = preferences.migrationSources().get()
-                        val pinnedSources =
-                            preferences.pinnedCatalogues().get().joinToString("/")
-                        preferences.migrationSources().set(pinnedSources)
-                        (activity as? MainActivity)?.setUndoSnackBar(
-                            view?.snack(
-                                R.string.migration_sources_changed,
-                            ) {
-                                setAction(R.string.undo) {
-                                    preferences.migrationSources().set(ogSources)
-                                }
-                            },
-                        )
-                    }
                 }
 
                 preference {
                     key = "match_enabled_sources"
                     titleRes = R.string.match_enabled_sources
                     summaryRes = R.string.only_enable_enabled_for_migration
-                    onClick {
-                        val ogSources = preferences.migrationSources().get()
-                        val languages = preferences.enabledLanguages().get()
-                        val hiddenCatalogues = preferences.hiddenSources().get()
-                        val enabledSources =
-                            sourceManager
-                                .getCatalogueSources()
-                                .filter { it.lang in languages }
-                                .filterNot { it.id.toString() in hiddenCatalogues }
-                                .sortedBy { "(${it.lang}) ${it.name}" }
-                                .joinToString("/") { it.id.toString() }
-                        preferences.migrationSources().set(enabledSources)
-                        (activity as? MainActivity)?.setUndoSnackBar(
-                            view?.snack(
-                                R.string.migration_sources_changed,
-                            ) {
-                                setAction(R.string.undo) {
-                                    preferences.migrationSources().set(ogSources)
-                                }
-                            },
-                        )
-                    }
                 }
 
                 infoPreference(R.string.you_can_migrate_in_library)

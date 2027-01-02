@@ -1,12 +1,8 @@
 package app.akaread.data.readinglist
 
-import org.w3c.dom.Element
-import org.w3c.dom.Node
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.util.Locale
-import javax.xml.parsers.DocumentBuilder
-import javax.xml.parsers.DocumentBuilderFactory
 
 data class MetronStoryArc(
     val name: String,
@@ -57,24 +53,13 @@ data class MetronInfo(
 object MetronInfoParser {
     const val METRON_INFO_FILE = "MetronInfo.xml"
 
-    private val documentBuilderFactory: DocumentBuilderFactory by lazy {
-        DocumentBuilderFactory.newInstance().apply {
-            isNamespaceAware = true
-            isExpandEntityReferences = false
-            runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-        }
-    }
-
-    private val threadLocalBuilder: ThreadLocal<DocumentBuilder> =
-        ThreadLocal.withInitial { documentBuilderFactory.newDocumentBuilder() }
-
     fun parse(xml: String): MetronInfo? =
         parse(ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8)))
 
     fun parse(input: InputStream): MetronInfo? {
         val root =
             try {
-                threadLocalBuilder.get().parse(input).documentElement
+                parseSecureXmlDocument(input).documentElement
             } catch (_: Exception) {
                 return null
             } ?: return null
@@ -121,32 +106,4 @@ object MetronInfoParser {
             ids = ids,
         )
     }
-
-    private fun Element.firstChildElement(localTag: String): Element? {
-        val children = childNodes
-        for (i in 0 until children.length) {
-            val node = children.item(i)
-            if (node.nodeType != Node.ELEMENT_NODE) continue
-            val elem = node as Element
-            val name = elem.localName ?: elem.tagName.substringAfter(':')
-            if (name.equals(localTag, ignoreCase = true)) return elem
-        }
-        return null
-    }
-
-    private fun Element.childElements(localTag: String): List<Element> {
-        val result = mutableListOf<Element>()
-        val children = childNodes
-        for (i in 0 until children.length) {
-            val node = children.item(i)
-            if (node.nodeType != Node.ELEMENT_NODE) continue
-            val elem = node as Element
-            val name = elem.localName ?: elem.tagName.substringAfter(':')
-            if (name.equals(localTag, ignoreCase = true)) result += elem
-        }
-        return result
-    }
-
-    private fun Element.firstChildText(localTag: String): String? =
-        firstChildElement(localTag)?.textContent?.trim()?.takeIf { it.isNotEmpty() }
 }

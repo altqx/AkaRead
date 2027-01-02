@@ -217,29 +217,22 @@ class LibraryPresenter(
     private val controllerIsSubClass
         get() = view?.isSubClass == true
 
-    var hasActiveFilters: Boolean =
-        run {
-            val filterDownloaded = preferences.filterDownloaded().get()
+    var hasActiveFilters: Boolean = hasActivePreferenceFilters()
 
-            val filterUnread = preferences.filterUnread().get()
-
-            val filterCompleted = preferences.filterCompleted().get()
-
-            val filterBookmarked = preferences.filterBookmarked().get()
-
-            val filterMangaType = preferences.filterMangaType().get()
-
-            val hasTrackerFilter = preferences.hasActiveTrackerFilters(loggedServices.map { it.id })
-
-            !(
-                filterDownloaded == 0 &&
-                    filterUnread == 0 &&
-                    filterCompleted == 0 &&
-                    filterBookmarked == 0 &&
-                    filterMangaType == 0 &&
-                    !hasTrackerFilter
-            )
-        }
+    private fun hasActivePreferenceFilters(
+        filterDownloaded: Int = preferences.filterDownloaded().get(),
+        filterUnread: Int = preferences.filterUnread().get(),
+        filterCompleted: Int = preferences.filterCompleted().get(),
+        filterBookmarked: Int = preferences.filterBookmarked().get(),
+        filterMangaType: Int = preferences.filterMangaType().get(),
+        hasTrackerFilter: Boolean = preferences.hasActiveTrackerFilters(loggedServices.map { it.id }),
+    ): Boolean =
+        filterDownloaded != 0 ||
+            filterUnread != 0 ||
+            filterCompleted != 0 ||
+            filterBookmarked != 0 ||
+            filterMangaType != 0 ||
+            hasTrackerFilter
 
     /** Save the current list to speed up loading later */
     override fun onDestroy() {
@@ -396,24 +389,8 @@ class LibraryPresenter(
         )
 
     fun restoreLibrary() {
-        val items = libraryItems
-        val show = showAllCategories || !libraryIsGrouped || categories.size == 1
-        sectionedLibraryItems = items.groupBy { it.header.category.id!! }
-        if (!show && currentCategory == -1) {
-            currentCategory = categories
-                .find {
-                    it.order == preferences.lastUsedCategory().get()
-                }?.id ?: 0
-        }
-        view?.onNextLibraryUpdate(
-            if (!show) {
-                sectionedLibraryItems[currentCategory]
-                    ?: sectionedLibraryItems[categories.first().id] ?: blankItem()
-            } else {
-                libraryItems
-            },
-            true,
-        )
+        val showAll = updateSectionedItems(libraryItems)
+        view?.onNextLibraryUpdate(visibleLibraryItems(showAll), true)
     }
 
     fun getMangaInCategories(catId: Int?): List<LibraryManga>? {
@@ -431,6 +408,13 @@ class LibraryPresenter(
         items: List<LibraryItem>,
         freshStart: Boolean = false,
     ) {
+        val showAll = updateSectionedItems(items)
+        withUIContext {
+            view?.onNextLibraryUpdate(visibleLibraryItems(showAll), freshStart)
+        }
+    }
+
+    private fun updateSectionedItems(items: List<LibraryItem>): Boolean {
         libraryItems = items
         val showAll =
             showAllCategories ||
@@ -443,18 +427,16 @@ class LibraryPresenter(
                     it.order == preferences.lastUsedCategory().get()
                 }?.id ?: 0
         }
-        withUIContext {
-            view?.onNextLibraryUpdate(
-                if (!showAll) {
-                    sectionedLibraryItems[currentCategory]
-                        ?: sectionedLibraryItems[categories.first().id] ?: blankItem()
-                } else {
-                    libraryItems
-                },
-                freshStart,
-            )
-        }
+        return showAll
     }
+
+    private fun visibleLibraryItems(showAll: Boolean): List<LibraryItem> =
+        if (!showAll) {
+            sectionedLibraryItems[currentCategory]
+                ?: sectionedLibraryItems[categories.first().id] ?: blankItem()
+        } else {
+            libraryItems
+        }
 
     private fun applyFilters(items: List<LibraryItem>): List<LibraryItem> {
         val filterDownloaded = preferences.filterDownloaded().get()
@@ -492,13 +474,13 @@ class LibraryPresenter(
 
         val filtersOff =
             view?.isSubClass != true &&
-                (
-                    filterDownloaded == 0 &&
-                        filterUnread == 0 &&
-                        filterCompleted == 0 &&
-                        filterBookmarked == 0 &&
-                        filterMangaType == 0 &&
-                        !hasTrackerFilter
+                !hasActivePreferenceFilters(
+                    filterDownloaded = filterDownloaded,
+                    filterUnread = filterUnread,
+                    filterCompleted = filterCompleted,
+                    filterBookmarked = filterBookmarked,
+                    filterMangaType = filterMangaType,
+                    hasTrackerFilter = hasTrackerFilter,
                 )
         hasActiveFilters = !filtersOff
         val missingCategorySet = categories.mapNotNull { it.id }.toMutableSet()

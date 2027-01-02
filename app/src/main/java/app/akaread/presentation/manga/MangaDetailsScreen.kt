@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -192,6 +193,46 @@ fun MangaDetailsScreen(
             accentColor = state.header.accentColor,
         )
 
+        val headerContent: @Composable () -> Unit = {
+            MangaDetailsHeader(
+                state = state.header,
+                scrollOffsetProvider = scrollOffsetProvider,
+                collapsedProgressProvider = collapsedProgressProvider,
+                descriptionExpanded = state.descriptionExpanded,
+                topPadding = topPadding + if (isTablet) 12.dp else 8.dp,
+                showBackdrop = false,
+                backgroundColor = screenBg,
+                coverMenuConfig = state.coverMenuConfig,
+                textMenuConfig = state.textMenuConfig,
+                tagMenuConfig = state.tagMenuConfig,
+                onCoverClick = onCoverClick,
+                onCoverMenuAction = onCoverMenuAction,
+                onTextMenuAction = onTextMenuAction,
+                onSourceClick = onSourceClick,
+                onToggleDescription = onToggleDescription,
+                onDescriptionLinkClick = onDescriptionLinkClick,
+                onExternalLinkClick = onExternalLinkClick,
+                onEditNotesClick = if (state.showNotesButton) onEditNotesClick else null,
+                onTagClick = onTagClick,
+                onTagAction = onTagAction,
+                onScheduleClick = onScheduleClick,
+                actionsContent = {
+                    MangaDetailsActionGroup(
+                        state = state,
+                        onFavoriteClick = onFavoriteClick,
+                        onFavoriteLongClick = onFavoriteLongClick,
+                        onTrackClick = onTrackClick,
+                        onShareClick = onShareClick,
+                        onEditClick = onEditClick,
+                        onEditNotesClick = onEditNotesClick,
+                        onWebViewClick = onWebViewClick,
+                        onWebViewLongClick = onWebViewLongClick,
+                        onDiscussionsClick = onDiscussionsClick,
+                    )
+                },
+            )
+        }
+
         val content: @Composable () -> Unit = {
             if (isTablet) {
                 Row(modifier = Modifier.fillMaxSize()) {
@@ -203,43 +244,7 @@ fun MangaDetailsScreen(
                                 .verticalScroll(rememberScrollState())
                                 .padding(bottom = bottomPadding + 16.dp),
                     ) {
-                        MangaDetailsHeader(
-                            state = state.header,
-                            scrollOffsetPx = 0f,
-                            collapsedProgress = 0f,
-                            descriptionExpanded = state.descriptionExpanded,
-                            topPadding = topPadding + 12.dp,
-                            showBackdrop = false,
-                            backgroundColor = screenBg,
-                            coverMenuConfig = state.coverMenuConfig,
-                            textMenuConfig = state.textMenuConfig,
-                            tagMenuConfig = state.tagMenuConfig,
-                            onCoverClick = onCoverClick,
-                            onCoverMenuAction = onCoverMenuAction,
-                            onTextMenuAction = onTextMenuAction,
-                            onSourceClick = onSourceClick,
-                            onToggleDescription = onToggleDescription,
-                            onDescriptionLinkClick = onDescriptionLinkClick,
-                            onExternalLinkClick = onExternalLinkClick,
-                            onEditNotesClick = if (state.showNotesButton) onEditNotesClick else null,
-                            onTagClick = onTagClick,
-                            onTagAction = onTagAction,
-                            onScheduleClick = onScheduleClick,
-                            actionsContent = {
-                                MangaDetailsActionGroup(
-                                    state = state,
-                                    onFavoriteClick = onFavoriteClick,
-                                    onFavoriteLongClick = onFavoriteLongClick,
-                                    onTrackClick = onTrackClick,
-                                    onShareClick = onShareClick,
-                                    onEditClick = onEditClick,
-                                    onEditNotesClick = onEditNotesClick,
-                                    onWebViewClick = onWebViewClick,
-                                    onWebViewLongClick = onWebViewLongClick,
-                                    onDiscussionsClick = onDiscussionsClick,
-                                )
-                            },
-                        )
+                        headerContent()
                         if (state.startReadingText != null) {
                             StartReadingButton(
                                 text = state.startReadingText,
@@ -282,37 +287,15 @@ fun MangaDetailsScreen(
                     state = state,
                     listState = listState,
                     showChaptersLoadingFooter = showChaptersLoadingFooter,
-                    topPadding = topPadding,
                     bottomPadding = bottomPadding + 16.dp,
-                    screenBg = screenBg,
+                    headerContent = headerContent,
                     onChapterClick = onChapterClick,
                     onChapterDownloadClick = onChapterDownloadClick,
                     onChapterDownloadMenuAction = onChapterDownloadMenuAction,
                     onChapterLongClick = onChapterLongClick,
-                    onCoverClick = onCoverClick,
-                    onCoverMenuAction = onCoverMenuAction,
-                    onTextMenuAction = onTextMenuAction,
-                    onSourceClick = onSourceClick,
-                    onFavoriteClick = onFavoriteClick,
-                    onFavoriteLongClick = onFavoriteLongClick,
-                    onTrackClick = onTrackClick,
-                    onShareClick = onShareClick,
-                    onEditClick = onEditClick,
-                    onEditNotesClick = onEditNotesClick,
-                    onWebViewClick = onWebViewClick,
-                    onWebViewLongClick = onWebViewLongClick,
-                    onDiscussionsClick = onDiscussionsClick,
                     onStartReadingClick = onStartReadingClick,
                     onChapterFilterClick = onChapterFilterClick,
-                    onToggleDescription = onToggleDescription,
-                    onDescriptionLinkClick = onDescriptionLinkClick,
-                    onExternalLinkClick = onExternalLinkClick,
                     onRelatedMangaClick = onRelatedMangaClick,
-                    onTagClick = onTagClick,
-                    onTagAction = onTagAction,
-                    onScheduleClick = onScheduleClick,
-                    scrollOffsetProvider = scrollOffsetProvider,
-                    collapsedProgressProvider = collapsedProgressProvider,
                     swipeToEndAction = swipeToEndAction,
                     swipeToStartAction = swipeToStartAction,
                     onChapterSwipeAction = onChapterSwipeAction,
@@ -372,37 +355,15 @@ private fun MangaDetailsPhoneList(
     state: MangaDetailsUiState,
     listState: LazyListState,
     showChaptersLoadingFooter: Boolean,
-    topPadding: Dp,
     bottomPadding: Dp,
-    screenBg: Color,
+    headerContent: @Composable () -> Unit,
     onChapterClick: (ChapterUiState) -> Unit,
     onChapterDownloadClick: (ChapterUiState) -> Unit,
     onChapterDownloadMenuAction: ((ChapterUiState, ChapterDownloadMenuAction) -> Unit)?,
     onChapterLongClick: (ChapterUiState) -> Unit,
-    onCoverClick: () -> Unit,
-    onCoverMenuAction: ((CoverMenuAction) -> Unit)?,
-    onTextMenuAction: ((String, TextMenuAction) -> Unit)?,
-    onSourceClick: (() -> Unit)?,
-    onFavoriteClick: () -> Unit,
-    onFavoriteLongClick: (() -> Unit)?,
-    onTrackClick: () -> Unit,
-    onShareClick: () -> Unit,
-    onEditClick: () -> Unit,
-    onEditNotesClick: () -> Unit,
-    onWebViewClick: () -> Unit,
-    onWebViewLongClick: (() -> Unit)?,
-    onDiscussionsClick: () -> Unit,
     onStartReadingClick: () -> Unit,
     onChapterFilterClick: () -> Unit,
-    onToggleDescription: (() -> Unit)?,
-    onDescriptionLinkClick: ((String) -> Unit)?,
-    onExternalLinkClick: ((String) -> Unit)?,
     onRelatedMangaClick: ((RelatedMangaCardUiState) -> Unit)?,
-    onTagClick: ((String) -> Unit)?,
-    onTagAction: ((String, TagMenuAction) -> Unit)?,
-    onScheduleClick: (() -> Unit)?,
-    scrollOffsetProvider: () -> Float,
-    collapsedProgressProvider: () -> Float,
     swipeToEndAction: ChapterSwipeAction,
     swipeToStartAction: ChapterSwipeAction,
     onChapterSwipeAction: ((ChapterUiState, ChapterSwipeAction) -> Unit)?,
@@ -415,43 +376,7 @@ private fun MangaDetailsPhoneList(
         modifier = Modifier.fillMaxSize(),
     ) {
         item(key = "manga-header", contentType = CONTENT_TYPE_MANGA_HEADER) {
-            MangaDetailsHeader(
-                state = state.header,
-                scrollOffsetProvider = scrollOffsetProvider,
-                collapsedProgressProvider = collapsedProgressProvider,
-                descriptionExpanded = state.descriptionExpanded,
-                topPadding = topPadding + 8.dp,
-                showBackdrop = false,
-                backgroundColor = screenBg,
-                coverMenuConfig = state.coverMenuConfig,
-                textMenuConfig = state.textMenuConfig,
-                tagMenuConfig = state.tagMenuConfig,
-                onCoverClick = onCoverClick,
-                onCoverMenuAction = onCoverMenuAction,
-                onTextMenuAction = onTextMenuAction,
-                onSourceClick = onSourceClick,
-                onToggleDescription = onToggleDescription,
-                onDescriptionLinkClick = onDescriptionLinkClick,
-                onExternalLinkClick = onExternalLinkClick,
-                onEditNotesClick = if (state.showNotesButton) onEditNotesClick else null,
-                onTagClick = onTagClick,
-                onTagAction = onTagAction,
-                onScheduleClick = onScheduleClick,
-                actionsContent = {
-                    MangaDetailsActionGroup(
-                        state = state,
-                        onFavoriteClick = onFavoriteClick,
-                        onFavoriteLongClick = onFavoriteLongClick,
-                        onTrackClick = onTrackClick,
-                        onShareClick = onShareClick,
-                        onEditClick = onEditClick,
-                        onEditNotesClick = onEditNotesClick,
-                        onWebViewClick = onWebViewClick,
-                        onWebViewLongClick = onWebViewLongClick,
-                        onDiscussionsClick = onDiscussionsClick,
-                    )
-                },
-            )
+            headerContent()
         }
         if (state.startReadingText != null) {
             item(key = "start-reading", contentType = CONTENT_TYPE_START_READING) {
@@ -472,56 +397,20 @@ private fun MangaDetailsPhoneList(
                 )
             }
         }
-        item(key = "chapters-header", contentType = CONTENT_TYPE_CHAPTERS_HEADER) {
-            ChaptersSectionHeader(
-                state = state,
-                onChapterFilterClick = onChapterFilterClick,
-            )
-        }
-        if (state.chapters.isEmpty() && !showChaptersLoadingFooter && state.emptyMessage != null) {
-            item(key = "chapters-empty", contentType = CONTENT_TYPE_CHAPTERS_EMPTY) {
-                EmptyChaptersMessage(message = state.emptyMessage)
-            }
-        }
-        itemsIndexed(
-            items = state.chapters,
-            key = { _, it -> it.id },
-            contentType = { _, _ -> CONTENT_TYPE_CHAPTER_ITEM },
-        ) { index, chapter ->
-            val isFirstInGroup = index == 0 || (chapter.missingGap && chapter.missingGapText != null)
-            val nextChapter = state.chapters.getOrNull(index + 1)
-            val isLastInGroup = nextChapter == null || (nextChapter.missingGap && nextChapter.missingGapText != null)
-            val inSelectionMode = liveSelectionStates?.selectionMode ?: state.selectionMode
-            ChapterListItem(
-                chapter = chapter,
-                modifier = Modifier.onSecondaryClick(chapter.id) { onChapterLongClick(chapter) },
-                isFirstInGroup = isFirstInGroup,
-                isLastInGroup = isLastInGroup,
-                onClick = { onChapterClick(chapter) },
-                onDownloadClick = { onChapterDownloadClick(chapter) },
-                onDownloadMenuAction =
-                    onChapterDownloadMenuAction?.let { handler ->
-                        { action -> handler(chapter, action) }
-                    },
-                onLongClick = { onChapterLongClick(chapter) },
-                accentColor = state.header.accentColor,
-                swipeToEndAction = swipeToEndAction,
-                swipeToStartAction = swipeToStartAction,
-                onSwipeAction =
-                    if (inSelectionMode) {
-                        null
-                    } else {
-                        onChapterSwipeAction?.let { handler -> { action -> handler(chapter, action) } }
-                    },
-                liveDownloadStates = liveDownloadStates,
-                liveSelectionStates = liveSelectionStates,
-            )
-        }
-        if (showChaptersLoadingFooter) {
-            item(key = "chapters-loading", contentType = CONTENT_TYPE_CHAPTERS_LOADING) {
-                ChaptersLoadingFooter()
-            }
-        }
+        chaptersItems(
+            state = state,
+            showChaptersLoadingFooter = showChaptersLoadingFooter,
+            onChapterClick = onChapterClick,
+            onChapterDownloadClick = onChapterDownloadClick,
+            onChapterDownloadMenuAction = onChapterDownloadMenuAction,
+            onChapterLongClick = onChapterLongClick,
+            onChapterFilterClick = onChapterFilterClick,
+            swipeToEndAction = swipeToEndAction,
+            swipeToStartAction = swipeToStartAction,
+            onChapterSwipeAction = onChapterSwipeAction,
+            liveDownloadStates = liveDownloadStates,
+            liveSelectionStates = liveSelectionStates,
+        )
     }
 }
 
@@ -548,55 +437,85 @@ private fun ChaptersLazyList(
         contentPadding = contentPadding,
         modifier = modifier,
     ) {
-        item(key = "chapters-header", contentType = CONTENT_TYPE_CHAPTERS_HEADER) {
-            ChaptersSectionHeader(
-                state = state,
-                onChapterFilterClick = onChapterFilterClick,
-            )
+        chaptersItems(
+            state = state,
+            showChaptersLoadingFooter = showChaptersLoadingFooter,
+            onChapterClick = onChapterClick,
+            onChapterDownloadClick = onChapterDownloadClick,
+            onChapterDownloadMenuAction = onChapterDownloadMenuAction,
+            onChapterLongClick = onChapterLongClick,
+            onChapterFilterClick = onChapterFilterClick,
+            swipeToEndAction = swipeToEndAction,
+            swipeToStartAction = swipeToStartAction,
+            onChapterSwipeAction = onChapterSwipeAction,
+            liveDownloadStates = liveDownloadStates,
+            liveSelectionStates = liveSelectionStates,
+        )
+    }
+}
+
+private fun LazyListScope.chaptersItems(
+    state: MangaDetailsUiState,
+    showChaptersLoadingFooter: Boolean,
+    onChapterClick: (ChapterUiState) -> Unit,
+    onChapterDownloadClick: (ChapterUiState) -> Unit,
+    onChapterDownloadMenuAction: ((ChapterUiState, ChapterDownloadMenuAction) -> Unit)?,
+    onChapterLongClick: (ChapterUiState) -> Unit,
+    onChapterFilterClick: () -> Unit,
+    swipeToEndAction: ChapterSwipeAction,
+    swipeToStartAction: ChapterSwipeAction,
+    onChapterSwipeAction: ((ChapterUiState, ChapterSwipeAction) -> Unit)?,
+    liveDownloadStates: ChapterDownloadStateHolder?,
+    liveSelectionStates: ChapterSelectionStateHolder?,
+) {
+    item(key = "chapters-header", contentType = CONTENT_TYPE_CHAPTERS_HEADER) {
+        ChaptersSectionHeader(
+            state = state,
+            onChapterFilterClick = onChapterFilterClick,
+        )
+    }
+    if (state.chapters.isEmpty() && !showChaptersLoadingFooter && state.emptyMessage != null) {
+        item(key = "chapters-empty", contentType = CONTENT_TYPE_CHAPTERS_EMPTY) {
+            EmptyChaptersMessage(message = state.emptyMessage)
         }
-        if (state.chapters.isEmpty() && !showChaptersLoadingFooter && state.emptyMessage != null) {
-            item(key = "chapters-empty", contentType = CONTENT_TYPE_CHAPTERS_EMPTY) {
-                EmptyChaptersMessage(message = state.emptyMessage)
-            }
-        }
-        itemsIndexed(
-            items = state.chapters,
-            key = { _, it -> it.id },
-            contentType = { _, _ -> CONTENT_TYPE_CHAPTER_ITEM },
-        ) { index, chapter ->
-            val isFirstInGroup = index == 0 || (chapter.missingGap && chapter.missingGapText != null)
-            val nextChapter = state.chapters.getOrNull(index + 1)
-            val isLastInGroup = nextChapter == null || (nextChapter.missingGap && nextChapter.missingGapText != null)
-            val inSelectionMode = liveSelectionStates?.selectionMode ?: state.selectionMode
-            ChapterListItem(
-                chapter = chapter,
-                modifier = Modifier.onSecondaryClick(chapter.id) { onChapterLongClick(chapter) },
-                isFirstInGroup = isFirstInGroup,
-                isLastInGroup = isLastInGroup,
-                onClick = { onChapterClick(chapter) },
-                onDownloadClick = { onChapterDownloadClick(chapter) },
-                onDownloadMenuAction =
-                    onChapterDownloadMenuAction?.let { handler ->
-                        { action -> handler(chapter, action) }
-                    },
-                onLongClick = { onChapterLongClick(chapter) },
-                accentColor = state.header.accentColor,
-                swipeToEndAction = swipeToEndAction,
-                swipeToStartAction = swipeToStartAction,
-                onSwipeAction =
-                    if (inSelectionMode) {
-                        null
-                    } else {
-                        onChapterSwipeAction?.let { handler -> { action -> handler(chapter, action) } }
-                    },
-                liveDownloadStates = liveDownloadStates,
-                liveSelectionStates = liveSelectionStates,
-            )
-        }
-        if (showChaptersLoadingFooter) {
-            item(key = "chapters-loading", contentType = CONTENT_TYPE_CHAPTERS_LOADING) {
-                ChaptersLoadingFooter()
-            }
+    }
+    itemsIndexed(
+        items = state.chapters,
+        key = { _, it -> it.id },
+        contentType = { _, _ -> CONTENT_TYPE_CHAPTER_ITEM },
+    ) { index, chapter ->
+        val isFirstInGroup = index == 0 || (chapter.missingGap && chapter.missingGapText != null)
+        val nextChapter = state.chapters.getOrNull(index + 1)
+        val isLastInGroup = nextChapter == null || (nextChapter.missingGap && nextChapter.missingGapText != null)
+        val inSelectionMode = liveSelectionStates?.selectionMode ?: state.selectionMode
+        ChapterListItem(
+            chapter = chapter,
+            modifier = Modifier.onSecondaryClick(chapter.id) { onChapterLongClick(chapter) },
+            isFirstInGroup = isFirstInGroup,
+            isLastInGroup = isLastInGroup,
+            onClick = { onChapterClick(chapter) },
+            onDownloadClick = { onChapterDownloadClick(chapter) },
+            onDownloadMenuAction =
+                onChapterDownloadMenuAction?.let { handler ->
+                    { action -> handler(chapter, action) }
+                },
+            onLongClick = { onChapterLongClick(chapter) },
+            accentColor = state.header.accentColor,
+            swipeToEndAction = swipeToEndAction,
+            swipeToStartAction = swipeToStartAction,
+            onSwipeAction =
+                if (inSelectionMode) {
+                    null
+                } else {
+                    onChapterSwipeAction?.let { handler -> { action -> handler(chapter, action) } }
+                },
+            liveDownloadStates = liveDownloadStates,
+            liveSelectionStates = liveSelectionStates,
+        )
+    }
+    if (showChaptersLoadingFooter) {
+        item(key = "chapters-loading", contentType = CONTENT_TYPE_CHAPTERS_LOADING) {
+            ChaptersLoadingFooter()
         }
     }
 }

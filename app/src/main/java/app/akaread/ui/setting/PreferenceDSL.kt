@@ -89,9 +89,6 @@ inline fun PreferenceGroup.sliderPreference(block: (@DSL SliderPreference).() ->
 inline fun PreferenceScreen.preferenceCategory(block: (@DSL PreferenceCategory).() -> Unit): PreferenceCategory =
     addThenInit(AdaptiveTitlePreferenceCategory(context), block)
 
-inline fun PreferenceScreen.switchPreference(block: (@DSL SwitchPreferenceCompat).() -> Unit): SwitchPreferenceCompat =
-    initThenAdd(SwitchPreferenceCompat(context), block)
-
 fun PreferenceGroup.infoPreference(
     @StringRes infoRes: Int,
 ): Preference =

@@ -141,7 +141,6 @@ class MigrationProcessHolder(
         subtitle.text = ""
         unreadDownloadBadge.badgeView.setChapters(null)
         (root.layoutParams as ConstraintLayout.LayoutParams).verticalBias = 0.5f
-        subtitle.text = ""
         root.setOnClickListener(null)
     }
 
@@ -171,7 +170,6 @@ class MigrationProcessHolder(
                 manga.title
             }
 
-        gradient.isVisible = true
         title.text = source.toString()
 
         unreadDownloadBadge.badgeView.setChapters(mangaChapters.size)

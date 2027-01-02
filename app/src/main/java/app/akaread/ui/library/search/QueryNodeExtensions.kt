@@ -316,11 +316,7 @@ private fun compileGeneral(node: GeneralQueryNode): CompiledQueryNode.General {
 fun QueryNode.matches(
     item: LibraryItem,
     nowMillis: Long = System.currentTimeMillis(),
-): Boolean =
-    compiled().matchesItem(
-        item = item,
-        nowMillis = nowMillis,
-    )
+): Boolean = compiled().matches(LibraryItemQueryTarget(item = item, nowMillis = nowMillis))
 
 internal fun QueryNode.matchesWithCache(
     manga: LibraryManga,
@@ -329,12 +325,14 @@ internal fun QueryNode.matchesWithCache(
     fallbackLanguage: String? = null,
     nowMillis: Long = System.currentTimeMillis(),
 ): Boolean =
-    compiled().matchesCached(
-        manga = manga,
-        cache = cache,
-        normalizedSourceName = normalizedSourceName,
-        fallbackLanguage = fallbackLanguage,
-        nowMillis = nowMillis,
+    compiled().matches(
+        CachedMangaQueryTarget(
+            manga = manga,
+            cache = cache,
+            normalizedSourceName = normalizedSourceName,
+            fallbackLang = fallbackLanguage,
+            nowMillis = nowMillis,
+        ),
     )
 
 internal fun QueryNode.matches(
@@ -348,242 +346,132 @@ internal fun QueryNode.matches(
     matchesSeriesType: (String) -> Boolean = { false },
     nowMillis: Long = System.currentTimeMillis(),
 ): Boolean =
-    compiled().matchesManga(
-        manga = manga,
-        fallbackLanguage = fallbackLanguage,
-        matchesGenre = matchesGenre,
-        matchesSource = matchesSource,
-        sourceName = sourceName,
-        matchesSeriesType = matchesSeriesType,
-        nowMillis = nowMillis,
+    compiled().matches(
+        DirectMangaQueryTarget(
+            manga = manga,
+            fallbackLanguageProvider = fallbackLanguage,
+            genreMatcher = matchesGenre,
+            sourceMatcher = matchesSource,
+            sourceNameProvider = sourceName,
+            seriesTypeMatcher = matchesSeriesType,
+            nowMillis = nowMillis,
+        ),
     )
 
-private fun CompiledQueryNode.matchesCached(
-    manga: LibraryManga,
-    cache: MangaSearchCache,
-    normalizedSourceName: String,
-    fallbackLanguage: String?,
-    nowMillis: Long,
-): Boolean =
-    when (this) {
-        is CompiledQueryNode.Empty -> true
-        is CompiledQueryNode.And -> {
-            for (i in children.indices) {
-                if (!children[i].matchesCached(manga, cache, normalizedSourceName, fallbackLanguage, nowMillis)) {
-                    return false
-                }
-            }
-            true
-        }
-        is CompiledQueryNode.Or -> {
-            for (i in children.indices) {
-                if (children[i].matchesCached(manga, cache, normalizedSourceName, fallbackLanguage, nowMillis)) {
-                    return true
-                }
-            }
-            false
-        }
-        is CompiledQueryNode.Not ->
-            !child.matchesCached(manga, cache, normalizedSourceName, fallbackLanguage, nowMillis)
-        is CompiledQueryNode.General -> {
-            val match =
-                cache.normalizedTitle(manga).contains(normalizedValue, ignoreCase = true) ||
-                    anyContains(cache.normalizedAltTitles(manga), normalizedValue) ||
-                    (cache.normalizedAuthor(manga)?.contains(normalizedValue, ignoreCase = true) == true) ||
-                    (cache.normalizedArtist(manga)?.contains(normalizedValue, ignoreCase = true) == true) ||
-                    cache.normalizedNotes(manga).contains(normalizedValue, ignoreCase = true) ||
-                    anyContains(cache.normalizedGenres(manga), normalizedValue) ||
-                    (cache.normalizedSeriesType(manga)?.contains(normalizedValue, ignoreCase = true) == true) ||
-                    normalizedSourceName.contains(normalizedValue, ignoreCase = true) ||
-                    matchesExtraMetadataCached(manga, cache)
-            if (negated) !match else match
-        }
-        is CompiledQueryNode.Field -> {
-            val match =
-                when (field) {
-                    MangaField.GENRE ->
-                        if (normalizedValue.isEmpty()) {
-                            cache.normalizedGenres(manga).isEmpty()
-                        } else {
-                            anyContains(cache.normalizedGenres(manga), normalizedValue) ||
-                                (cache.normalizedSeriesType(manga)?.contains(normalizedValue, ignoreCase = true) == true)
-                        }
-                    MangaField.SOURCE ->
-                        if (normalizedValue.isEmpty()) {
-                            normalizedSourceName.isEmpty()
-                        } else {
-                            normalizedSourceName.contains(normalizedValue, ignoreCase = true)
-                        }
-                    MangaField.SOURCE_ID -> parsedSourceId != null && parsedSourceId == manga.source
-                    MangaField.SERIES_TYPE ->
-                        normalizedValue.isNotEmpty() &&
-                            (cache.normalizedSeriesType(manga)?.contains(normalizedValue, ignoreCase = true) == true)
-                    MangaField.STATUS -> normalizedValue.isNotEmpty() && matchesNormalizedStatus(manga.status, normalizedValue)
-                    MangaField.TITLE ->
-                        if (normalizedValue.isEmpty()) {
-                            manga.title.isEmpty()
-                        } else {
-                            cache.normalizedTitle(manga).contains(normalizedValue, ignoreCase = true) ||
-                                anyContains(cache.normalizedAltTitles(manga), normalizedValue)
-                        }
-                    MangaField.ALT_TITLE ->
-                        if (normalizedValue.isEmpty()) {
-                            manga.altTitles.isEmpty()
-                        } else {
-                            anyContains(cache.normalizedAltTitles(manga), normalizedValue)
-                        }
-                    MangaField.AUTHOR ->
-                        if (normalizedValue.isEmpty()) {
-                            manga.author.isNullOrEmpty()
-                        } else {
-                            cache.normalizedAuthor(manga)?.contains(normalizedValue, ignoreCase = true) == true
-                        }
-                    MangaField.ARTIST ->
-                        if (normalizedValue.isEmpty()) {
-                            manga.artist.isNullOrEmpty()
-                        } else {
-                            cache.normalizedArtist(manga)?.contains(normalizedValue, ignoreCase = true) == true
-                        }
-                    MangaField.DESCRIPTION ->
-                        if (normalizedValue.isEmpty()) {
-                            manga.description.isNullOrEmpty()
-                        } else {
-                            cache.normalizedDescription(manga)?.contains(normalizedValue, ignoreCase = true) == true
-                        }
-                    MangaField.NOTES ->
-                        if (normalizedValue.isEmpty()) {
-                            manga.notes.isEmpty()
-                        } else {
-                            cache.normalizedNotes(manga).contains(normalizedValue, ignoreCase = true)
-                        }
-                    MangaField.LANGUAGE -> {
-                        val fallback = if (manga.language.isNullOrBlank()) fallbackLanguage else null
-                        if (normalizedValue.isEmpty()) {
-                            !hasAnyLanguageTag(manga, fallback)
-                        } else {
-                            matchesMangaLanguages(manga, normalizedValue, exact = false, fallbackLanguage = fallback)
-                        }
-                    }
-                }
-            if (negated) !match else match
-        }
-        is CompiledQueryNode.Comparison -> matchesComparison(manga, nowMillis)
-    }
+private interface QueryMatchTarget {
+    val manga: LibraryManga
+    val cache: MangaSearchCache?
+    val nowMillis: Long
 
-private fun CompiledQueryNode.matchesItem(
-    item: LibraryItem,
-    nowMillis: Long,
-): Boolean =
-    when (this) {
-        is CompiledQueryNode.Empty -> true
-        is CompiledQueryNode.And -> {
-            for (i in children.indices) {
-                if (!children[i].matchesItem(item, nowMillis)) return false
-            }
-            true
-        }
-        is CompiledQueryNode.Or -> {
-            for (i in children.indices) {
-                if (children[i].matchesItem(item, nowMillis)) return true
-            }
-            false
-        }
-        is CompiledQueryNode.Not -> !child.matchesItem(item, nowMillis)
-        is CompiledQueryNode.General -> matchesGeneralItem(item)
-        is CompiledQueryNode.Field -> matchesFieldItem(item)
-        is CompiledQueryNode.Comparison -> matchesComparison(item.manga, nowMillis)
-    }
+    fun isSourceEmpty(): Boolean
 
-private fun CompiledQueryNode.matchesManga(
-    manga: LibraryManga,
-    fallbackLanguage: () -> String?,
-    matchesGenre: (String) -> Boolean,
-    matchesSource: (String) -> Boolean,
-    sourceName: () -> String,
-    matchesSeriesType: (String) -> Boolean,
-    nowMillis: Long,
-): Boolean =
-    when (this) {
-        is CompiledQueryNode.Empty -> true
-        is CompiledQueryNode.And -> {
-            for (i in children.indices) {
-                if (!children[i].matchesManga(
-                        manga,
-                        fallbackLanguage,
-                        matchesGenre,
-                        matchesSource,
-                        sourceName,
-                        matchesSeriesType,
-                        nowMillis,
-                    )
-                ) {
-                    return false
-                }
-            }
-            true
-        }
-        is CompiledQueryNode.Or -> {
-            for (i in children.indices) {
-                if (children[i].matchesManga(
-                        manga,
-                        fallbackLanguage,
-                        matchesGenre,
-                        matchesSource,
-                        sourceName,
-                        matchesSeriesType,
-                        nowMillis,
-                    )
-                ) {
-                    return true
-                }
-            }
-            false
-        }
-        is CompiledQueryNode.Not ->
-            !child.matchesManga(
-                manga,
-                fallbackLanguage,
-                matchesGenre,
-                matchesSource,
-                sourceName,
-                matchesSeriesType,
-                nowMillis,
-            )
-        is CompiledQueryNode.General -> matchesGeneralManga(manga, matchesGenre, matchesSource)
-        is CompiledQueryNode.Field ->
-            matchesFieldManga(manga, fallbackLanguage, matchesGenre, matchesSource, sourceName, matchesSeriesType)
-        is CompiledQueryNode.Comparison -> matchesComparison(manga, nowMillis)
-    }
+    fun matchesSource(normalizedQuery: String): Boolean
 
-private fun CompiledQueryNode.General.matchesGeneralItem(item: LibraryItem): Boolean {
-    val manga = item.manga
-    val cache = item.searchCache
-    val match =
-        cache.normalizedTitle(manga).contains(normalizedValue, ignoreCase = true) ||
-            anyContains(cache.normalizedAltTitles(manga), normalizedValue) ||
-            (cache.normalizedAuthor(manga)?.contains(normalizedValue, ignoreCase = true) == true) ||
-            (cache.normalizedArtist(manga)?.contains(normalizedValue, ignoreCase = true) == true) ||
-            cache.normalizedNotes(manga).contains(normalizedValue, ignoreCase = true) ||
-            item.matchesGenreOrType(normalizedValue) ||
-            item.matchesSourceName(normalizedValue) ||
-            matchesExtraMetadataCached(manga, cache)
-    return if (negated) !match else match
+    fun matchesGenre(normalizedQuery: String): Boolean
+
+    fun matchesSeriesType(normalizedQuery: String): Boolean
+
+    fun fallbackLanguage(): String?
 }
 
-private fun CompiledQueryNode.General.matchesGeneralManga(
-    manga: Manga,
-    matchesGenre: (String) -> Boolean,
-    matchesSource: (String) -> Boolean,
-): Boolean {
+private class LibraryItemQueryTarget(
+    private val item: LibraryItem,
+    override val nowMillis: Long,
+) : QueryMatchTarget {
+    override val manga: LibraryManga
+        get() = item.manga
+
+    override val cache: MangaSearchCache
+        get() = item.searchCache
+
+    override fun isSourceEmpty(): Boolean = item.sourceName.isEmpty()
+
+    override fun matchesSource(normalizedQuery: String): Boolean = item.matchesSourceName(normalizedQuery)
+
+    override fun matchesGenre(normalizedQuery: String): Boolean = item.matchesGenreOrType(normalizedQuery)
+
+    override fun matchesSeriesType(normalizedQuery: String): Boolean = item.matchesSeriesType(normalizedQuery)
+
+    override fun fallbackLanguage(): String = item.searchLanguage()
+}
+
+private class CachedMangaQueryTarget(
+    override val manga: LibraryManga,
+    override val cache: MangaSearchCache,
+    private val normalizedSourceName: String,
+    private val fallbackLang: String?,
+    override val nowMillis: Long,
+) : QueryMatchTarget {
+    override fun isSourceEmpty(): Boolean = normalizedSourceName.isEmpty()
+
+    override fun matchesSource(normalizedQuery: String): Boolean =
+        normalizedSourceName.contains(normalizedQuery, ignoreCase = true)
+
+    override fun matchesGenre(normalizedQuery: String): Boolean =
+        anyContains(cache.normalizedGenres(manga), normalizedQuery) || matchesSeriesType(normalizedQuery)
+
+    override fun matchesSeriesType(normalizedQuery: String): Boolean =
+        cache.normalizedSeriesType(manga)?.contains(normalizedQuery, ignoreCase = true) == true
+
+    override fun fallbackLanguage(): String? = fallbackLang
+}
+
+private class DirectMangaQueryTarget(
+    override val manga: LibraryManga,
+    private val fallbackLanguageProvider: () -> String?,
+    private val genreMatcher: (String) -> Boolean,
+    private val sourceMatcher: (String) -> Boolean,
+    private val sourceNameProvider: () -> String,
+    private val seriesTypeMatcher: (String) -> Boolean,
+    override val nowMillis: Long,
+) : QueryMatchTarget {
+    override val cache: MangaSearchCache?
+        get() = null
+
+    override fun isSourceEmpty(): Boolean = sourceNameProvider().isEmpty()
+
+    override fun matchesSource(normalizedQuery: String): Boolean = sourceMatcher(normalizedQuery)
+
+    override fun matchesGenre(normalizedQuery: String): Boolean = genreMatcher(normalizedQuery)
+
+    override fun matchesSeriesType(normalizedQuery: String): Boolean = seriesTypeMatcher(normalizedQuery)
+
+    override fun fallbackLanguage(): String? = fallbackLanguageProvider()
+}
+
+private fun CompiledQueryNode.matches(target: QueryMatchTarget): Boolean =
+    when (this) {
+        is CompiledQueryNode.Empty -> true
+        is CompiledQueryNode.And -> {
+            for (i in children.indices) {
+                if (!children[i].matches(target)) return false
+            }
+            true
+        }
+        is CompiledQueryNode.Or -> {
+            for (i in children.indices) {
+                if (children[i].matches(target)) return true
+            }
+            false
+        }
+        is CompiledQueryNode.Not -> !child.matches(target)
+        is CompiledQueryNode.General -> matchesGeneral(target)
+        is CompiledQueryNode.Field -> matchesField(target)
+        is CompiledQueryNode.Comparison -> matchesComparison(target.manga, target.nowMillis)
+    }
+
+private fun CompiledQueryNode.General.matchesGeneral(target: QueryMatchTarget): Boolean {
+    val manga = target.manga
+    val cache = target.cache
     val match =
-        manga.title.toNormalized().contains(normalizedValue, ignoreCase = true) ||
-            manga.altTitles.any { it.toNormalized().contains(normalizedValue, ignoreCase = true) } ||
-            (manga.author?.toNormalized()?.contains(normalizedValue, ignoreCase = true) == true) ||
-            (manga.artist?.toNormalized()?.contains(normalizedValue, ignoreCase = true) == true) ||
-            manga.notes.toNormalized().contains(normalizedValue, ignoreCase = true) ||
-            matchesGenre(normalizedValue) ||
-            matchesSource(normalizedValue) ||
-            matchesExtraMetadataCached(manga, null)
+        matchesNormalizedTitle(manga, cache, normalizedValue) ||
+            matchesNormalizedAltTitles(manga, cache, normalizedValue) ||
+            matchesNormalizedAuthor(manga, cache, normalizedValue) ||
+            matchesNormalizedArtist(manga, cache, normalizedValue) ||
+            matchesNormalizedNotes(manga, cache, normalizedValue) ||
+            target.matchesGenre(normalizedValue) ||
+            target.matchesSource(normalizedValue) ||
+            matchesExtraMetadataCached(manga, cache)
     return if (negated) !match else match
 }
 
@@ -804,11 +692,11 @@ private fun matchesMangaLanguagesExact(
     if (cache != null) {
         val locale = Locale.getDefault()
         if (rawPrimary != null) {
-            val entry = resolveCachedPrimaryLang(cache, rawPrimary, locale)
+            val entry = resolveCachedLang(cache, rawPrimary, locale, isPrimary = true)
             if (entry != null && entry.normalizedLowerSet.contains(normalizedLowerQuery)) return true
         }
         if (rawOrig != null && rawOrig != rawPrimary) {
-            val entry = resolveCachedOrigLang(cache, rawOrig, locale)
+            val entry = resolveCachedLang(cache, rawOrig, locale, isPrimary = false)
             if (entry != null && entry.normalizedLowerSet.contains(normalizedLowerQuery)) return true
         }
         return false
@@ -826,35 +714,26 @@ private fun matchesMangaLanguagesExact(
     return false
 }
 
-private fun resolveCachedPrimaryLang(
+private fun resolveCachedLang(
     cache: MangaSearchCache,
     rawTag: String,
     locale: Locale,
+    isPrimary: Boolean,
 ): LanguageTermsEntry? {
-    val cached = cache.primaryLangTerms as? LanguageTermsEntry
-    val snap = cache.primaryLangSnap
+    val cached = (if (isPrimary) cache.primaryLangTerms else cache.origLangTerms) as? LanguageTermsEntry
+    val snap = if (isPrimary) cache.primaryLangSnap else cache.origLangSnap
     if (snap != null && snap.rawGenre === rawTag && (snap.locale === locale || snap.locale == locale)) {
         return cached
     }
     val resolved = cachedLanguageTerms(rawTag)
-    cache.primaryLangTerms = resolved
-    cache.primaryLangSnap = MangaSearchCache.SeriesTypeSnapshot(rawTag, locale, null)
-    return resolved
-}
-
-private fun resolveCachedOrigLang(
-    cache: MangaSearchCache,
-    rawTag: String,
-    locale: Locale,
-): LanguageTermsEntry? {
-    val cached = cache.origLangTerms as? LanguageTermsEntry
-    val snap = cache.origLangSnap
-    if (snap != null && snap.rawGenre === rawTag && (snap.locale === locale || snap.locale == locale)) {
-        return cached
+    val nextSnap = MangaSearchCache.SeriesTypeSnapshot(rawTag, locale, null)
+    if (isPrimary) {
+        cache.primaryLangTerms = resolved
+        cache.primaryLangSnap = nextSnap
+    } else {
+        cache.origLangTerms = resolved
+        cache.origLangSnap = nextSnap
     }
-    val resolved = cachedLanguageTerms(rawTag)
-    cache.origLangTerms = resolved
-    cache.origLangSnap = MangaSearchCache.SeriesTypeSnapshot(rawTag, locale, null)
     return resolved
 }
 
@@ -951,65 +830,65 @@ internal fun FieldQueryNode.matchesText(text: String?): Boolean {
     return if (negated) !match else match
 }
 
-private fun CompiledQueryNode.Field.matchesFieldItem(item: LibraryItem): Boolean {
-    val manga = item.manga
-    val cache = item.searchCache
+private fun CompiledQueryNode.Field.matchesField(target: QueryMatchTarget): Boolean {
+    val manga = target.manga
+    val cache = target.cache
     val match =
         when (field) {
             MangaField.GENRE ->
                 if (normalizedValue.isEmpty()) {
-                    cache.normalizedGenres(manga).isEmpty()
+                    if (cache != null) cache.normalizedGenres(manga).isEmpty() else manga.genres.isEmpty()
                 } else {
-                    item.matchesGenreOrType(normalizedValue)
+                    target.matchesGenre(normalizedValue)
                 }
             MangaField.SOURCE ->
                 if (normalizedValue.isEmpty()) {
-                    item.sourceName.isEmpty()
+                    target.isSourceEmpty()
                 } else {
-                    item.matchesSourceName(normalizedValue)
+                    target.matchesSource(normalizedValue)
                 }
             MangaField.SOURCE_ID -> parsedSourceId != null && parsedSourceId == manga.source
-            MangaField.SERIES_TYPE -> normalizedValue.isNotEmpty() && item.matchesSeriesType(normalizedValue)
+            MangaField.SERIES_TYPE -> normalizedValue.isNotEmpty() && target.matchesSeriesType(normalizedValue)
             MangaField.STATUS -> normalizedValue.isNotEmpty() && matchesNormalizedStatus(manga.status, normalizedValue)
             MangaField.TITLE ->
                 if (normalizedValue.isEmpty()) {
                     manga.title.isEmpty()
                 } else {
-                    cache.normalizedTitle(manga).contains(normalizedValue, ignoreCase = true) ||
-                        anyContains(cache.normalizedAltTitles(manga), normalizedValue)
+                    matchesNormalizedTitle(manga, cache, normalizedValue) ||
+                        matchesNormalizedAltTitles(manga, cache, normalizedValue)
                 }
             MangaField.ALT_TITLE ->
                 if (normalizedValue.isEmpty()) {
                     manga.altTitles.isEmpty()
                 } else {
-                    anyContains(cache.normalizedAltTitles(manga), normalizedValue)
+                    matchesNormalizedAltTitles(manga, cache, normalizedValue)
                 }
             MangaField.AUTHOR ->
                 if (normalizedValue.isEmpty()) {
                     manga.author.isNullOrEmpty()
                 } else {
-                    cache.normalizedAuthor(manga)?.contains(normalizedValue, ignoreCase = true) == true
+                    matchesNormalizedAuthor(manga, cache, normalizedValue)
                 }
             MangaField.ARTIST ->
                 if (normalizedValue.isEmpty()) {
                     manga.artist.isNullOrEmpty()
                 } else {
-                    cache.normalizedArtist(manga)?.contains(normalizedValue, ignoreCase = true) == true
+                    matchesNormalizedArtist(manga, cache, normalizedValue)
                 }
             MangaField.DESCRIPTION ->
                 if (normalizedValue.isEmpty()) {
                     manga.description.isNullOrEmpty()
                 } else {
-                    cache.normalizedDescription(manga)?.contains(normalizedValue, ignoreCase = true) == true
+                    matchesNormalizedDescription(manga, cache, normalizedValue)
                 }
             MangaField.NOTES ->
                 if (normalizedValue.isEmpty()) {
                     manga.notes.isEmpty()
                 } else {
-                    cache.normalizedNotes(manga).contains(normalizedValue, ignoreCase = true)
+                    matchesNormalizedNotes(manga, cache, normalizedValue)
                 }
             MangaField.LANGUAGE -> {
-                val fallback = if (manga.language.isNullOrBlank()) item.searchLanguage() else null
+                val fallback = if (manga.language.isNullOrBlank()) target.fallbackLanguage() else null
                 if (normalizedValue.isEmpty()) {
                     !hasAnyLanguageTag(manga, fallback)
                 } else {
@@ -1020,79 +899,71 @@ private fun CompiledQueryNode.Field.matchesFieldItem(item: LibraryItem): Boolean
     return if (negated) !match else match
 }
 
-private fun CompiledQueryNode.Field.matchesFieldManga(
+private fun matchesNormalizedTitle(
     manga: Manga,
-    fallbackLanguage: () -> String?,
-    matchesGenre: (String) -> Boolean,
-    matchesSource: (String) -> Boolean,
-    sourceName: () -> String,
-    matchesSeriesType: (String) -> Boolean,
-): Boolean {
-    val match =
-        when (field) {
-            MangaField.GENRE ->
-                if (normalizedValue.isEmpty()) {
-                    manga.genres.isEmpty()
-                } else {
-                    matchesGenre(normalizedValue)
-                }
-            MangaField.SOURCE ->
-                if (normalizedValue.isEmpty()) {
-                    sourceName().isEmpty()
-                } else {
-                    matchesSource(normalizedValue)
-                }
-            MangaField.SOURCE_ID -> parsedSourceId != null && parsedSourceId == manga.source
-            MangaField.SERIES_TYPE -> normalizedValue.isNotEmpty() && matchesSeriesType(normalizedValue)
-            MangaField.STATUS -> normalizedValue.isNotEmpty() && matchesNormalizedStatus(manga.status, normalizedValue)
-            MangaField.TITLE ->
-                if (normalizedValue.isEmpty()) {
-                    manga.title.isEmpty()
-                } else {
-                    manga.title.toNormalized().contains(normalizedValue, ignoreCase = true) ||
-                        manga.altTitles.any { it.toNormalized().contains(normalizedValue, ignoreCase = true) }
-                }
-            MangaField.ALT_TITLE ->
-                if (normalizedValue.isEmpty()) {
-                    manga.altTitles.isEmpty()
-                } else {
-                    manga.altTitles.any { it.toNormalized().contains(normalizedValue, ignoreCase = true) }
-                }
-            MangaField.AUTHOR ->
-                if (normalizedValue.isEmpty()) {
-                    manga.author.isNullOrEmpty()
-                } else {
-                    manga.author?.toNormalized()?.contains(normalizedValue, ignoreCase = true) == true
-                }
-            MangaField.ARTIST ->
-                if (normalizedValue.isEmpty()) {
-                    manga.artist.isNullOrEmpty()
-                } else {
-                    manga.artist?.toNormalized()?.contains(normalizedValue, ignoreCase = true) == true
-                }
-            MangaField.DESCRIPTION ->
-                if (normalizedValue.isEmpty()) {
-                    manga.description.isNullOrEmpty()
-                } else {
-                    manga.description?.toNormalized()?.contains(normalizedValue, ignoreCase = true) == true
-                }
-            MangaField.NOTES ->
-                if (normalizedValue.isEmpty()) {
-                    manga.notes.isEmpty()
-                } else {
-                    manga.notes.toNormalized().contains(normalizedValue, ignoreCase = true)
-                }
-            MangaField.LANGUAGE -> {
-                val fallback = if (manga.language.isNullOrBlank()) fallbackLanguage() else null
-                if (normalizedValue.isEmpty()) {
-                    !hasAnyLanguageTag(manga, fallback)
-                } else {
-                    matchesMangaLanguages(manga, normalizedValue, exact = false, fallbackLanguage = fallback)
-                }
-            }
-        }
-    return if (negated) !match else match
-}
+    cache: MangaSearchCache?,
+    normalizedQuery: String,
+): Boolean =
+    if (cache != null) {
+        cache.normalizedTitle(manga).contains(normalizedQuery, ignoreCase = true)
+    } else {
+        manga.title.toNormalized().contains(normalizedQuery, ignoreCase = true)
+    }
+
+private fun matchesNormalizedAltTitles(
+    manga: Manga,
+    cache: MangaSearchCache?,
+    normalizedQuery: String,
+): Boolean =
+    if (cache != null) {
+        anyContains(cache.normalizedAltTitles(manga), normalizedQuery)
+    } else {
+        manga.altTitles.any { it.toNormalized().contains(normalizedQuery, ignoreCase = true) }
+    }
+
+private fun matchesNormalizedAuthor(
+    manga: Manga,
+    cache: MangaSearchCache?,
+    normalizedQuery: String,
+): Boolean =
+    if (cache != null) {
+        cache.normalizedAuthor(manga)?.contains(normalizedQuery, ignoreCase = true) == true
+    } else {
+        manga.author?.toNormalized()?.contains(normalizedQuery, ignoreCase = true) == true
+    }
+
+private fun matchesNormalizedArtist(
+    manga: Manga,
+    cache: MangaSearchCache?,
+    normalizedQuery: String,
+): Boolean =
+    if (cache != null) {
+        cache.normalizedArtist(manga)?.contains(normalizedQuery, ignoreCase = true) == true
+    } else {
+        manga.artist?.toNormalized()?.contains(normalizedQuery, ignoreCase = true) == true
+    }
+
+private fun matchesNormalizedDescription(
+    manga: Manga,
+    cache: MangaSearchCache?,
+    normalizedQuery: String,
+): Boolean =
+    if (cache != null) {
+        cache.normalizedDescription(manga)?.contains(normalizedQuery, ignoreCase = true) == true
+    } else {
+        manga.description?.toNormalized()?.contains(normalizedQuery, ignoreCase = true) == true
+    }
+
+private fun matchesNormalizedNotes(
+    manga: Manga,
+    cache: MangaSearchCache?,
+    normalizedQuery: String,
+): Boolean =
+    if (cache != null) {
+        cache.normalizedNotes(manga).contains(normalizedQuery, ignoreCase = true)
+    } else {
+        manga.notes.toNormalized().contains(normalizedQuery, ignoreCase = true)
+    }
 
 private fun matchesNormalizedStatus(
     status: Int,

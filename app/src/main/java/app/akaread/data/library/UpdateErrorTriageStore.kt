@@ -287,10 +287,6 @@ class UpdateErrorTriageStore(
         }
     }
 
-    fun dismiss(mangaId: Long) {
-        markResolved(mangaId)
-    }
-
     fun clear() {
         if (trackedMangaIds.isEmpty()) return
         updateEntries { emptyList() }

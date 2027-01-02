@@ -47,12 +47,7 @@ class GoogleDrivePkceSyncService(
     baseClient: OkHttpClient,
     private val json: Json = DefaultJson,
 ) {
-    private val client: OkHttpClient =
-        baseClient
-            .newBuilder()
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .build()
+    private val client: OkHttpClient = SyncHttpSupport.nonRedirectingClient(baseClient)
 
     fun exchangeAuthorizationCode(
         clientId: String,
@@ -109,7 +104,7 @@ class GoogleDrivePkceSyncService(
                 .get()
                 .build()
         return client.newCall(request).execute().use { response ->
-            rejectRedirects(response.code, response.header("Location"))
+            SyncHttpSupport.rejectRedirects(response.code, response.header("Location"))
             if (!response.isSuccessful) {
                 throw IOException("Google Drive file list failed with HTTP ${response.code}")
             }
@@ -164,7 +159,7 @@ class GoogleDrivePkceSyncService(
                     if (isCreate) post(requestBody) else patch(requestBody)
                 }.build()
         return client.newCall(request).execute().use { response ->
-            rejectRedirects(response.code, response.header("Location"))
+            SyncHttpSupport.rejectRedirects(response.code, response.header("Location"))
             if (!response.isSuccessful) {
                 throw IOException("Google Drive delta upload failed with HTTP ${response.code}")
             }
@@ -195,7 +190,7 @@ class GoogleDrivePkceSyncService(
                 .get()
                 .build()
         return client.newCall(request).execute().use { response ->
-            rejectRedirects(response.code, response.header("Location"))
+            SyncHttpSupport.rejectRedirects(response.code, response.header("Location"))
             if (!response.isSuccessful) {
                 throw IOException("Google Drive download failed with HTTP ${response.code}")
             }
@@ -214,21 +209,12 @@ class GoogleDrivePkceSyncService(
                 .post(body)
                 .build()
         return client.newCall(request).execute().use { response ->
-            rejectRedirects(response.code, response.header("Location"))
+            SyncHttpSupport.rejectRedirects(response.code, response.header("Location"))
             if (!response.isSuccessful) {
                 throw IOException("Google OAuth token request failed with HTTP ${response.code}")
             }
             val raw = response.body?.string().orEmpty()
             json.decodeFromString(GoogleDriveTokenResponse.serializer(), raw)
-        }
-    }
-
-    private fun rejectRedirects(
-        statusCode: Int,
-        location: String?,
-    ) {
-        if (statusCode in 300..399) {
-            throw SyncRedirectRejectedException(statusCode, location)
         }
     }
 

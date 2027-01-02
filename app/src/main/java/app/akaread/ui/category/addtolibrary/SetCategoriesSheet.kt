@@ -150,9 +150,6 @@ class SetCategoriesSheet(
             binding.root.setViewTreeLifecycleOwner(componentActivity)
             binding.root.setViewTreeViewModelStoreOwner(componentActivity)
             binding.root.setViewTreeSavedStateRegistryOwner(componentActivity)
-            composeView.setViewTreeLifecycleOwner(componentActivity)
-            composeView.setViewTreeViewModelStoreOwner(componentActivity)
-            composeView.setViewTreeSavedStateRegistryOwner(componentActivity)
         }
         binding.categoryRecyclerView.addView(composeView)
         composeView.setContent {

@@ -425,7 +425,7 @@ class MangaDetailsController :
         presenter.onFirstLoad()
         updateToolbarTitleAlpha()
         if (presenter.preferences.themeMangaDetails()) {
-            setItemColors()
+            rebuildUiState()
         }
         requestFilePermissionsSafe(301, presenter.preferences, presenter.manga.isLocal())
     }
@@ -537,10 +537,6 @@ class MangaDetailsController :
         )
     }
 
-    private fun setItemColors() {
-        rebuildUiState()
-    }
-
     private fun setTabletMode(view: View) {
         isTablet = view.context.isTablet() && view.context.isLandscape()
         if (isTablet) {
@@ -608,7 +604,7 @@ class MangaDetailsController :
                                         if (isControllerVisible) {
                                             applyShellImmersiveState(collapsedProgress)
                                         }
-                                        setItemColors()
+                                        rebuildUiState()
                                     }
                                 } else {
                                     setCoverColorValue()
@@ -934,50 +930,36 @@ class MangaDetailsController :
         }
         syncSelectionState()
 
+        fun buildSnapshot() =
+            MangaDetailsUiMapper.buildWithSnapshot(
+                context = context,
+                presenter = presenter,
+                accentArgb = accentArgb,
+                selectedChapterIds = emptySet(),
+                query = querySnapshot,
+                descriptionExpanded = descriptionExpandedSnapshot,
+                isRefreshing = refreshingSnapshot,
+                errorMessage = errorMessageSnapshot,
+                scrollOffsetPx = scrollOffsetSnapshot,
+                collapsedProgress = collapsedProgressSnapshot,
+                canSearchLocal = canSearchLocalSnapshot,
+                clipboardHasImage = clipboardHasImageSnapshot,
+                chaptersSnapshot = chaptersSnapshot,
+                missingChaptersSnapshot = missingSnapshot,
+            )
+
         rebuildUiStateJob?.cancel()
         if (chaptersSnapshot.size > OFF_MAIN_UI_BUILD_THRESHOLD && uiState != null) {
             rebuildUiStateJob =
                 viewScope.launch(Dispatchers.Default) {
-                    val built =
-                        MangaDetailsUiMapper.buildWithSnapshot(
-                            context = context,
-                            presenter = presenter,
-                            accentArgb = accentArgb,
-                            selectedChapterIds = emptySet(),
-                            query = querySnapshot,
-                            descriptionExpanded = descriptionExpandedSnapshot,
-                            isRefreshing = refreshingSnapshot,
-                            errorMessage = errorMessageSnapshot,
-                            scrollOffsetPx = scrollOffsetSnapshot,
-                            collapsedProgress = collapsedProgressSnapshot,
-                            canSearchLocal = canSearchLocalSnapshot,
-                            clipboardHasImage = clipboardHasImageSnapshot,
-                            chaptersSnapshot = chaptersSnapshot,
-                            missingChaptersSnapshot = missingSnapshot,
-                        )
+                    val built = buildSnapshot()
                     withContext(Dispatchers.Main) {
                         uiState = built
                     }
                 }
         } else {
             rebuildUiStateJob = null
-            uiState =
-                MangaDetailsUiMapper.buildWithSnapshot(
-                    context = context,
-                    presenter = presenter,
-                    accentArgb = accentArgb,
-                    selectedChapterIds = emptySet(),
-                    query = querySnapshot,
-                    descriptionExpanded = descriptionExpandedSnapshot,
-                    isRefreshing = refreshingSnapshot,
-                    errorMessage = errorMessageSnapshot,
-                    scrollOffsetPx = scrollOffsetSnapshot,
-                    collapsedProgress = collapsedProgressSnapshot,
-                    canSearchLocal = canSearchLocalSnapshot,
-                    clipboardHasImage = clipboardHasImageSnapshot,
-                    chaptersSnapshot = chaptersSnapshot,
-                    missingChaptersSnapshot = missingSnapshot,
-                )
+            uiState = buildSnapshot()
         }
     }
 
@@ -1283,11 +1265,11 @@ class MangaDetailsController :
         }
         when (actionId) {
             ACTION_BOOKMARK -> {
-                bookmarkChapters(selected, true)
+                presenter.bookmarkChapters(selected, true)
                 destroyActionModeIfNeeded()
             }
             ACTION_UNBOOKMARK -> {
-                bookmarkChapters(selected, false)
+                presenter.bookmarkChapters(selected, false)
                 destroyActionModeIfNeeded()
             }
             ACTION_MARK_READ -> {
@@ -1343,7 +1325,7 @@ class MangaDetailsController :
 
     fun bookmarkChapter(item: ChapterItem) {
         val bookmarked = item.bookmark
-        bookmarkChapters(listOf(item), !bookmarked)
+        presenter.bookmarkChapters(listOf(item), !bookmarked)
         snack?.dismiss()
         snack =
             view?.snack(
@@ -1355,7 +1337,7 @@ class MangaDetailsController :
                 Snackbar.LENGTH_INDEFINITE,
             ) {
                 setAction(R.string.undo) {
-                    bookmarkChapters(listOf(item), bookmarked)
+                    presenter.bookmarkChapters(listOf(item), bookmarked)
                 }
             }
         (activity as? MainActivity)?.setUndoSnackBar(snack)
@@ -1431,13 +1413,6 @@ class MangaDetailsController :
                 }
             }
         (activity as? MainActivity)?.setUndoSnackBar(snack)
-    }
-
-    private fun bookmarkChapters(
-        chapters: List<ChapterItem>,
-        bookmarked: Boolean,
-    ) {
-        presenter.bookmarkChapters(chapters, bookmarked)
     }
 
     private fun markAsRead(chapters: List<ChapterItem>) {

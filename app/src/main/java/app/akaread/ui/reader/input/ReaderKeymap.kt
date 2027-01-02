@@ -283,7 +283,7 @@ object ReaderKeyDispatcher {
             return KeyDispatchOutcome.PassThrough
         }
 
-        val chord = ReaderKeyChord.from(keyCode = keyCode, shift = shift, ctrl = ctrl, alt = alt)
+        val chord = ReaderKeyChord(keyCode = keyCode, shift = shift, ctrl = ctrl, alt = alt)
         val action = keymap.resolve(chord) ?: return KeyDispatchOutcome.PassThrough
         if (action == ReaderKeyAction.NO_OP) {
             return KeyDispatchOutcome.ConsumeSilently

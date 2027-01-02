@@ -132,15 +132,6 @@ class FilterBottomSheet
             sheetBehavior = BottomSheetBehavior.from(this)
             sheetBehavior?.isHideable = true
             this.controller = controller
-            post {
-                updateRootPadding(
-                    when (sheetBehavior?.state) {
-                        BottomSheetBehavior.STATE_HIDDEN -> -1f
-                        BottomSheetBehavior.STATE_EXPANDED -> 1f
-                        else -> 0f
-                    },
-                )
-            }
             sheetBehavior?.addBottomSheetCallback(
                 object : BottomSheetBehavior.BottomSheetCallback() {
                     override fun onSlide(
@@ -193,13 +184,7 @@ class FilterBottomSheet
             }
 
             post {
-                updateRootPadding(
-                    when (sheetBehavior?.state) {
-                        BottomSheetBehavior.STATE_HIDDEN -> -1f
-                        BottomSheetBehavior.STATE_EXPANDED -> 1f
-                        else -> 0f
-                    },
-                )
+                updateRootPadding()
 
                 if (binding.secondLayout.width + (binding.groupBy.width * 2) + 20.dpToPx < width) {
                     binding.secondLayout.removeView(binding.viewOptions)

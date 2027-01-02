@@ -74,6 +74,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -328,6 +329,8 @@ fun SwitchPreferenceRow(
     shapes: ListItemShapes = ListItemDefaults.segmentedShapes(0, 1),
     highlighted: Boolean = false,
     leadingIcon: Painter? = null,
+    titleStyle: TextStyle = MaterialTheme.typography.titleMedium,
+    titleColor: Color = Color.Unspecified,
 ) {
     val palette = rememberSettingsSurfacePalette()
     SegmentedListItem(
@@ -377,7 +380,8 @@ fun SwitchPreferenceRow(
         content = {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium,
+                style = titleStyle,
+                color = titleColor,
             )
         },
     )
@@ -870,12 +874,12 @@ fun InfoBannerCard(
 }
 
 @Composable
-fun <T> SingleChoiceDialog(
+fun SettingsAlertDialog(
     title: String,
-    options: List<Pair<T, String>>,
-    selectedValue: T,
     onDismiss: () -> Unit,
-    onSelect: (T) -> Unit,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: (@Composable () -> Unit)? = null,
+    text: (@Composable () -> Unit)? = null,
 ) {
     HostWindowBlurEffect()
     val blurEnabled = rememberBlurBarsEnabled()
@@ -894,6 +898,23 @@ fun <T> SingleChoiceDialog(
                 style = MaterialTheme.typography.headlineSmallEmphasized,
             )
         },
+        text = text,
+        confirmButton = confirmButton,
+        dismissButton = dismissButton,
+    )
+}
+
+@Composable
+fun <T> SingleChoiceDialog(
+    title: String,
+    options: List<Pair<T, String>>,
+    selectedValue: T,
+    onDismiss: () -> Unit,
+    onSelect: (T) -> Unit,
+) {
+    SettingsAlertDialog(
+        title = title,
+        onDismiss = onDismiss,
         text = {
             Column(
                 modifier =
@@ -965,26 +986,14 @@ fun MultiChoiceDialog(
     onDismiss: () -> Unit,
     allValue: String? = null,
     allIsAlwaysSelected: Boolean = false,
+    confirmLabel: String = stringResource(android.R.string.ok),
+    confirmEnabled: (Set<String>) -> Boolean = { true },
 ) {
     var selection by remember(selectedValues) { mutableStateOf(selectedValues) }
 
-    HostWindowBlurEffect()
-    val blurEnabled = rememberBlurBarsEnabled()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
-        containerColor =
-            if (blurEnabled) {
-                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            },
-        title = {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmallEmphasized,
-            )
-        },
+    SettingsAlertDialog(
+        title = title,
+        onDismiss = onDismiss,
         text = {
             Column(
                 modifier =
@@ -1042,9 +1051,10 @@ fun MultiChoiceDialog(
         confirmButton = {
             Button(
                 onClick = { onConfirm(selection) },
+                enabled = confirmEnabled(selection),
                 shapes = ButtonDefaults.shapes(),
             ) {
-                Text(text = stringResource(android.R.string.ok))
+                Text(text = confirmLabel)
             }
         },
         dismissButton = {
@@ -1070,23 +1080,9 @@ fun TriStateChoiceDialog(
     var included by remember(includedValues) { mutableStateOf(includedValues) }
     var excluded by remember(excludedValues) { mutableStateOf(excludedValues) }
 
-    HostWindowBlurEffect()
-    val blurEnabled = rememberBlurBarsEnabled()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
-        containerColor =
-            if (blurEnabled) {
-                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            },
-        title = {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmallEmphasized,
-            )
-        },
+    SettingsAlertDialog(
+        title = title,
+        onDismiss = onDismiss,
         text = {
             Column(
                 modifier =
@@ -1177,23 +1173,9 @@ fun ConfirmDestructiveDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    HostWindowBlurEffect()
-    val blurEnabled = rememberBlurBarsEnabled()
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(28.dp),
-        containerColor =
-            if (blurEnabled) {
-                MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f)
-            } else {
-                MaterialTheme.colorScheme.surfaceContainerHigh
-            },
-        title = {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineSmallEmphasized,
-            )
-        },
+    SettingsAlertDialog(
+        title = title,
+        onDismiss = onDismiss,
         text = {
             Text(
                 text = message,
@@ -1223,4 +1205,32 @@ fun ConfirmDestructiveDialog(
             }
         },
     )
+}
+
+fun multiSelectionSummary(
+    entryValues: List<String>,
+    entries: List<String>,
+    selected: Set<String>,
+    emptyLabel: String,
+): String =
+    entryValues
+        .mapIndexedNotNull { index, value ->
+            if (value in selected) entries.getOrNull(index) else null
+        }.takeIf { it.isNotEmpty() }
+        ?.joinToString()
+        ?: emptyLabel
+
+@Composable
+fun triStateSelectionSummary(
+    entryValues: List<String>,
+    entries: List<String>,
+    included: Set<String>,
+    excluded: Set<String>,
+    allLabel: String = stringResource(R.string.all),
+    noneLabel: String = stringResource(R.string.none),
+): String {
+    val includedText = multiSelectionSummary(entryValues, entries, included, allLabel)
+    val excludedText = multiSelectionSummary(entryValues, entries, excluded, noneLabel)
+    return stringResource(R.string.include_, includedText) + "\n" +
+        stringResource(R.string.exclude_, excludedText)
 }

@@ -25,7 +25,34 @@ fun Long.timeSpanFromNow(
         return context.getString(R.string.a_while_ago).lowercase(Locale.ROOT)
     }
     val prefs = preferences ?: AppGraph.get().preferencesHelper
-    val dayDiff = relativeDayDifference(this, nowMillis, prefs.relativeTime().get())
+    return formatRelativeDayOrDate(
+        context = context,
+        preferences = prefs,
+        nowMillis = nowMillis,
+        includeTime = includeTime,
+        useSubDaySpanForToday = true,
+    )
+}
+
+fun Long.relativeDayFromNow(
+    context: Context,
+    preferences: PreferencesHelper,
+    nowMillis: Long = System.currentTimeMillis(),
+): String =
+    formatRelativeDayOrDate(
+        context = context,
+        preferences = preferences,
+        nowMillis = nowMillis,
+    )
+
+private fun Long.formatRelativeDayOrDate(
+    context: Context,
+    preferences: PreferencesHelper,
+    nowMillis: Long,
+    includeTime: Boolean = false,
+    useSubDaySpanForToday: Boolean = false,
+): String {
+    val dayDiff = relativeDayDifference(this, nowMillis, preferences.relativeTime().get())
     if (dayDiff != null) {
         return when {
             dayDiff < 0 -> {
@@ -33,8 +60,7 @@ fun Long.timeSpanFromNow(
                 context.resources.getQuantityString(R.plurals.upcoming_relative_time, days, days)
             }
             dayDiff == 0L -> {
-                val elapsedMillis = nowMillis - this
-                if (elapsedMillis in 0 until DateUtils.DAY_IN_MILLIS) {
+                if (useSubDaySpanForToday && (nowMillis - this) in 0 until DateUtils.DAY_IN_MILLIS) {
                     DateUtils.getRelativeTimeSpanString(this, nowMillis, DateUtils.MINUTE_IN_MILLIS).toString()
                 } else {
                     context.getString(R.string.relative_time_today)
@@ -47,34 +73,12 @@ fun Long.timeSpanFromNow(
         }
     }
     val date = Date(this)
-    val dateFormatter = prefs.dateFormat()
+    val dateFormatter = preferences.dateFormat()
     return if (includeTime) {
-        date.toTimestampString(dateFormatter, prefs.timeFormat())
+        date.toTimestampString(dateFormatter, preferences.timeFormat())
     } else {
         dateFormatter.format(date)
     }
-}
-
-fun Long.relativeDayFromNow(
-    context: Context,
-    preferences: PreferencesHelper,
-    nowMillis: Long = System.currentTimeMillis(),
-): String {
-    val dayDiff = relativeDayDifference(this, nowMillis, preferences.relativeTime().get())
-    if (dayDiff != null) {
-        return when {
-            dayDiff < 0 -> {
-                val days = (-dayDiff).toInt()
-                context.resources.getQuantityString(R.plurals.upcoming_relative_time, days, days)
-            }
-            dayDiff == 0L -> context.getString(R.string.relative_time_today)
-            else -> {
-                val days = dayDiff.toInt()
-                context.resources.getQuantityString(R.plurals.relative_time, days, days)
-            }
-        }
-    }
-    return preferences.dateFormat().format(Date(this))
 }
 
 fun Context.timeSpanFromNow(

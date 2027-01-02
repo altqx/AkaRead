@@ -36,6 +36,7 @@ import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
+import java.io.OutputStream
 import java.util.Locale
 
 enum class SeriesExportFormat {
@@ -150,47 +151,21 @@ class SeriesExporter(
                 )
             if (artifact.isFile) {
                 val ext = artifact.name?.substringAfterLast('.', "cbz") ?: "cbz"
-                val finalName = "$targetName.$ext"
-                val tmpName = ".$finalName.tmp"
-                seriesDir.findFile(tmpName)?.delete()
-                val tmpFile = seriesDir.createFile(tmpName) ?: throw IOException("Failed to create $tmpName")
-                try {
-                    artifact.openInputStream().use { input ->
-                        tmpFile.openOutputStream().use { output -> input.copyTo(output) }
-                    }
-                    seriesDir.findFile(finalName)?.delete()
-                    if (!tmpFile.renameTo(finalName)) {
-                        throw IOException("Failed to finalize $finalName")
-                    }
-                } catch (e: Throwable) {
-                    tmpFile.delete()
-                    throw e
+                writeAtomically(seriesDir, "$targetName.$ext") { output ->
+                    artifact.openInputStream().use { input -> input.copyTo(output) }
                 }
                 exportedChapters++
             } else if (artifact.isDirectory) {
                 ChapterExportSession().use { session ->
                     val pages = collectChapterPages(manga, source, exportable, idx, session)
-                    val finalName = "$targetName.cbz"
-                    val tmpName = ".$finalName.tmp"
-                    seriesDir.findFile(tmpName)?.delete()
-                    val tmpFile = seriesDir.createFile(tmpName) ?: throw IOException("Failed to create $tmpName")
-                    try {
-                        tmpFile.openOutputStream().use { out ->
-                            flatCbzExporter.export(
-                                output = out,
-                                chapters = listOf(FlatCbzChapterInput(chapter.name, pages)),
-                            )
-                        }
-                        seriesDir.findFile(finalName)?.delete()
-                        if (!tmpFile.renameTo(finalName)) {
-                            throw IOException("Failed to finalize $finalName")
-                        }
-                        totalPages += pages.size
-                        exportedChapters++
-                    } catch (e: Throwable) {
-                        tmpFile.delete()
-                        throw e
+                    writeAtomically(seriesDir, "$targetName.cbz") { out ->
+                        flatCbzExporter.export(
+                            output = out,
+                            chapters = listOf(FlatCbzChapterInput(chapter.name, pages)),
+                        )
                     }
+                    totalPages += pages.size
+                    exportedChapters++
                 }
             }
             onProgress(idx + 1, chapters.size)
@@ -217,6 +192,26 @@ class SeriesExporter(
             pageCount = totalPages,
             outputDisplayPath = seriesDir.filePath ?: seriesDir.uri.toString(),
         )
+    }
+
+    private fun writeAtomically(
+        dir: UniFile,
+        finalName: String,
+        write: (OutputStream) -> Unit,
+    ) {
+        val tmpName = ".$finalName.tmp"
+        dir.findFile(tmpName)?.delete()
+        val tmpFile = dir.createFile(tmpName) ?: throw IOException("Failed to create $tmpName")
+        try {
+            tmpFile.openOutputStream().use(write)
+            dir.findFile(finalName)?.delete()
+            if (!tmpFile.renameTo(finalName)) {
+                throw IOException("Failed to finalize $finalName")
+            }
+        } catch (e: Throwable) {
+            tmpFile.delete()
+            throw e
+        }
     }
 
     private fun exportToFlatCbz(

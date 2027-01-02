@@ -1,11 +1,9 @@
 package eu.kanade.tachiyomi.util.system
 
-import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.suspendCancellableCoroutine
 import rx.Observable
 import rx.Subscriber
-import rx.Subscription
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -14,7 +12,7 @@ suspend fun <T> Observable<T>.awaitSingle(): T = single().awaitOne()
 @OptIn(InternalCoroutinesApi::class)
 private suspend fun <T> Observable<T>.awaitOne(): T =
     suspendCancellableCoroutine { cont ->
-        cont.unsubscribeOnCancellation(
+        val subscription =
             subscribe(
                 object : Subscriber<T>() {
                     override fun onStart() {
@@ -45,8 +43,6 @@ private suspend fun <T> Observable<T>.awaitOne(): T =
                         }
                     }
                 },
-            ),
-        )
+            )
+        cont.invokeOnCancellation { subscription.unsubscribe() }
     }
-
-internal fun <T> CancellableContinuation<T>.unsubscribeOnCancellation(sub: Subscription) = invokeOnCancellation { sub.unsubscribe() }

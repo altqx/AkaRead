@@ -13,6 +13,7 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import android.view.Gravity
 import android.view.LayoutInflater
+import android.widget.FrameLayout
 import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import app.akaread.di.fromAppGraph
@@ -78,7 +79,7 @@ class PagerPageHolder(
     override val item
         get() = page to extraPage
 
-    private val progressBar = createProgressBar()
+    private val progressBar = createReaderProgressBar(context)
 
     private var errorLayout: ReaderErrorView? = null
 
@@ -203,7 +204,7 @@ class PagerPageHolder(
             }
         statusJob =
             scope.launch {
-                page.statusFlow.collectLatest { processStatus(it) }
+                page.statusFlow.collectLatest { processStatus(it, 1) }
             }
         val extraPage = extraPage ?: return
         extraLoadJob =
@@ -212,16 +213,21 @@ class PagerPageHolder(
             }
         extraStatusJob =
             scope.launch {
-                extraPage.statusFlow.collectLatest { processStatus2(it) }
+                extraPage.statusFlow.collectLatest { processStatus(it, 2) }
             }
     }
 
-    private fun launchProgressJob() {
-        progressJob?.cancel()
-        progressJob =
+    private fun launchProgressJob(pageSlot: Int) {
+        val targetPage = (if (pageSlot == 1) page else extraPage) ?: return
+        cancelProgressJob(pageSlot)
+        val job =
             scope.launch {
-                page.progressFlow.collectLatest { value ->
-                    progress = value
+                targetPage.progressFlow.collectLatest { value ->
+                    if (pageSlot == 1) {
+                        progress = value
+                    } else {
+                        extraProgress = value
+                    }
                     if (extraPage == null) {
                         setProgress(progress)
                     } else {
@@ -229,18 +235,11 @@ class PagerPageHolder(
                     }
                 }
             }
-    }
-
-    private fun launchProgressJob2() {
-        val extraPage = extraPage ?: return
-        extraProgressJob?.cancel()
-        extraProgressJob =
-            scope.launch {
-                extraPage.progressFlow.collectLatest { value ->
-                    extraProgress = value
-                    setProgress(((progress + extraProgress) / 2 * 0.95f).roundToInt())
-                }
-            }
+        if (pageSlot == 1) {
+            progressJob = job
+        } else {
+            extraProgressJob = job
+        }
     }
 
     fun onPageSelected(forward: Boolean?) {
@@ -351,12 +350,7 @@ class PagerPageHolder(
      * such as the L2/R2 trigger axes or right stick.
      */
     fun zoomBy(rate: Float) {
-        (pageView as? SubsamplingScaleImageView)?.let { view ->
-            val center = view.center ?: return
-            val factor = 1f + (ZOOM_HOLD_FACTOR - 1f) * rate.coerceIn(-1f, 1f)
-            val target = (view.scale * factor).coerceIn(view.minScale, view.maxScale)
-            view.setScaleAndCenter(target, center)
-        }
+        zoomByFactor(1f + (ZOOM_HOLD_FACTOR - 1f) * rate.coerceIn(-1f, 1f))
     }
 
     fun zoomByFactor(factor: Float) {
@@ -456,56 +450,32 @@ class PagerPageHolder(
         }
     }
 
-    /**
-     * Called when the status of the page changes.
-     *
-     * @param status the new status of the page.
-     */
-    private fun processStatus(status: Page.State) {
-        this.status = status
-        when (status) {
-            Page.State.QUEUE -> setQueued()
-            Page.State.LOAD_PAGE -> setLoading()
-            Page.State.DOWNLOAD_IMAGE -> {
-                launchProgressJob()
-                setDownloading()
-            }
-            Page.State.READY -> {
-                if (extraStatus == Page.State.READY || extraPage == null) {
-                    setImage()
-                }
-                cancelProgressJob(1)
-            }
-            Page.State.ERROR -> {
-                setError()
-                cancelProgressJob(1)
-            }
+    private fun processStatus(
+        status: Page.State,
+        pageSlot: Int,
+    ) {
+        if (pageSlot == 1) {
+            this.status = status
+        } else {
+            this.extraStatus = status
         }
-    }
-
-    /**
-     * Called when the status of the page changes.
-     *
-     * @param status the new status of the page.
-     */
-    private fun processStatus2(status: Page.State) {
-        this.extraStatus = status
         when (status) {
-            Page.State.QUEUE -> setQueued()
-            Page.State.LOAD_PAGE -> setLoading()
+            Page.State.QUEUE,
+            Page.State.LOAD_PAGE,
+            -> setLoading()
             Page.State.DOWNLOAD_IMAGE -> {
-                launchProgressJob2()
-                setDownloading()
+                launchProgressJob(pageSlot)
+                setLoading()
             }
             Page.State.READY -> {
-                if (this.status == Page.State.READY) {
+                if (this.status == Page.State.READY && (extraStatus == Page.State.READY || extraPage == null)) {
                     setImage()
                 }
-                cancelProgressJob(2)
+                cancelProgressJob(pageSlot)
             }
             Page.State.ERROR -> {
                 setError()
-                cancelProgressJob(2)
+                cancelProgressJob(pageSlot)
             }
         }
     }
@@ -540,26 +510,7 @@ class PagerPageHolder(
         bgJob = null
     }
 
-    /**
-     * Called when the page is queued.
-     */
-    private fun setQueued() {
-        progressBar.isVisible = true
-        errorLayout?.isVisible = false
-    }
-
-    /**
-     * Called when the page is loading.
-     */
     private fun setLoading() {
-        progressBar.isVisible = true
-        errorLayout?.isVisible = false
-    }
-
-    /**
-     * Called when the page is downloading.
-     */
-    private fun setDownloading() {
         progressBar.isVisible = true
         errorLayout?.isVisible = false
     }
@@ -751,23 +702,6 @@ class PagerPageHolder(
         showErrorLayout(true)
     }
 
-    /**
-     * Creates a new progress bar.
-     */
-    private fun createProgressBar(): CircularProgressIndicator =
-        CircularProgressIndicator(context).apply {
-            isIndeterminate = false
-            setWavelength(10.dpToPx)
-            progress = 10
-            waveAmplitude = 1.dpToPx
-            waveSpeed = 20
-            val size = 48.dpToPx
-            layoutParams =
-                LayoutParams(size, size).apply {
-                    gravity = Gravity.CENTER
-                }
-        }
-
     private fun isInvertedFromTheme(): Boolean =
         when (backgroundColor) {
             Color.WHITE -> context.isInNightMode()
@@ -833,23 +767,7 @@ class PagerPageHolder(
         if (page.longPage == true && viewer.config.splitPages) {
             val imageBytes = imageStream.use { it.readBytes() }
             closeStreams(imageStream2)
-            val imageBitmap =
-                try {
-                    BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
-                } catch (e: Exception) {
-                    Timber.e("Cannot split page ${e.message}")
-                    return imageBytes.inputStream()
-                } ?: return imageBytes.inputStream()
-            return try {
-                val isLTR = (viewer !is R2LPagerViewer).xor(viewer.config.invertDoublePages)
-                ImageUtil.splitBitmap(imageBitmap, (page.firstHalf == false).xor(!isLTR)) {
-                    scope.launchUI { setProgress(it) }
-                }
-            } finally {
-                if (!imageBitmap.isRecycled) {
-                    imageBitmap.recycle()
-                }
-            }
+            return splitImageBytes(imageBytes, secondHalf = page.firstHalf == false)
         }
         if (imageStream2 == null) {
             if (viewer.config.splitPages && page.longPage == null) {
@@ -866,23 +784,7 @@ class PagerPageHolder(
                 return if (height < width) {
                     page.longPage = true
                     splitDoublePages()
-                    val imageBitmap =
-                        try {
-                            BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
-                        } catch (e: Exception) {
-                            Timber.e("Cannot split page ${e.message}")
-                            return imageBytes.inputStream()
-                        } ?: return imageBytes.inputStream()
-                    try {
-                        val isLTR = (viewer !is R2LPagerViewer).xor(viewer.config.invertDoublePages)
-                        ImageUtil.splitBitmap(imageBitmap, !isLTR) {
-                            scope.launchUI { setProgress(it) }
-                        }
-                    } finally {
-                        if (!imageBitmap.isRecycled) {
-                            imageBitmap.recycle()
-                        }
-                    }
+                    splitImageBytes(imageBytes, secondHalf = false)
                 } else {
                     page.longPage = false
                     imageBytes.inputStream()
@@ -1136,19 +1038,37 @@ class PagerPageHolder(
         }
     }
 
+    private fun splitImageBytes(
+        imageBytes: ByteArray,
+        secondHalf: Boolean,
+    ): InputStream {
+        val imageBitmap =
+            try {
+                BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
+            } catch (e: Exception) {
+                Timber.e("Cannot split page ${e.message}")
+                return imageBytes.inputStream()
+            } ?: return imageBytes.inputStream()
+        return try {
+            val isLTR = (viewer !is R2LPagerViewer).xor(viewer.config.invertDoublePages)
+            ImageUtil.splitBitmap(imageBitmap, secondHalf.xor(!isLTR)) {
+                scope.launchUI { setProgress(it) }
+            }
+        } finally {
+            if (!imageBitmap.isRecycled) {
+                imageBitmap.recycle()
+            }
+        }
+    }
+
     private suspend fun supportHingeIfThere(imageStream: InputStream): InputStream {
         if (viewer.config.hingeGapSize > 0 && !ImageUtil.isAnimatedAndSupported(imageStream)) {
             val imageBytes = imageStream.use { it.readBytes() }
             val imageBitmap =
                 try {
                     BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
-                } catch (e: Exception) {
-                    val wasNotFullPage = page.fullPage != true
-                    page.fullPage = true
-                    if (wasNotFullPage) {
-                        splitDoublePages()
-                    }
-                    return imageBytes.inputStream()
+                } catch (_: Exception) {
+                    null
                 } ?: run {
                     val wasNotFullPage = page.fullPage != true
                     page.fullPage = true
@@ -1216,6 +1136,20 @@ class PagerPageHolder(
             else -> 0 + (context.resources.configuration?.orientation ?: 0) * 10
         } + item.hashCode()
 }
+
+internal fun createReaderProgressBar(context: Context): CircularProgressIndicator =
+    CircularProgressIndicator(context).apply {
+        isIndeterminate = false
+        setWavelength(10.dpToPx)
+        progress = 10
+        waveAmplitude = 1.dpToPx
+        waveSpeed = 20
+        val size = 48.dpToPx
+        layoutParams =
+            FrameLayout.LayoutParams(size, size).apply {
+                gravity = Gravity.CENTER
+            }
+    }
 
 private const val BG_SAMPLE_TARGET_PX = 256
 private const val ZOOM_STEP = 1.25f

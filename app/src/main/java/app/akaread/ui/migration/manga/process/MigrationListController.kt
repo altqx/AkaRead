@@ -172,7 +172,7 @@ class MigrationListController(
         if (adapter == null) {
             adapter = MigrationProcessAdapter(this)
         }
-        adapter?.updateDataSet(newMigratingManga.map { it.toModal() })
+        adapter?.updateDataSet(newMigratingManga.map(::MigrationProcessItem))
         processSignature = null
         refreshProcessState(force = true)
 
@@ -398,52 +398,12 @@ class MigrationListController(
                                 async {
                                     fanoutSemaphore.withPermit {
                                         coordinator.withSourcePermitAndTimeout(source.id) {
-                                            val searchResult =
-                                                if (deepSearchMode) {
-                                                    smartSearchEngine.deepSearch(source, mangaObj.title)
-                                                } else {
-                                                    smartSearchEngine.normalSearch(source, mangaObj.title)
-                                                }
-                                            if (searchResult != null &&
-                                                !(
-                                                    searchResult.url == mangaObj.url &&
-                                                        source.id == mangaObj.source
-                                                )
-                                            ) {
-                                                val localManga =
-                                                    withContext(Dispatchers.IO) {
-                                                        smartSearchEngine.networkToLocalManga(
-                                                            searchResult,
-                                                            source.id,
-                                                        )
-                                                    }
-                                                val chapters =
-                                                    source
-                                                        .getMangaUpdate(
-                                                            localManga,
-                                                            emptyList(),
-                                                            fetchDetails = false,
-                                                            fetchChapters = true,
-                                                        ).getChapters()
-                                                if (chapters.isEmpty()) return@withSourcePermitAndTimeout null
-                                                try {
-                                                    withContext(Dispatchers.IO) {
-                                                        syncChaptersWithSource(
-                                                            db,
-                                                            chapters,
-                                                            localManga,
-                                                            source,
-                                                        )
-                                                    }
-                                                } catch (e: CancellationException) {
-                                                    throw e
-                                                } catch (_: Exception) {
-                                                    return@withSourcePermitAndTimeout null
-                                                }
-                                                localManga to chapters.size
-                                            } else {
-                                                null
-                                            }
+                                            searchSourceForMigration(
+                                                source = source,
+                                                mangaObj = mangaObj,
+                                                deepSearchMode = deepSearchMode,
+                                                requireChapters = true,
+                                            )
                                         }
                                     }
                                 }
@@ -456,47 +416,12 @@ class MigrationListController(
                     for (source in validSources) {
                         val searchResult =
                             coordinator.withSourcePermitAndTimeout(source.id) {
-                                val match =
-                                    if (deepSearchMode) {
-                                        smartSearchEngine.deepSearch(source, mangaObj.title)
-                                    } else {
-                                        smartSearchEngine.normalSearch(source, mangaObj.title)
-                                    }
-
-                                if (match != null &&
-                                    !(match.url == mangaObj.url && source.id == mangaObj.source)
-                                ) {
-                                    val localManga =
-                                        withContext(Dispatchers.IO) {
-                                            smartSearchEngine.networkToLocalManga(
-                                                match,
-                                                source.id,
-                                            )
-                                        }
-                                    val chapters: List<SChapter> =
-                                        try {
-                                            source
-                                                .getMangaUpdate(
-                                                    localManga,
-                                                    emptyList(),
-                                                    fetchDetails = false,
-                                                    fetchChapters = true,
-                                                ).getChapters()
-                                        } catch (e: TimeoutCancellationException) {
-                                            throw e
-                                        } catch (e: CancellationException) {
-                                            throw e
-                                        } catch (e: Exception) {
-                                            Timber.e(e)
-                                            emptyList()
-                                        }
-                                    withContext(Dispatchers.IO) {
-                                        syncChaptersWithSource(db, chapters, localManga, source)
-                                    }
-                                    localManga
-                                } else {
-                                    null
-                                }
+                                searchSourceForMigration(
+                                    source = source,
+                                    mangaObj = mangaObj,
+                                    deepSearchMode = deepSearchMode,
+                                    requireChapters = false,
+                                )?.first
                             }
                         if (searchResult != null) {
                             found = searchResult
@@ -545,6 +470,57 @@ class MigrationListController(
         } finally {
             cancelHandle?.dispose()
         }
+    }
+
+    private suspend fun searchSourceForMigration(
+        source: CatalogueSource,
+        mangaObj: Manga,
+        deepSearchMode: Boolean,
+        requireChapters: Boolean,
+    ): Pair<Manga, Int>? {
+        val match =
+            if (deepSearchMode) {
+                smartSearchEngine.deepSearch(source, mangaObj.title)
+            } else {
+                smartSearchEngine.normalSearch(source, mangaObj.title)
+            }
+        if (match == null || (match.url == mangaObj.url && source.id == mangaObj.source)) {
+            return null
+        }
+        val localManga =
+            withContext(Dispatchers.IO) {
+                smartSearchEngine.networkToLocalManga(match, source.id)
+            }
+        val chapters: List<SChapter> =
+            try {
+                source
+                    .getMangaUpdate(
+                        localManga,
+                        emptyList(),
+                        fetchDetails = false,
+                        fetchChapters = true,
+                    ).getChapters()
+            } catch (e: TimeoutCancellationException) {
+                throw e
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (requireChapters) throw e
+                Timber.e(e)
+                emptyList()
+            }
+        if (requireChapters && chapters.isEmpty()) return null
+        try {
+            withContext(Dispatchers.IO) {
+                syncChaptersWithSource(db, chapters, localManga, source)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!requireChapters) throw e
+            return null
+        }
+        return localManga to chapters.size
     }
 
     private suspend fun removeMangaOnMain(mangaId: Long): Boolean =
@@ -713,14 +689,6 @@ class MigrationListController(
                 refreshProcessState()
             }
         }
-    }
-
-    fun migrateMangas() {
-        startBatchMigration(copy = false)
-    }
-
-    fun copyMangas() {
-        startBatchMigration(copy = true)
     }
 
     fun cancelBatchMigration() {
@@ -920,11 +888,7 @@ class MigrationListController(
             .materialAlertDialog()
             .setMessage(confirmString)
             .setPositiveButton(if (copy) R.string.copy_value else R.string.migrate) { _, _ ->
-                if (copy) {
-                    copyMangas()
-                } else {
-                    migrateMangas()
-                }
+                startBatchMigration(copy)
             }.setNegativeButton(android.R.string.cancel, null)
             .show()
     }

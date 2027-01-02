@@ -479,15 +479,7 @@ open class WebGpuViewer(
             .onEach { enabled ->
                 if (!isContinuous && virtualBlankPageAtStart != enabled) {
                     virtualBlankPageAtStart = enabled
-                    synchronized(lock) {
-                        pageCache.values.forEach { (it as? ViewerReaderPage)?.spreadPage = null }
-                        currentPage = currentPage?.let { getSpreadAnchor(it) }
-                    }
-                    currentPage?.let {
-                        reportPageSelected(it)
-                        preloadPages(it)
-                    }
-                    viewerState.invalidate()
+                    refreshSpreadLayout()
                 }
             }.launchIn(scope)
         preferences
@@ -520,42 +512,19 @@ open class WebGpuViewer(
             .drop(1)
             .onEach { applyTransition() }
             .launchIn(scope)
-        preferences
-            .webgpuAnime4k()
-            .asFlow()
-            .drop(1)
-            .onEach { applyImageFilters() }
-            .launchIn(scope)
-        preferences
-            .webgpuAutoLevels()
-            .asFlow()
-            .drop(1)
-            .onEach { applyImageFilters() }
-            .launchIn(scope)
-        preferences
-            .webgpuAutoLevelsWhiteThreshold()
-            .asFlow()
-            .drop(1)
-            .onEach { applyImageFilters() }
-            .launchIn(scope)
-        preferences
-            .webgpuAutoLevelsStrength()
-            .asFlow()
-            .drop(1)
-            .onEach { applyImageFilters() }
-            .launchIn(scope)
-        preferences
-            .webgpuColorizationPreset()
-            .asFlow()
-            .drop(1)
-            .onEach { applyImageFilters() }
-            .launchIn(scope)
-        preferences
-            .webgpuEinkPreset()
-            .asFlow()
-            .drop(1)
-            .onEach { applyImageFilters() }
-            .launchIn(scope)
+        listOf(
+            preferences.webgpuAnime4k().asFlow(),
+            preferences.webgpuAutoLevels().asFlow(),
+            preferences.webgpuAutoLevelsWhiteThreshold().asFlow(),
+            preferences.webgpuAutoLevelsStrength().asFlow(),
+            preferences.webgpuColorizationPreset().asFlow(),
+            preferences.webgpuEinkPreset().asFlow(),
+        ).forEach { flow ->
+            flow
+                .drop(1)
+                .onEach { applyImageFilters() }
+                .launchIn(scope)
+        }
         preferences
             .pagerCutoutBehavior()
             .asFlow()
@@ -1011,15 +980,7 @@ open class WebGpuViewer(
             doublePageShifted = false
         }
         applyTransition()
-        synchronized(lock) {
-            pageCache.values.forEach { (it as? ViewerReaderPage)?.spreadPage = null }
-            currentPage = currentPage?.let { getSpreadAnchor(it) }
-        }
-        currentPage?.let {
-            reportPageSelected(it)
-            preloadPages(it)
-        }
-        viewerState.invalidate()
+        refreshSpreadLayout()
     }
 
     private val anchorPosition get() = if (isReversed) SpreadPosition.RIGHT else SpreadPosition.LEFT
@@ -1027,6 +988,10 @@ open class WebGpuViewer(
 
     override fun toggleDoublePageShift() {
         doublePageShifted = !doublePageShifted
+        refreshSpreadLayout()
+    }
+
+    private fun refreshSpreadLayout() {
         synchronized(lock) {
             pageCache.values.forEach { (it as? ViewerReaderPage)?.spreadPage = null }
             currentPage = currentPage?.let { getSpreadAnchor(it) }
@@ -1683,18 +1648,7 @@ open class WebGpuViewer(
                 (aspectRatio > 2f * screenW.toFloat() / screenH)
         if (!isWide) return false
 
-        page.parent = viewerState
-        page.homeScale = screenW.toFloat() / (page.trimWidth / 2f)
-        page.scale = page.homeScale
-        val minX = page.minX(page.homeScale)
-        val maxX = page.maxX(page.homeScale)
-        page.x =
-            when (zoomStartPosition) {
-                2 -> maxX
-                3 -> minX
-                else -> 0f
-            }
-        page.y = page.homeY
+        applyHomeScaleAnchor(page, homeScale = screenW.toFloat() / (page.trimWidth / 2f))
         return true
     }
 
@@ -1710,15 +1664,24 @@ open class WebGpuViewer(
         val h = page.trimHeight.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        page.parent = viewerState
-        page.homeScale =
+        val homeScale =
             when (scaleType) {
                 SCALE_TYPE_FIT_WIDTH -> screenW / w
                 SCALE_TYPE_FIT_HEIGHT -> screenH / h
                 else -> 1f
             }.coerceAtLeast(0.01f)
+        applyHomeScaleAnchor(page, homeScale, lowerMinScale = scaleType == SCALE_TYPE_ORIGINAL)
+    }
+
+    private fun applyHomeScaleAnchor(
+        page: ImagePage.ImageSingle,
+        homeScale: Float,
+        lowerMinScale: Boolean = false,
+    ) {
+        page.parent = viewerState
+        page.homeScale = homeScale
         page.scale = page.homeScale
-        if (scaleType == SCALE_TYPE_ORIGINAL && page.homeScale < page.minScale) {
+        if (lowerMinScale && page.homeScale < page.minScale) {
             page.minScale = page.homeScale
         }
         val minX = page.minX(page.homeScale)
@@ -1925,37 +1888,24 @@ open class WebGpuViewer(
         if (isReversed) moveRight() else moveLeft()
     }
 
-    protected open fun moveRight() {
-        viewerState.getPage(0)?.let { page ->
-            if (preferences.navigateToPan().get()) {
-                val minX = page.minX(page.scale)
-                val maxX = page.maxX(page.scale)
-                val currentX = page.animationTargetX ?: page.x
-                val c = if (isVertical && zoomStartPosition == 3) -1 else 1
-                val x = (currentX - c / page.scale).coerceIn(minX, maxX)
-                if (!currentX.closeTo(x)) {
-                    page.animateTo(targetX = x, targetY = page.y)
-                    return
-                }
-            }
-            navigateSpread(if (isReversed) -1 else 1)
-        }
-    }
+    protected open fun moveRight() = moveHorizontally(1)
 
-    protected open fun moveLeft() {
+    protected open fun moveLeft() = moveHorizontally(-1)
+
+    private fun moveHorizontally(direction: Int) {
         viewerState.getPage(0)?.let { page ->
             if (preferences.navigateToPan().get()) {
                 val minX = page.minX(page.scale)
                 val maxX = page.maxX(page.scale)
                 val currentX = page.animationTargetX ?: page.x
                 val c = if (isVertical && zoomStartPosition == 3) -1 else 1
-                val x = (currentX + c / page.scale).coerceIn(minX, maxX)
+                val x = (currentX - direction * c / page.scale).coerceIn(minX, maxX)
                 if (!currentX.closeTo(x)) {
                     page.animateTo(targetX = x, targetY = page.y)
                     return
                 }
             }
-            navigateSpread(if (isReversed) 1 else -1)
+            navigateSpread(if (isReversed) -direction else direction)
         }
     }
 

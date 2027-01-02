@@ -169,17 +169,7 @@ object ReleaseScheduleFormatter {
                     items =
                         entries.map { (manga, date) ->
                             val sourceName = sourceManager.getOrStub(manga.source).name
-                            val intervalText =
-                                when {
-                                    manga.fetch_interval < 0 ->
-                                        context.getString(R.string.release_schedule_manual_x_days, -manga.fetch_interval)
-                                    manga.fetch_interval == 1 ->
-                                        context.getString(R.string.release_schedule_every_day)
-                                    manga.fetch_interval > 1 ->
-                                        context.getString(R.string.release_schedule_every_x_days, manga.fetch_interval)
-                                    else ->
-                                        context.getString(R.string.release_schedule_default)
-                                }
+                            val intervalText = formatPattern(context, manga.fetch_interval, pattern = null)
                             UpcomingMangaUiState(
                                 mangaId = manga.id!!,
                                 title = manga.title,

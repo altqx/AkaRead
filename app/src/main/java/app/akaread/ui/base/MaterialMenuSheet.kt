@@ -1,14 +1,9 @@
 package app.akaread.ui.base
 
 import android.app.Activity
-import android.content.DialogInterface
-import android.graphics.Color
-import android.view.View
-import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -33,7 +28,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,10 +40,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInParent
-import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -58,26 +50,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowInsetsControllerCompat
-import androidx.lifecycle.setViewTreeLifecycleOwner
-import androidx.lifecycle.setViewTreeViewModelStoreOwner
-import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import com.google.android.material.bottomsheet.BottomSheetBehavior
-import com.google.android.material.bottomsheet.BottomSheetDialog
 import app.akaread.presentation.core.components.SheetCardDivider
 import app.akaread.presentation.core.components.SheetCardGroup
 import app.akaread.presentation.core.components.SheetDragHandle
 import app.akaread.presentation.core.components.SheetHeader
-import app.akaread.ui.base.controller.compose.applyDialogWindowBlur
-import app.akaread.ui.base.controller.compose.clearDialogWindowBlur
-import app.akaread.ui.main.compose.rememberBlurBarsEnabled
-import app.akaread.util.compose.AppComposeTheme
-import app.akaread.util.view.expand
-import app.akaread.widget.revealBottomSheetFromBottom
+import app.akaread.widget.ComposeBottomSheetDialog
 import kotlin.math.roundToInt
 
 class MaterialMenuSheet(
-    private val activity: Activity,
+    activity: Activity,
     private val items: List<MenuSheetItem>,
     title: String? = null,
     selectedId: Int? = null,
@@ -85,7 +66,7 @@ class MaterialMenuSheet(
     showDivider: Boolean = false,
     subtitle: String? = null,
     onMenuItemClicked: (MaterialMenuSheet, Int) -> Boolean,
-) : BottomSheetDialog(activity) {
+) : ComposeBottomSheetDialog(activity as ComponentActivity) {
     private var selectedIds by mutableStateOf(
         if (selectedId != null && items.any { it.id == selectedId }) setOf(selectedId) else emptySet(),
     )
@@ -93,130 +74,26 @@ class MaterialMenuSheet(
         items.associate { it.id to it.endDrawableRes },
     )
 
-    private val composeView = ComposeView(activity)
-    private var blurApplied = false
-    private var externalShowListener: DialogInterface.OnShowListener? = null
-    private var externalDismissListener: DialogInterface.OnDismissListener? = null
-    private var externalCancelListener: DialogInterface.OnCancelListener? = null
-
-    private fun acquireBlur() {
-        if (blurApplied) return
-        blurApplied = true
-        applyDialogWindowBlur(activity)
-    }
-
-    private fun releaseBlur() {
-        if (!blurApplied) return
-        blurApplied = false
-        clearDialogWindowBlur(activity)
-    }
-
     init {
-        composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
-        (activity as? ComponentActivity)?.let { componentActivity ->
-            composeView.setViewTreeLifecycleOwner(componentActivity)
-            composeView.setViewTreeViewModelStoreOwner(componentActivity)
-            composeView.setViewTreeSavedStateRegistryOwner(componentActivity)
-            window?.decorView?.let { decor ->
-                decor.setViewTreeLifecycleOwner(componentActivity)
-                decor.setViewTreeViewModelStoreOwner(componentActivity)
-                decor.setViewTreeSavedStateRegistryOwner(componentActivity)
-            }
-        }
-
-        setContentView(
-            composeView,
-            ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-            ),
-        )
-
-        findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
-            ?.setBackgroundColor(Color.TRANSPARENT)
-
-        behavior.apply {
-            isFitToContents = true
-            skipCollapsed = true
-            state = BottomSheetBehavior.STATE_EXPANDED
-        }
-
-        super.setOnShowListener { dialog ->
-            findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
-                sheet.setBackgroundColor(Color.TRANSPARENT)
-                BottomSheetBehavior.from(sheet).apply {
-                    isFitToContents = true
-                    skipCollapsed = true
-                    if (state != BottomSheetBehavior.STATE_EXPANDED) {
-                        expand()
-                    }
-                }
-                revealBottomSheetFromBottom(sheet)
-            }
-            acquireBlur()
-            externalShowListener?.onShow(dialog)
-        }
-        super.setOnCancelListener { dialog ->
-            releaseBlur()
-            externalCancelListener?.onCancel(dialog)
-        }
-        super.setOnDismissListener { dialog ->
-            releaseBlur()
-            externalDismissListener?.onDismiss(dialog)
-        }
-
-        val activityWic = WindowInsetsControllerCompat(activity.window, activity.window.decorView)
-        window?.let { dialogWindow ->
-            val wic = WindowInsetsControllerCompat(dialogWindow, composeView)
-            wic.isAppearanceLightNavigationBars = activityWic.isAppearanceLightNavigationBars
-            wic.isAppearanceLightStatusBars = activityWic.isAppearanceLightStatusBars
-        }
-
         val cleanSubtitle = subtitle?.trim()?.takeIf { it.isNotEmpty() }
 
-        composeView.setContent {
-            AppComposeTheme {
-                val blurEnabled = rememberBlurBarsEnabled()
-                Surface(
-                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                    color =
-                        if (blurEnabled) {
-                            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.9f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerLow
-                        },
-                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-                ) {
-                    MaterialMenuSheetContent(
-                        items = items,
-                        title = title,
-                        subtitle = cleanSubtitle,
-                        showDivider = showDivider,
-                        initialSelectedId = selectedId,
-                        selectedIds = selectedIds,
-                        endDrawables = endDrawables,
-                        maxHeightPx = maxHeight,
-                        onItemClick = { id ->
-                            if (onMenuItemClicked(this@MaterialMenuSheet, id)) {
-                                dismiss()
-                            }
-                        },
-                    )
-                }
-            }
+        setContent {
+            MaterialMenuSheetContent(
+                items = items,
+                title = title,
+                subtitle = cleanSubtitle,
+                showDivider = showDivider,
+                initialSelectedId = selectedId,
+                selectedIds = selectedIds,
+                endDrawables = endDrawables,
+                maxHeightPx = maxHeight,
+                onItemClick = { id ->
+                    if (onMenuItemClicked(this@MaterialMenuSheet, id)) {
+                        dismiss()
+                    }
+                },
+            )
         }
-    }
-
-    override fun setOnShowListener(listener: DialogInterface.OnShowListener?) {
-        externalShowListener = listener
-    }
-
-    override fun setOnDismissListener(listener: DialogInterface.OnDismissListener?) {
-        externalDismissListener = listener
-    }
-
-    override fun setOnCancelListener(listener: DialogInterface.OnCancelListener?) {
-        externalCancelListener = listener
     }
 
     fun setDrawable(
@@ -330,16 +207,13 @@ private fun MaterialMenuSheetContent(
                             .padding(vertical = 6.dp),
                 ) {
                     items.forEachIndexed { index, item ->
-                        val isSelected = item.id in selectedIds
-                        val prevSelected = index > 0 && items[index - 1].id in selectedIds
-                        if (index > 0 && !isSelected && !prevSelected) {
-                            SheetCardDivider()
-                        }
-                        MaterialMenuRow(
+                        MaterialMenuSheetItemEntry(
+                            items = items,
+                            index = index,
                             item = item,
-                            isSelected = isSelected,
-                            endDrawableRes = endDrawables[item.id] ?: item.endDrawableRes,
-                            onClick = { onItemClick(item.id) },
+                            selectedIds = selectedIds,
+                            endDrawables = endDrawables,
+                            onItemClick = onItemClick,
                             modifier =
                                 if (index == targetIndex) {
                                     Modifier.onGloballyPositioned { coordinates ->
@@ -360,22 +234,43 @@ private fun MaterialMenuSheetContent(
                             .padding(vertical = 6.dp),
                 ) {
                     itemsIndexed(items, key = { _, item -> item.id }) { index, item ->
-                        val isSelected = item.id in selectedIds
-                        val prevSelected = index > 0 && items[index - 1].id in selectedIds
-                        if (index > 0 && !isSelected && !prevSelected) {
-                            SheetCardDivider()
-                        }
-                        MaterialMenuRow(
+                        MaterialMenuSheetItemEntry(
+                            items = items,
+                            index = index,
                             item = item,
-                            isSelected = isSelected,
-                            endDrawableRes = endDrawables[item.id] ?: item.endDrawableRes,
-                            onClick = { onItemClick(item.id) },
+                            selectedIds = selectedIds,
+                            endDrawables = endDrawables,
+                            onItemClick = onItemClick,
                         )
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun MaterialMenuSheetItemEntry(
+    items: List<MaterialMenuSheet.MenuSheetItem>,
+    index: Int,
+    item: MaterialMenuSheet.MenuSheetItem,
+    selectedIds: Set<Int>,
+    endDrawables: Map<Int, Int>,
+    onItemClick: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val isSelected = item.id in selectedIds
+    val prevSelected = index > 0 && items[index - 1].id in selectedIds
+    if (index > 0 && !isSelected && !prevSelected) {
+        SheetCardDivider()
+    }
+    MaterialMenuRow(
+        item = item,
+        isSelected = isSelected,
+        endDrawableRes = endDrawables[item.id] ?: item.endDrawableRes,
+        onClick = { onItemClick(item.id) },
+        modifier = modifier,
+    )
 }
 
 @Composable

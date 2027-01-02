@@ -28,8 +28,6 @@ class MergedSource(
                 size > MAX_CHAPTER_SOURCE_CACHE_SIZE
         }
 
-    fun resolveSource(sourceId: Long): Source? = sourceManager.get(sourceId)
-
     fun resolveSourceForChapter(
         chapter: SChapter,
         mergedEntries: List<MergedChapterEntry<*>> = emptyList(),

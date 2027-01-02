@@ -267,12 +267,8 @@ class SettingsTrackingController :
             preferenceCategory {
                 titleRes = R.string.services
 
-                trackPreference(trackManager.myAnimeList) {
-                    activity?.openInBrowser(MyAnimeListApi.authUrl(), trackManager.myAnimeList.getLogoColor(), true)
-                }
-                trackPreference(trackManager.aniList) {
-                    activity?.openInBrowser(AnilistApi.authUrl(), trackManager.aniList.getLogoColor(), true)
-                }
+                trackPreference(trackManager.myAnimeList)
+                trackPreference(trackManager.aniList)
                 preference {
                     key = "update_anilist_scoring"
                     isPersistent = false
@@ -284,30 +280,8 @@ class SettingsTrackingController :
                         .asImmediateFlowIn(viewScope) {
                             isVisible = it.isNotEmpty()
                         }
-
-                    onClick {
-                        viewScope.launchIO {
-                            val (result, error) = trackManager.aniList.updatingScoring()
-                            withContext(Dispatchers.Main) {
-                                if (result) {
-                                    view?.snack(R.string.scoring_type_updated)
-                                } else {
-                                    view?.snack(
-                                        context.getString(
-                                            R.string.could_not_update_scoring_,
-                                            error?.localizedMessage.orEmpty(),
-                                        ),
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
-                trackPreference(trackManager.kitsu) {
-                    val dialog = TrackLoginDialog(trackManager.kitsu, R.string.email)
-                    dialog.targetController = this@SettingsTrackingController
-                    dialog.showDialog(router)
-                }
+                trackPreference(trackManager.kitsu)
                 listPreference(activity) {
                     key = "kitsu_score_type"
                     titleRes = R.string.kitsu_score_type
@@ -331,36 +305,13 @@ class SettingsTrackingController :
                             isVisible = it.isNotEmpty()
                         }
                 }
-                trackPreference(trackManager.mangaUpdates) {
-                    val dialog = TrackLoginDialog(trackManager.mangaUpdates, R.string.username)
-                    dialog.targetController = this@SettingsTrackingController
-                    dialog.showDialog(router)
-                }
-                trackPreference(trackManager.shikimori) {
-                    activity?.openInBrowser(ShikimoriApi.authUrl(), trackManager.shikimori.getLogoColor(), true)
-                }
-                trackPreference(trackManager.bangumi) {
-                    activity?.openInBrowser(BangumiApi.authUrl(), trackManager.bangumi.getLogoColor(), true)
-                }
-                trackPreference(trackManager.hikka) {
-                    activity?.openInBrowser(HikkaApi.authUrl(), trackManager.hikka.getLogoColor(), true)
-                }
-                trackPreference(trackManager.mangaBaka) {
-                    activity?.openInBrowser(MangaBakaApi.authUrl(), trackManager.mangaBaka.getLogoColor(), true)
-                }
-                trackPreference(trackManager.comick) {
-                    activity?.openInBrowser(ComickApi.authUrl(), trackManager.comick.getLogoColor(), true)
-                }
-                trackPreference(trackManager.yamtrack) {
-                    val dialog =
-                        TrackLoginDialog(
-                            service = trackManager.yamtrack,
-                            usernameLabelRes = R.string.couch_yamtrack_host_url,
-                            passwordLabelRes = R.string.couch_yamtrack_api_token,
-                        )
-                    dialog.targetController = this@SettingsTrackingController
-                    dialog.showDialog(router)
-                }
+                trackPreference(trackManager.mangaUpdates)
+                trackPreference(trackManager.shikimori)
+                trackPreference(trackManager.bangumi)
+                trackPreference(trackManager.hikka)
+                trackPreference(trackManager.mangaBaka)
+                trackPreference(trackManager.comick)
+                trackPreference(trackManager.yamtrack)
                 listPreference(activity) {
                     key = "mangabaka_default_status"
                     titleRes = R.string.mangabaka_default_status
@@ -398,42 +349,15 @@ class SettingsTrackingController :
             }
         }
 
-    private inline fun PreferenceGroup.trackPreference(
-        service: TrackService,
-        crossinline login: () -> Unit = { },
-    ): TrackerPreference =
+    private fun PreferenceGroup.trackPreference(service: TrackService): TrackerPreference =
         add(
             TrackerPreference(context).apply {
                 key = trackPreferences.trackUsername(service).key()
                 title = context.getString(service.nameRes())
                 iconRes = service.getLogo()
                 iconColor = service.getLogoColor()
-                onClick {
-                    if (service.isLogged) {
-                        if (service is EnhancedTrackService) {
-                            service.logout()
-                            updatePreference(service)
-                        } else {
-                            val dialog = TrackLogoutDialog(service)
-                            dialog.targetController = this@SettingsTrackingController
-                            dialog.showDialog(router)
-                        }
-                    } else {
-                        if (service is EnhancedTrackService) {
-                            service.loginNoop()
-                            updatePreference(service)
-                        } else {
-                            login()
-                        }
-                    }
-                }
             },
         )
-
-    private fun updatePreference(service: TrackService) {
-        val pref = findPreference(trackPreferences.trackUsername(service).key()) as? TrackerPreference
-        pref?.notifyChanged()
-    }
 
     override fun trackLoginDialogClosed(service: TrackService) = Unit
 

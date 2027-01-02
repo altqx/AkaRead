@@ -4,7 +4,6 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
@@ -13,19 +12,16 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.setViewTreeLifecycleOwner
-import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.preference.PreferenceScreen
-import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.bluelinelabs.conductor.ControllerChangeHandler
 import com.bluelinelabs.conductor.ControllerChangeType
 import com.bluelinelabs.conductor.Router
 import app.akaread.R
 import app.akaread.presentation.browse.rememberShellScrollConnection
 import app.akaread.ui.base.SmallToolbarInterface
+import app.akaread.ui.base.controller.compose.createComposeViewBinding
+import app.akaread.ui.base.controller.compose.setOwnersFrom
 import app.akaread.ui.main.FloatingSearchInterface
 import app.akaread.ui.main.TabbedInterface
 import app.akaread.ui.main.compose.mainShellState
@@ -77,16 +73,11 @@ abstract class ComposeSettingsController : SettingsController() {
         container: ViewGroup,
         savedInstanceState: Bundle?,
     ): View {
-        val hostActivity = activity as? ComponentActivity
-        val composeView = ComposeView(hostActivity ?: inflater.context)
-        composeView.setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
-        if (hostActivity != null) {
-            composeView.setViewTreeLifecycleOwner(hostActivity)
-            composeView.setViewTreeViewModelStoreOwner(hostActivity)
-            composeView.setViewTreeSavedStateRegistryOwner(hostActivity)
-        }
-        composeView.layoutParams =
-            ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        val binding =
+            createComposeViewBinding(activity ?: inflater.context).apply {
+                activity?.let(::setOwnersFrom)
+            }
+        val composeView = binding.composeView
         if (!isEmbeddedInPane) {
             composeView.backgroundColor = composeView.context.getResourceColor(R.attr.background)
             activityBinding?.appBar?.apply {

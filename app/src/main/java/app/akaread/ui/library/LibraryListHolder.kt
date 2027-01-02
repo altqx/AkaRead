@@ -23,7 +23,7 @@ class LibraryListHolder(
 
     private var authorArtist = ""
     private var filter = ""
-    private var transitionMangaId: Long? = null
+    private val playButtonTransition = PlayButtonTransitionHelper()
 
     private val updateSubtitle =
         Runnable {
@@ -41,7 +41,7 @@ class LibraryListHolder(
 
     init {
         binding.unreadDownloadBadge.badgeView.libraryColors = adapter.colors
-        binding.playLayout.setOnClickListener { playButtonClicked() }
+        binding.playLayout.setOnClickListener { playButtonTransition.startReading(this, binding.playButton) }
         binding.playLayout.setOnLongClickListener { itemView.performLongClick() }
     }
 
@@ -84,11 +84,7 @@ class LibraryListHolder(
         binding.card.isVisible = true
         binding.title.textAlignment = View.TEXT_ALIGNMENT_TEXT_START
 
-        // Only the view that started a transition keeps a name, dropped once it shows another manga
-        if (transitionMangaId != null && transitionMangaId != item.manga.id) {
-            binding.playButton.transitionName = null
-            transitionMangaId = null
-        }
+        playButtonTransition.resetIfMangaChanged(binding.playButton, item.manga.id)
 
         binding.title.text = item.manga.title.highlightText(item.filter, color)
         setUnreadBadge(binding.unreadDownloadBadge.badgeView, item)
@@ -96,19 +92,7 @@ class LibraryListHolder(
         binding.playLayout.isVisible = item.manga.unread > 0 && !LibraryItem.hideReadingButton
 
         filter = item.filter
-        authorArtist =
-            if (item.manga.author == item.manga.artist || item.manga.artist.isNullOrBlank()) {
-                item.manga.author?.trim() ?: ""
-            } else {
-                listOfNotNull(
-                    item.manga.author
-                        ?.trim()
-                        ?.takeIf { it.isNotBlank() },
-                    item.manga.artist
-                        ?.trim()
-                        ?.takeIf { it.isNotBlank() },
-                ).joinToString(", ")
-            }
+        authorArtist = item.manga.formatAuthorArtist()
 
         binding.subtitle.text = authorArtist.highlightText(filter, color)
         binding.title.maxLines = 2
@@ -149,13 +133,6 @@ class LibraryListHolder(
         if (LibraryItem.libraryLayout != LibraryItem.LAYOUT_LIST) return
         binding.listCard.shapeAppearanceModel =
             binding.listCard.makeContainerShape(top, bottom, clipContentTo = binding.constraintLayout)
-    }
-
-    private fun playButtonClicked() {
-        val manga = (adapter.getItem(flexibleAdapterPosition) as? LibraryItem)?.manga
-        transitionMangaId = manga?.id
-        binding.playButton.transitionName = "library chapter ${manga?.id ?: bindingAdapterPosition} transition"
-        adapter.libraryListener?.startReading(flexibleAdapterPosition, binding.playButton)
     }
 
     override fun onActionStateChanged(

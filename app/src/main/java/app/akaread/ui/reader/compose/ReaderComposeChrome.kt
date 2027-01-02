@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -730,18 +731,9 @@ fun ReaderComposeChromeRoot(
         }
 
         if (state.settingsVisible) {
-            HostWindowBlurEffect(enabled = !previewEffective)
-            val blurEnabled = rememberBlurBarsEnabled()
-            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-            ModalBottomSheet(
+            BlurredReaderModalBottomSheet(
                 onDismissRequest = handlers.onSettingsDismiss,
-                sheetState = sheetState,
-                containerColor =
-                    if (blurEnabled && !previewEffective) {
-                        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.9f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    },
+                blurHostWindow = !previewEffective,
                 scrimColor =
                     if (previewEffective) {
                         Color.Transparent
@@ -895,18 +887,8 @@ fun ReaderComposeChromeRoot(
         }
 
         if (state.pageActionSheetVisible && state.pageActionSheetItems.isNotEmpty()) {
-            HostWindowBlurEffect(enabled = true)
-            val blurEnabled = rememberBlurBarsEnabled()
-            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-            ModalBottomSheet(
+            BlurredReaderModalBottomSheet(
                 onDismissRequest = handlers.onDismissPageActionSheet,
-                sheetState = sheetState,
-                containerColor =
-                    if (blurEnabled) {
-                        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.9f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    },
             ) {
                 ReaderPageActionSheetContent(
                     items = state.pageActionSheetItems,
@@ -916,18 +898,8 @@ fun ReaderComposeChromeRoot(
         }
 
         if (state.discussionSheet.visible) {
-            HostWindowBlurEffect(enabled = true)
-            val blurEnabled = rememberBlurBarsEnabled()
-            val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-            ModalBottomSheet(
+            BlurredReaderModalBottomSheet(
                 onDismissRequest = handlers.onDismissDiscussionSheet,
-                sheetState = sheetState,
-                containerColor =
-                    if (blurEnabled) {
-                        MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.9f)
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerLow
-                    },
             ) {
                 DiscussionSheetContent(
                     title = state.discussionSheet.title,
@@ -974,6 +946,31 @@ fun ReaderComposeChromeRoot(
             )
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BlurredReaderModalBottomSheet(
+    onDismissRequest: () -> Unit,
+    blurHostWindow: Boolean = true,
+    scrimColor: Color = MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f),
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    HostWindowBlurEffect(enabled = blurHostWindow)
+    val blurEnabled = rememberBlurBarsEnabled()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        sheetState = sheetState,
+        containerColor =
+            if (blurEnabled && blurHostWindow) {
+                MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.9f)
+            } else {
+                MaterialTheme.colorScheme.surfaceContainerLow
+            },
+        scrimColor = scrimColor,
+        content = content,
+    )
 }
 
 @Composable

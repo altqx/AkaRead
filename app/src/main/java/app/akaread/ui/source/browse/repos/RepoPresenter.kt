@@ -32,11 +32,7 @@ class RepoPresenter(
         set(value) = preferences.extensionRepos().set(value)
 
     fun getRepos() {
-        presenterScope.launch(Dispatchers.IO) {
-            withContext(Dispatchers.Main) {
-                controller.updateRepos()
-            }
-        }
+        controller.updateRepos()
     }
 
     fun getReposWithCreate(): List<RepoItem> {

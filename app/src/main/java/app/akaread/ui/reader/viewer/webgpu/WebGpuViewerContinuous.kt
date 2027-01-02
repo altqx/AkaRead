@@ -211,19 +211,6 @@ class WebGpuViewerContinuous(
         state.invalidate()
     }
 
-    override fun zoomIn() {
-        applyZoomFactor(ZOOM_STEP_FACTOR)
-    }
-
-    override fun zoomOut() {
-        applyZoomFactor(1f / ZOOM_STEP_FACTOR)
-    }
-
-    override fun zoomBy(rate: Float) {
-        if (rate == 0f) return
-        applyZoomFactor(1f + rate * 0.04f)
-    }
-
     override fun pan(
         dxRatio: Float,
         dyRatio: Float,

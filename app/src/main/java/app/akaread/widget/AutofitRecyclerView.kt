@@ -57,13 +57,12 @@ class AutofitRecyclerView
                 (manager as? StaggeredGridLayoutManager)?.spanCount = value
             }
 
-        private fun getTempSpan(): Int {
-            if (columnWidth > 0) {
-                val dpWidth = (measuredWidth.toFloat().pxToDp / 100f).roundToInt()
-                return max(1, (dpWidth / columnWidth).roundToInt())
-            }
-            return 3
+        private fun calculateSpanCount(widthPx: Int): Int {
+            val dpWidth = (widthPx.pxToDp / 100f).roundToInt()
+            return max(1, (dpWidth / columnWidth).roundToInt())
         }
+
+        private fun getTempSpan(): Int = if (columnWidth > 0) calculateSpanCount(measuredWidth) else 3
 
         override fun onMeasure(
             widthSpec: Int,
@@ -96,8 +95,7 @@ class AutofitRecyclerView
                 ) &&
                 columnWidth > 0
             ) {
-                val dpWidth = (width.pxToDp / 100f).roundToInt()
-                val count = max(1, (dpWidth / columnWidth).roundToInt())
+                val count = calculateSpanCount(width)
                 // The staggered manager throws when set mid-layout or scroll, even to the same count
                 if (count != spanCount) {
                     spanCount = count

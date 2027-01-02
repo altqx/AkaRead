@@ -43,20 +43,12 @@ fun hasMissingChapters(
 fun hasMissingChapters(
     higherChapter: Chapter?,
     lowerChapter: Chapter?,
-): Boolean {
-    if (higherChapter == null || lowerChapter == null) return false
-    if (!pattern.containsMatchIn(higherChapter.name) || !pattern.containsMatchIn(lowerChapter.name)) return false
-    if (!higherChapter.isRecognizedNumber || !lowerChapter.isRecognizedNumber) return false
-    return calculateChapterDifference(higherChapter, lowerChapter) > 0f
-}
+): Boolean = calculateChapterDifference(higherChapter, lowerChapter) > 0f
 
 fun hasMissingChapters(
     higherChapterNumber: Float,
     lowerChapterNumber: Float,
-): Boolean {
-    if (higherChapterNumber < 0f || lowerChapterNumber < 0f) return false
-    return calculateChapterDifference(higherChapterNumber, lowerChapterNumber) > 0f
-}
+): Boolean = calculateChapterDifference(higherChapterNumber, lowerChapterNumber) > 0f
 
 fun calculateChapterDifference(
     higherReaderChapter: ReaderChapter?,

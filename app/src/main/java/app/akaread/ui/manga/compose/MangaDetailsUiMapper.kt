@@ -183,19 +183,13 @@ object MangaDetailsUiMapper {
                             pagesText != null -> pagesText
                             else -> scanlatorText
                         }
-                    val preferredTitle =
-                        if (hideChapterTitle) {
+                    val displayTitle =
+                        if (hideChapterTitle || chapter.name.isBlank()) {
                             formatPreferredChapterNumber(chapter, numberFormat)?.let {
                                 context.getString(R.string.chapter_, it)
                             } ?: chapter.name
                         } else {
                             chapter.name
-                        }
-                    val displayTitle =
-                        preferredTitle.ifBlank {
-                            formatPreferredChapterNumber(chapter, numberFormat)?.let {
-                                context.getString(R.string.chapter_, it)
-                            } ?: chapter.name
                         }
                     val thumbnail = chapter.thumbnail
                     val thumbnailUrl =

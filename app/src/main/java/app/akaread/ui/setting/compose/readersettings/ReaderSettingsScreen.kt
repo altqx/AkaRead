@@ -20,11 +20,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.getSystemService
-import androidx.preference.PreferenceManager
 import app.akaread.R
 import app.akaread.data.preference.PreferenceValues
 import app.akaread.data.preference.PreferencesHelper
-import app.akaread.data.preference.TypeSafeSharedPreferences
 import app.akaread.ui.reader.input.ReaderKeymapCodec
 import app.akaread.ui.reader.settings.AutoWebtoonMode
 import app.akaread.ui.reader.settings.FlashColor
@@ -53,7 +51,6 @@ import app.akaread.ui.setting.compose.collectAsState
 import app.akaread.ui.setting.compose.rememberScrollToKeyEffect
 import app.akaread.util.lang.addBetaTag
 import app.akaread.util.system.isTablet
-import com.fredporciuncula.flow.preferences.FlowSharedPreferences
 import kotlin.math.roundToInt
 import app.akaread.data.preference.PreferenceKeys as Keys
 
@@ -87,19 +84,26 @@ typealias MultiSelectDialogLauncher = (
 ) -> Unit
 
 private sealed interface ReaderPickerDialog {
-    data class IntSingle(
+    data class Single<T>(
         val title: String,
-        val options: List<Pair<Int, String>>,
-        val selected: Int,
-        val onSelect: (Int) -> Unit,
-    ) : ReaderPickerDialog
-
-    data class StringSingle(
-        val title: String,
-        val options: List<Pair<String, String>>,
-        val selected: String,
-        val onSelect: (String) -> Unit,
-    ) : ReaderPickerDialog
+        val options: List<Pair<T, String>>,
+        val selected: T,
+        val onSelect: (T) -> Unit,
+    ) : ReaderPickerDialog {
+        @Composable
+        fun Show(onDismiss: () -> Unit) {
+            SingleChoiceDialog(
+                title = title,
+                options = options,
+                selectedValue = selected,
+                onDismiss = onDismiss,
+                onSelect = { value ->
+                    onSelect(value)
+                    onDismiss()
+                },
+            )
+        }
+    }
 
     data class Multi(
         val title: String,
@@ -231,13 +235,9 @@ fun ReaderSettingsScreen(
     val readerBackgroundMusicVolumePref = remember { preferences.readerBackgroundMusicVolume() }
     val readerBackgroundMusicVolume by readerBackgroundMusicVolumePref.collectAsState()
 
-    val flowPrefs =
-        remember(context) {
-            FlowSharedPreferences(TypeSafeSharedPreferences(PreferenceManager.getDefaultSharedPreferences(context)))
-        }
-    val skipReadPref = remember(flowPrefs) { flowPrefs.getBoolean(Keys.skipRead, false) }
+    val skipReadPref = remember { preferences.getBooleanPref(Keys.skipRead, false) }
     val skipRead by skipReadPref.collectAsState()
-    val skipFilteredPref = remember(flowPrefs) { flowPrefs.getBoolean(Keys.skipFiltered, true) }
+    val skipFilteredPref = remember { preferences.getBooleanPref(Keys.skipFiltered, true) }
     val skipFiltered by skipFilteredPref.collectAsState()
     val skipDupePref = remember { preferences.skipDupe() }
     val skipDupe by skipDupePref.collectAsState()
@@ -590,7 +590,7 @@ fun ReaderSettingsScreen(
                         summary = readingModeOptions.firstOrNull { it.first == defaultReadingMode }?.second.orEmpty(),
                         onClick = {
                             activeDialog =
-                                ReaderPickerDialog.IntSingle(title, readingModeOptions, defaultReadingMode) {
+                                ReaderPickerDialog.Single(title, readingModeOptions, defaultReadingMode) {
                                     defaultReadingModePref.set(it)
                                 }
                         },
@@ -605,7 +605,7 @@ fun ReaderSettingsScreen(
                         summary = autoWebtoonModeOptions.firstOrNull { it.first == autoDetectWebtoonMode }?.second.orEmpty(),
                         onClick = {
                             activeDialog =
-                                ReaderPickerDialog.IntSingle(title, autoWebtoonModeOptions, autoDetectWebtoonMode) {
+                                ReaderPickerDialog.Single(title, autoWebtoonModeOptions, autoDetectWebtoonMode) {
                                     autoDetectWebtoonModePref.set(it)
                                 }
                         },
@@ -709,7 +709,7 @@ fun ReaderSettingsScreen(
                             summary = webgpuTransitionOptions.firstOrNull { it.first == webgpuTransitionAnimation }?.second.orEmpty(),
                             onClick = {
                                 activeDialog =
-                                    ReaderPickerDialog.StringSingle(
+                                    ReaderPickerDialog.Single(
                                         title,
                                         webgpuTransitionOptions,
                                         webgpuTransitionAnimation,
@@ -772,7 +772,7 @@ fun ReaderSettingsScreen(
                             summary = webgpuColorizationOptions.firstOrNull { it.first == webgpuColorizationPreset }?.second.orEmpty(),
                             onClick = {
                                 activeDialog =
-                                    ReaderPickerDialog.StringSingle(
+                                    ReaderPickerDialog.Single(
                                         title,
                                         webgpuColorizationOptions,
                                         webgpuColorizationPreset,
@@ -789,7 +789,7 @@ fun ReaderSettingsScreen(
                             summary = webgpuEinkOptions.firstOrNull { it.first == webgpuEinkPreset }?.second.orEmpty(),
                             onClick = {
                                 activeDialog =
-                                    ReaderPickerDialog.StringSingle(
+                                    ReaderPickerDialog.Single(
                                         title,
                                         webgpuEinkOptions,
                                         webgpuEinkPreset,
@@ -856,7 +856,7 @@ fun ReaderSettingsScreen(
                         summary = orientationOptions.firstOrNull { it.first == defaultOrientationType }?.second.orEmpty(),
                         onClick = {
                             activeDialog =
-                                ReaderPickerDialog.IntSingle(title, orientationOptions, defaultOrientationType) {
+                                ReaderPickerDialog.Single(title, orientationOptions, defaultOrientationType) {
                                     defaultOrientationTypePref.set(it)
                                 }
                         },
@@ -871,7 +871,7 @@ fun ReaderSettingsScreen(
                         summary = readerThemeOptions.firstOrNull { it.first == readerTheme }?.second.orEmpty(),
                         onClick = {
                             activeDialog =
-                                ReaderPickerDialog.IntSingle(title, readerThemeOptions, readerTheme) {
+                                ReaderPickerDialog.Single(title, readerThemeOptions, readerTheme) {
                                     readerThemePref.set(it)
                                 }
                         },
@@ -997,7 +997,7 @@ fun ReaderSettingsScreen(
                             summary = ScheduledColorFilter.formatMinutesOfDay(scheduledColorFilterStart),
                             onClick = {
                                 activeDialog =
-                                    ReaderPickerDialog.IntSingle(
+                                    ReaderPickerDialog.Single(
                                         title,
                                         scheduleTimeOptions,
                                         scheduledColorFilterStart,
@@ -1014,7 +1014,7 @@ fun ReaderSettingsScreen(
                             summary = ScheduledColorFilter.formatMinutesOfDay(scheduledColorFilterEnd),
                             onClick = {
                                 activeDialog =
-                                    ReaderPickerDialog.IntSingle(
+                                    ReaderPickerDialog.Single(
                                         title,
                                         scheduleTimeOptions,
                                         scheduledColorFilterEnd,
@@ -1224,7 +1224,7 @@ fun ReaderSettingsScreen(
                         summary = readerNavOptions.firstOrNull { it.first == navigationModePager }?.second.orEmpty(),
                         onClick = {
                             activeDialog =
-                                ReaderPickerDialog.IntSingle(title, readerNavOptions, navigationModePager) {
+                                ReaderPickerDialog.Single(title, readerNavOptions, navigationModePager) {
                                     navigationModePagerPref.set(it)
                                 }
                         },
@@ -1239,7 +1239,7 @@ fun ReaderSettingsScreen(
                         summary = tappingInvertOptions.firstOrNull { it.first == pagerNavInverted.name }?.second.orEmpty(),
                         onClick = {
                             activeDialog =
-                                ReaderPickerDialog.StringSingle(title, tappingInvertOptions, pagerNavInverted.name) {
+                                ReaderPickerDialog.Single(title, tappingInvertOptions, pagerNavInverted.name) {
                                     pagerNavInvertedPref.set(ViewerNavigation.TappingInvertMode.valueOf(it))
                                 }
                         },
@@ -1254,7 +1254,7 @@ fun ReaderSettingsScreen(
                         summary = imageScaleOptions.firstOrNull { it.first == imageScaleType }?.second.orEmpty(),
                         onClick = {
                             activeDialog =
-                                ReaderPickerDialog.IntSingle(title, imageScaleOptions, imageScaleType) {
+                                ReaderPickerDialog.Single(title, imageScaleOptions, imageScaleType) {
                                     imageScaleTypePref.set(it)
                                 }
                         },
@@ -1270,7 +1270,7 @@ fun ReaderSettingsScreen(
                             summary = pagerCutoutOptions.firstOrNull { it.first == pagerCutoutBehavior }?.second.orEmpty(),
                             onClick = {
                                 activeDialog =
-                                    ReaderPickerDialog.IntSingle(title, pagerCutoutOptions, pagerCutoutBehavior) {
+                                    ReaderPickerDialog.Single(title, pagerCutoutOptions, pagerCutoutBehavior) {
                                         pagerCutoutBehaviorPref.set(it)
                                     }
                             },
@@ -1297,7 +1297,7 @@ fun ReaderSettingsScreen(
                         summary = zoomStartOptions.firstOrNull { it.first == zoomStart }?.second.orEmpty(),
                         onClick = {
                             activeDialog =
-                                ReaderPickerDialog.IntSingle(title, zoomStartOptions, zoomStart) {
+                                ReaderPickerDialog.Single(title, zoomStartOptions, zoomStart) {
                                     zoomStartPref.set(it)
                                 }
                         },
@@ -1330,7 +1330,7 @@ fun ReaderSettingsScreen(
                         summary = pageLayoutOptions.firstOrNull { it.first == pageLayout }?.second.orEmpty(),
                         onClick = {
                             activeDialog =
-                                ReaderPickerDialog.IntSingle(dialogTitle, pageLayoutOptions, pageLayout) {
+                                ReaderPickerDialog.Single(dialogTitle, pageLayoutOptions, pageLayout) {
                                     pageLayoutPref.set(it)
                                 }
                         },
@@ -1447,7 +1447,7 @@ fun ReaderSettingsScreen(
                         summary = readerNavOptions.firstOrNull { it.first == navigationModeWebtoon }?.second.orEmpty(),
                         onClick = {
                             activeDialog =
-                                ReaderPickerDialog.IntSingle(title, readerNavOptions, navigationModeWebtoon) {
+                                ReaderPickerDialog.Single(title, readerNavOptions, navigationModeWebtoon) {
                                     navigationModeWebtoonPref.set(it)
                                 }
                         },
@@ -1462,7 +1462,7 @@ fun ReaderSettingsScreen(
                         summary = tappingInvertOptions.firstOrNull { it.first == webtoonNavInverted.name }?.second.orEmpty(),
                         onClick = {
                             activeDialog =
-                                ReaderPickerDialog.StringSingle(title, tappingInvertOptions, webtoonNavInverted.name) {
+                                ReaderPickerDialog.Single(title, tappingInvertOptions, webtoonNavInverted.name) {
                                     webtoonNavInvertedPref.set(ViewerNavigation.TappingInvertMode.valueOf(it))
                                 }
                         },
@@ -1477,7 +1477,7 @@ fun ReaderSettingsScreen(
                         summary = hideThresholdOptions.firstOrNull { it.first == webtoonReaderHideThreshold.name }?.second.orEmpty(),
                         onClick = {
                             activeDialog =
-                                ReaderPickerDialog.StringSingle(
+                                ReaderPickerDialog.Single(
                                     title,
                                     hideThresholdOptions,
                                     webtoonReaderHideThreshold.name,
@@ -1731,29 +1731,8 @@ fun ReaderSettingsScreen(
     }
 
     when (val dialog = activeDialog) {
-        is ReaderPickerDialog.IntSingle -> {
-            SingleChoiceDialog(
-                title = dialog.title,
-                options = dialog.options,
-                selectedValue = dialog.selected,
-                onDismiss = { activeDialog = null },
-                onSelect = { value ->
-                    dialog.onSelect(value)
-                    activeDialog = null
-                },
-            )
-        }
-        is ReaderPickerDialog.StringSingle -> {
-            SingleChoiceDialog(
-                title = dialog.title,
-                options = dialog.options,
-                selectedValue = dialog.selected,
-                onDismiss = { activeDialog = null },
-                onSelect = { value ->
-                    dialog.onSelect(value)
-                    activeDialog = null
-                },
-            )
+        is ReaderPickerDialog.Single<*> -> {
+            dialog.Show(onDismiss = { activeDialog = null })
         }
         is ReaderPickerDialog.Multi -> {
             MultiChoiceDialog(

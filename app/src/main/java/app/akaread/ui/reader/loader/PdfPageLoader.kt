@@ -119,31 +119,30 @@ class PdfPageLoader(
     }
 
     suspend fun renderPageJpegBytes(pageIndex: Int): ByteArray =
-        renderMutex.withLock {
-            if (!tryAcquireUse()) throw IOException("PdfPageLoader has been recycled")
-            try {
-                if (pageIndex < 0 || pageIndex >= pdfRenderer.pageCount) {
-                    throw IOException("PDF page index out of bounds: $pageIndex")
-                }
-                pdfRenderer.openPage(pageIndex).use { page ->
-                    val bitmap = renderPageBitmapLocked(page)
-                    try {
-                        val out = ByteArrayOutputStream()
-                        bitmap.compress(Bitmap.CompressFormat.JPEG, config.jpegQuality, out)
-                        out.toByteArray()
-                    } finally {
-                        bitmap.recycle()
-                    }
-                }
-            } finally {
-                releaseUse()
-            }
+        withRenderedPageBitmap(pageIndex) { bitmap ->
+            ByteArrayOutputStream()
+                .also { out ->
+                    bitmap.compress(Bitmap.CompressFormat.JPEG, config.jpegQuality, out)
+                }.toByteArray()
         }
 
     private suspend fun renderPageJpegToFile(
         pageIndex: Int,
         targetFile: File,
     ) {
+        withRenderedPageBitmap(pageIndex) { bitmap ->
+            targetFile.outputStream().buffered().use { out ->
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, config.jpegQuality, out)) {
+                    throw IOException("Failed to encode PDF page $pageIndex as JPEG")
+                }
+            }
+        }
+    }
+
+    private suspend fun <T> withRenderedPageBitmap(
+        pageIndex: Int,
+        block: (Bitmap) -> T,
+    ): T =
         renderMutex.withLock {
             if (!tryAcquireUse()) throw IOException("PdfPageLoader has been recycled")
             try {
@@ -153,11 +152,7 @@ class PdfPageLoader(
                 pdfRenderer.openPage(pageIndex).use { page ->
                     val bitmap = renderPageBitmapLocked(page)
                     try {
-                        targetFile.outputStream().buffered().use { out ->
-                            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, config.jpegQuality, out)) {
-                                throw IOException("Failed to encode PDF page $pageIndex as JPEG")
-                            }
-                        }
+                        block(bitmap)
                     } finally {
                         bitmap.recycle()
                     }
@@ -166,7 +161,6 @@ class PdfPageLoader(
                 releaseUse()
             }
         }
-    }
 
     private fun renderPageBitmapLocked(page: PdfRenderer.Page): Bitmap {
         val (targetWidth, targetHeight) =

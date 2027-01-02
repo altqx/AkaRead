@@ -117,31 +117,10 @@ interface HistoryDao {
 
     // Room @Upsert falls back to UPDATE WHERE history_id = 0 when a unique history_chapter_id conflict hits with id == 0.
     @Transaction
-    suspend fun upsert(history: HistoryEntity): Long {
-        val existingId = getIdByChapterId(history.chapterId)
-        return when {
-            existingId != null -> {
-                updateRaw(history.copy(id = existingId))
-                -1L
-            }
-            history.id != 0L && updateRaw(history) > 0 -> -1L
-            else -> insertRaw(history)
-        }
-    }
+    suspend fun upsert(history: HistoryEntity): Long = upsertSingle(history)
 
     @Transaction
-    suspend fun upsertAll(histories: List<HistoryEntity>): List<Long> =
-        histories.map { history ->
-            val existingId = getIdByChapterId(history.chapterId)
-            when {
-                existingId != null -> {
-                    updateRaw(history.copy(id = existingId))
-                    -1L
-                }
-                history.id != 0L && updateRaw(history) > 0 -> -1L
-                else -> insertRaw(history)
-            }
-        }
+    suspend fun upsertAll(histories: List<HistoryEntity>): List<Long> = histories.map { upsertSingle(it) }
 
     @Query("DELETE FROM history WHERE history_chapter_id = :chapterId")
     suspend fun deleteByChapterId(chapterId: Long)
@@ -163,4 +142,16 @@ interface HistoryDao {
 
     @Query("DELETE FROM history WHERE history_last_read = 0")
     fun deleteNoLastReadBlocking(): Int
+}
+
+private suspend fun HistoryDao.upsertSingle(history: HistoryEntity): Long {
+    val existingId = getIdByChapterId(history.chapterId)
+    return when {
+        existingId != null -> {
+            updateRaw(history.copy(id = existingId))
+            -1L
+        }
+        history.id != 0L && updateRaw(history) > 0 -> -1L
+        else -> insertRaw(history)
+    }
 }

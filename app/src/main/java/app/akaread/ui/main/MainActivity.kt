@@ -422,16 +422,7 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
     override fun onCreate(savedInstanceState: Bundle?) {
         // Set up shared element transition and disable overlay so views don't show above system bars
         window.requestFeature(Window.FEATURE_ACTIVITY_TRANSITIONS)
-        setExitSharedElementCallback(
-            object : MaterialContainerTransformSharedElementCallback() {
-                override fun onMapSharedElements(
-                    names: MutableList<String>,
-                    sharedElements: MutableMap<String, View>,
-                ) {
-                    super.onMapSharedElements(names, sharedElements)
-                }
-            },
-        )
+        setExitSharedElementCallback(MaterialContainerTransformSharedElementCallback())
         window.sharedElementsUseOverlay = false
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O_MR1) {
             // needed as the XML does not work for this
@@ -1184,7 +1175,10 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
                 binding.toolbar
             }
         binding.toolbar.isVisible = !(onSmallerController && onSearchController)
-        setSearchTBLongClick()
+        binding.searchToolbar.setOnLongClickListener {
+            onShellSearchLongPress()
+            true
+        }
         val showSearchBar = (show || showSearchAnyway) && onSearchController
         val isAppBarVisible = binding.appBar.isVisible
         val needsAnim =
@@ -1242,27 +1236,6 @@ open class MainActivity : BaseActivity<MainActivityBinding>() {
         shellState.hasSearch = currentSearchItem() != null
         refreshMenuSnapshot()
         requestShellSync()
-    }
-
-    private fun setSearchTBLongClick() {
-        binding.searchToolbar.setOnLongClickListener {
-            binding.searchToolbar.menu
-                .findItem(R.id.action_search)
-                ?.expandActionView()
-            val visibleController = router.backstack.lastOrNull()?.controller as? BaseController<*>
-            val longClickQuery = visibleController?.onSearchActionViewLongClickQuery()
-            if (longClickQuery != null) {
-                binding.searchToolbar.searchView?.setQuery(longClickQuery, true)
-                return@setOnLongClickListener true
-            }
-            val clipboard: ClipboardManager? = getSystemService()
-            if (clipboard != null && clipboard.hasPrimaryClip()) {
-                clipboard.primaryClip?.getItemAt(0)?.text?.let { text ->
-                    binding.searchToolbar.searchView?.setQuery(text, true)
-                }
-            }
-            true
-        }
     }
 
     private fun setNavBarColor(insets: WindowInsetsCompat?) {

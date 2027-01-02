@@ -58,36 +58,45 @@ internal class DownloadNotifier(
         dismiss()
     }
 
+    private fun NotificationCompat.Builder.ensureDownloadingState(ctx: Context) {
+        if (isDownloading) return
+        setSmallIcon(android.R.drawable.stat_sys_download)
+        setAutoCancel(false)
+        clearActions()
+        setOngoing(true)
+        setContentIntent(NotificationHandler.openDownloadManagerPendingActivity(ctx))
+        color = ContextCompat.getColor(ctx, R.color.primaryAkaRead)
+        isDownloading = true
+        addAction(
+            R.drawable.ic_notification_pause_24dp,
+            ctx.getString(R.string.pause),
+            NotificationReceiver.pauseDownloadsPendingBroadcast(ctx),
+        )
+    }
+
+    private fun formatNotificationTitle(
+        ctx: Context,
+        download: Download,
+    ): String {
+        val title = download.manga.title.chop(15)
+        val quotedTitle = Pattern.quote(title)
+        val name = download.chapter.preferredChapterName(ctx, download.manga, preferences)
+        val chapter =
+            name.replaceFirst(
+                "$quotedTitle[\\s]*[-]*[\\s]*".toRegex(RegexOption.IGNORE_CASE),
+                "",
+            )
+        return "$title - $chapter".chop(30)
+    }
+
     @Synchronized
     fun setPlaceholder(download: Download?): NotificationCompat.Builder {
         val context = context.localeContext
         with(notification) {
-            if (!isDownloading) {
-                setSmallIcon(android.R.drawable.stat_sys_download)
-                setAutoCancel(false)
-                clearActions()
-                setOngoing(true)
-                setContentIntent(NotificationHandler.openDownloadManagerPendingActivity(context))
-                color = ContextCompat.getColor(context, R.color.primaryAkaRead)
-                isDownloading = true
-                addAction(
-                    R.drawable.ic_notification_pause_24dp,
-                    context.getString(R.string.pause),
-                    NotificationReceiver.pauseDownloadsPendingBroadcast(context),
-                )
-            }
+            ensureDownloadingState(context)
 
             if (download != null && !preferences.hideNotificationContent()) {
-                val title = download.manga.title.chop(15)
-                val quotedTitle = Pattern.quote(title)
-                val name = download.chapter.preferredChapterName(context, download.manga, preferences)
-                val chapter =
-                    name.replaceFirst(
-                        "$quotedTitle[\\s]*[-]*[\\s]*"
-                            .toRegex(RegexOption.IGNORE_CASE),
-                        "",
-                    )
-                setContentTitle("$title - $chapter".chop(30))
+                setContentTitle(formatNotificationTitle(context, download))
                 setContentText(context.getString(R.string.downloading))
             } else {
                 setContentTitle(context.getString(R.string.downloading))
@@ -109,39 +118,19 @@ internal class DownloadNotifier(
     @Synchronized
     override fun onProgressChange(download: Download) {
         val pages = download.pages ?: return
+        val context = context.localeContext
         with(notification) {
-            if (!isDownloading) {
-                setSmallIcon(android.R.drawable.stat_sys_download)
-                setAutoCancel(false)
-                clearActions()
-                setOngoing(true)
-                color = ContextCompat.getColor(context, R.color.primaryAkaRead)
-                setContentIntent(NotificationHandler.openDownloadManagerPendingActivity(context))
-                isDownloading = true
-                addAction(
-                    R.drawable.ic_notification_pause_24dp,
-                    context.getString(R.string.pause),
-                    NotificationReceiver.pauseDownloadsPendingBroadcast(context),
-                )
-            }
+            ensureDownloadingState(context)
 
             val downloadingProgressText =
-                context.localeContext
+                context
                     .getString(R.string.downloading_progress)
                     .format(download.downloadedImages, pages.size)
 
             if (preferences.hideNotificationContent()) {
                 setContentTitle(downloadingProgressText)
             } else {
-                val title = download.manga.title.chop(15)
-                val quotedTitle = Pattern.quote(title)
-                val name = download.chapter.preferredChapterName(context, download.manga, preferences)
-                val chapter =
-                    name.replaceFirst(
-                        "$quotedTitle[\\s]*[-]*[\\s]*".toRegex(RegexOption.IGNORE_CASE),
-                        "",
-                    )
-                setContentTitle("$title - $chapter".chop(30))
+                setContentTitle(formatNotificationTitle(context, download))
                 setContentText(downloadingProgressText)
             }
             val accentColor = ContextCompat.getColor(context, R.color.primaryAkaRead)

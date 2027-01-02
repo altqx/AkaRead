@@ -191,9 +191,6 @@ class LocalSource(
                     tempFile.copyTo(cover, overwrite = true)
                     tempFile.delete()
                 }
-            } catch (e: Throwable) {
-                tempFile.delete()
-                throw e
             } finally {
                 if (tempFile.exists()) {
                     tempFile.delete()

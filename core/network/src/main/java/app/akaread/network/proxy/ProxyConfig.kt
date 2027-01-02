@@ -241,7 +241,7 @@ class ProxyRuleResolver(
         val sourceId =
             explicitSourceId
                 ?: current.hostToSourceId[normalizedHost]
-                ?: topPrivateDomainForHost(normalizedHost)?.let { current.topDomainToSourceId[it] }
+                ?: safeTopPrivateDomainForHost(normalizedHost)?.let { current.topDomainToSourceId[it] }
 
         if (sourceId != null) {
             val override = current.sourceOverrides[sourceId]
@@ -329,7 +329,7 @@ class ProxyRuleResolver(
         for ((sourceId, hosts) in sourceHosts) {
             for (h in hosts) {
                 hostMap.putIfAbsent(h, sourceId)
-                val top = topPrivateDomainForHost(h) ?: continue
+                val top = safeTopPrivateDomainForHost(h) ?: continue
                 topDomainCounts[top] = (topDomainCounts[top] ?: 0) + 1
                 topDomainMap[top] = sourceId
             }
@@ -374,8 +374,6 @@ class ProxyRuleResolver(
             }
             return false
         }
-
-        private fun topPrivateDomainForHost(host: String): String? = safeTopPrivateDomainForHost(host)
 
         private fun isPrivateOrLocalAddress(address: InetAddress): Boolean {
             if (address.isAnyLocalAddress || address.isLinkLocalAddress || address.isSiteLocalAddress) {

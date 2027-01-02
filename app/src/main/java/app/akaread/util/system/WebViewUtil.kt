@@ -3,10 +3,8 @@ package app.akaread.util.system
 import android.content.Context
 import android.webkit.WebView
 import app.akaread.core.preferences.NetworkPreferences
-import app.akaread.network.interceptor.MINIMUM_WEBVIEW_VERSION as NETWORK_MINIMUM_WEBVIEW_VERSION
 import app.akaread.network.interceptor.chromeBrandVersions as networkChromeBrandVersions
-import app.akaread.network.interceptor.currentWebViewVersion as networkCurrentWebViewVersion
-import app.akaread.network.interceptor.isWebViewOutdated
+import app.akaread.network.interceptor.currentWebViewVersion
 import app.akaread.network.interceptor.setDefaultWebViewSettings
 import app.akaread.network.interceptor.setWebViewUserAgent
 import app.akaread.network.interceptor.supportsWebView as networkSupportsWebView
@@ -16,15 +14,11 @@ import okhttp3.Headers
 import okhttp3.HttpUrl
 
 object WebViewUtil {
-    const val MINIMUM_WEBVIEW_VERSION = NETWORK_MINIMUM_WEBVIEW_VERSION
-
     private const val CHROME_PACKAGE = "com.android.chrome"
     private const val YOUTUBE_FOR_TV_PACKAGE = "com.google.android.youtube.tv"
     private const val SYSTEM_SETTINGS_PACKAGE = "com.android.settings"
 
     fun getDefaultUserAgent(): String = NetworkPreferences.resolveDefaultUserAgent(currentWebViewVersion())
-
-    internal fun currentWebViewVersion(): Int? = networkCurrentWebViewVersion()
 
     fun supportsWebView(context: Context): Boolean = networkSupportsWebView(context)
 
@@ -55,8 +49,6 @@ object WebViewUtil {
                 },
             )
 }
-
-fun WebView.isOutdated(): Boolean = isWebViewOutdated()
 
 fun WebView.setDefaultSettings() = setDefaultWebViewSettings()
 

@@ -43,7 +43,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -65,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import app.akaread.R
 import app.akaread.data.database.models.Manga
 import app.akaread.presentation.core.components.HostWindowBlurEffect
+import app.akaread.presentation.core.components.SheetSwitchRow
 import app.akaread.ui.main.compose.rememberBlurBarsEnabled
 import app.akaread.ui.manga.MangaDetailsPresenter
 import app.akaread.ui.manga.compose.formatLanguageDisplayName
@@ -158,20 +158,17 @@ fun ChaptersSortSheetContent(
     var showDownloadState by remember { mutableStateOf(downloadFilterState()) }
     var showBookmarkState by remember { mutableStateOf(bookmarkFilterState()) }
     var showAccessState by remember { mutableStateOf(accessFilterState()) }
-    var showAllState by remember {
-        mutableStateOf(
-            if (
-                showUnreadState == TriStateCheckBox.State.UNCHECKED &&
-                showDownloadState == TriStateCheckBox.State.UNCHECKED &&
-                showBookmarkState == TriStateCheckBox.State.UNCHECKED &&
-                showAccessState == TriStateCheckBox.State.UNCHECKED
-            ) {
-                TriStateCheckBox.State.CHECKED
-            } else {
-                TriStateCheckBox.State.UNCHECKED
-            },
-        )
-    }
+    val showAllState =
+        if (
+            showUnreadState == TriStateCheckBox.State.UNCHECKED &&
+            showDownloadState == TriStateCheckBox.State.UNCHECKED &&
+            showBookmarkState == TriStateCheckBox.State.UNCHECKED &&
+            showAccessState == TriStateCheckBox.State.UNCHECKED
+        ) {
+            TriStateCheckBox.State.CHECKED
+        } else {
+            TriStateCheckBox.State.UNCHECKED
+        }
     var showFilterDefaultButtons by remember { mutableStateOf(!presenter.mangaFilterMatchesDefault()) }
     var hideTitles by remember { mutableStateOf(manga.hideChapterTitle(preferences)) }
     var showThumbnails by remember { mutableStateOf(manga.showChapterThumbnails(preferences)) }
@@ -188,17 +185,6 @@ fun ChaptersSortSheetContent(
         showDownloadState = downloadFilterState()
         showBookmarkState = bookmarkFilterState()
         showAccessState = accessFilterState()
-        showAllState =
-            if (
-                showUnreadState == TriStateCheckBox.State.UNCHECKED &&
-                showDownloadState == TriStateCheckBox.State.UNCHECKED &&
-                showBookmarkState == TriStateCheckBox.State.UNCHECKED &&
-                showAccessState == TriStateCheckBox.State.UNCHECKED
-            ) {
-                TriStateCheckBox.State.CHECKED
-            } else {
-                TriStateCheckBox.State.UNCHECKED
-            }
         hideTitles = manga.hideChapterTitle(preferences)
         showThumbnails = manga.showChapterThumbnails(preferences)
         selectedLanguages = presenter.selectedChapterLanguages
@@ -209,7 +195,6 @@ fun ChaptersSortSheetContent(
         showDownloadState = TriStateCheckBox.State.UNCHECKED
         showBookmarkState = TriStateCheckBox.State.UNCHECKED
         showAccessState = TriStateCheckBox.State.UNCHECKED
-        showAllState = TriStateCheckBox.State.CHECKED
         presenter.setFilters(showUnreadState, showDownloadState, showBookmarkState, showAccessState)
         refreshFilterDefaultButtons()
     }
@@ -225,17 +210,6 @@ fun ChaptersSortSheetContent(
                 TriStateCheckBox.State.IGNORE -> TriStateCheckBox.State.UNCHECKED
             }
         applyNext(next)
-        showAllState =
-            if (
-                showUnreadState == TriStateCheckBox.State.UNCHECKED &&
-                showDownloadState == TriStateCheckBox.State.UNCHECKED &&
-                showBookmarkState == TriStateCheckBox.State.UNCHECKED &&
-                showAccessState == TriStateCheckBox.State.UNCHECKED
-            ) {
-                TriStateCheckBox.State.CHECKED
-            } else {
-                TriStateCheckBox.State.UNCHECKED
-            }
         presenter.setFilters(showUnreadState, showDownloadState, showBookmarkState, showAccessState)
         refreshFilterDefaultButtons()
     }
@@ -492,60 +466,30 @@ fun ChaptersSortSheetContent(
                     .padding(horizontal = 16.dp),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .clickable(role = Role.Switch) {
-                                hideTitles = !hideTitles
-                                presenter.hideTitle(hideTitles)
-                                refreshFilterDefaultButtons()
-                            }.padding(horizontal = 16.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = stringResource(R.string.hide_chapter_titles),
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Switch(
-                        checked = hideTitles,
-                        onCheckedChange = null,
-                    )
-                }
+                SheetSwitchRow(
+                    label = stringResource(R.string.hide_chapter_titles),
+                    checked = hideTitles,
+                    onCheckedChange = { checked ->
+                        hideTitles = checked
+                        presenter.hideTitle(checked)
+                        refreshFilterDefaultButtons()
+                    },
+                )
 
                 if (canShowThumbnails) {
                     HorizontalDivider(
                         modifier = Modifier.padding(horizontal = 16.dp),
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                     )
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 56.dp)
-                                .clickable(role = Role.Switch) {
-                                    showThumbnails = !showThumbnails
-                                    presenter.setShowChapterThumbnails(showThumbnails)
-                                    refreshFilterDefaultButtons()
-                                }.padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = stringResource(R.string.show_chapter_thumbnails),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Switch(
-                            checked = showThumbnails,
-                            onCheckedChange = null,
-                        )
-                    }
+                    SheetSwitchRow(
+                        label = stringResource(R.string.show_chapter_thumbnails),
+                        checked = showThumbnails,
+                        onCheckedChange = { checked ->
+                            showThumbnails = checked
+                            presenter.setShowChapterThumbnails(checked)
+                            refreshFilterDefaultButtons()
+                        },
+                    )
                 }
 
                 if (canFilterScanlators) {

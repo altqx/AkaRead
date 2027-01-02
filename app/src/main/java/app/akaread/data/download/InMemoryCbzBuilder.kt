@@ -213,31 +213,24 @@ class InMemoryCbzBuilder(
         while (true) {
             val read = input.read(buffer)
             if (read <= 0) break
-            total += read
-            if (total > maxInMemory) {
+            if (total + read > maxInMemory) {
                 spillExistingEntriesToDisk()
-                val spillFile = allocateSpillFile()
-                FileOutputStream(spillFile).use { fos ->
-                    BufferedOutputStream(fos).use { bos ->
-                        if (baos.size() > 0) {
-                            bos.write(baos.rawBuffer(), 0, baos.size())
-                        }
-                        bos.write(buffer, 0, read)
-                        crc.update(buffer, 0, read)
-                        while (true) {
-                            val more = input.read(buffer)
-                            if (more <= 0) break
-                            bos.write(buffer, 0, more)
-                            crc.update(buffer, 0, more)
-                            total += more
-                        }
-                    }
-                }
-                entries[safeName] = EntryData.Spilled(safeName, spillFile, total, crc.value)
+                streamPrefixAndInputToSpill(
+                    safeName = safeName,
+                    prefix = baos.rawBuffer(),
+                    prefixLen = baos.size(),
+                    crc = crc,
+                    initialSize = total,
+                    input = input,
+                    buffer = buffer,
+                    extraChunk = buffer,
+                    extraChunkLen = read,
+                )
                 return
             }
             baos.write(buffer, 0, read)
             crc.update(buffer, 0, read)
+            total += read
         }
 
         val finalBytes = baos.toOwnedByteArray()
@@ -270,12 +263,19 @@ class InMemoryCbzBuilder(
         initialSize: Long,
         input: InputStream,
         buffer: ByteArray,
+        extraChunk: ByteArray? = null,
+        extraChunkLen: Int = 0,
     ) {
         val spillFile = allocateSpillFile()
         var total = initialSize
         FileOutputStream(spillFile).use { fos ->
             if (prefix != null && prefixLen > 0) {
                 fos.write(prefix, 0, prefixLen)
+            }
+            if (extraChunk != null && extraChunkLen > 0) {
+                fos.write(extraChunk, 0, extraChunkLen)
+                crc.update(extraChunk, 0, extraChunkLen)
+                total += extraChunkLen
             }
             while (true) {
                 val read = input.read(buffer)

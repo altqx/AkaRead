@@ -67,7 +67,8 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
@@ -525,23 +526,23 @@ private fun AboutLinksCard(
             horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            AboutTonalDrawableLinkButton(
-                iconRes = R.drawable.ic_github_24dp,
+            AboutTonalLinkButton(
+                painter = painterResource(R.drawable.ic_github_24dp),
                 description = "GitHub",
                 onClick = { onLinkClick(GITHUB_URL) },
             )
-            AboutTonalVectorLinkButton(
-                icon = Icons.Rounded.LocalOffer,
+            AboutTonalLinkButton(
+                painter = rememberVectorPainter(Icons.Rounded.LocalOffer),
                 description = stringResource(R.string.about_releases),
                 onClick = { onLinkClick("$GITHUB_URL/releases") },
             )
-            AboutTonalVectorLinkButton(
-                icon = Icons.Rounded.Description,
+            AboutTonalLinkButton(
+                painter = rememberVectorPainter(Icons.Rounded.Description),
                 description = stringResource(R.string.about_changelog),
                 onClick = { onLinkClick(RELEASE_URL) },
             )
-            AboutTonalVectorLinkButton(
-                icon = Icons.Rounded.Share,
+            AboutTonalLinkButton(
+                painter = rememberVectorPainter(Icons.Rounded.Share),
                 description = stringResource(R.string.share),
                 onClick = onShareClick,
             )
@@ -550,8 +551,8 @@ private fun AboutLinksCard(
 }
 
 @Composable
-private fun AboutTonalDrawableLinkButton(
-    iconRes: Int,
+private fun AboutTonalLinkButton(
+    painter: Painter,
     description: String,
     onClick: () -> Unit,
 ) {
@@ -567,33 +568,7 @@ private fun AboutTonalDrawableLinkButton(
             modifier = Modifier.size(48.dp),
         ) {
             Icon(
-                painter = painterResource(iconRes),
-                contentDescription = description,
-                modifier = Modifier.size(22.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun AboutTonalVectorLinkButton(
-    icon: ImageVector,
-    description: String,
-    onClick: () -> Unit,
-) {
-    val tooltipState = rememberTooltipState()
-    TooltipBox(
-        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-        tooltip = { PlainTooltip { Text(description) } },
-        state = tooltipState,
-    ) {
-        FilledTonalIconButton(
-            onClick = onClick,
-            shapes = IconButtonDefaults.shapes(),
-            modifier = Modifier.size(48.dp),
-        ) {
-            Icon(
-                imageVector = icon,
+                painter = painter,
                 contentDescription = description,
                 modifier = Modifier.size(22.dp),
             )

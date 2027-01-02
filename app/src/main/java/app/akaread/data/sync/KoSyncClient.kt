@@ -3,7 +3,6 @@ package app.akaread.data.sync
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -126,19 +125,14 @@ class KoSyncClient(
     private val json: Json = DefaultJson,
     val retryQueue: KoSyncRetryQueue = KoSyncRetryQueue(),
 ) {
-    private val client: OkHttpClient =
-        baseClient
-            .newBuilder()
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .build()
+    private val client: OkHttpClient = SyncHttpSupport.nonRedirectingClient(baseClient)
 
     fun createUser(
         serverUrl: String,
         username: String,
         password: String,
     ): Boolean {
-        val url = endpoint(serverUrl, "users", "create")
+        val url = SyncHttpSupport.buildEndpoint(serverUrl, "users", "create")
         val body =
             json.encodeToString(
                 KoSyncUserCredentials.serializer(),
@@ -152,7 +146,7 @@ class KoSyncClient(
                 .post(body.toRequestBody(MEDIA_TYPE_JSON))
                 .build()
         return client.newCall(request).execute().use { response ->
-            rejectRedirects(response.code, response.header("Location"))
+            SyncHttpSupport.rejectRedirects(response.code, response.header("Location"))
             response.isSuccessful
         }
     }
@@ -162,7 +156,7 @@ class KoSyncClient(
         username: String,
         password: String,
     ): Boolean {
-        val url = endpoint(serverUrl, "users", "auth")
+        val url = SyncHttpSupport.buildEndpoint(serverUrl, "users", "auth")
         val request =
             Request
                 .Builder()
@@ -173,7 +167,7 @@ class KoSyncClient(
                 .get()
                 .build()
         return client.newCall(request).execute().use { response ->
-            rejectRedirects(response.code, response.header("Location"))
+            SyncHttpSupport.rejectRedirects(response.code, response.header("Location"))
             response.isSuccessful
         }
     }
@@ -211,7 +205,7 @@ class KoSyncClient(
         passwordHash: String,
         progress: KoSyncProgress,
     ): Boolean {
-        val url = endpoint(serverUrl, "syncs", "progress")
+        val url = SyncHttpSupport.buildEndpoint(serverUrl, "syncs", "progress")
         val body = json.encodeToString(KoSyncProgress.serializer(), progress)
         val request =
             Request
@@ -223,7 +217,7 @@ class KoSyncClient(
                 .put(body.toRequestBody(MEDIA_TYPE_JSON))
                 .build()
         return client.newCall(request).execute().use { response ->
-            rejectRedirects(response.code, response.header("Location"))
+            SyncHttpSupport.rejectRedirects(response.code, response.header("Location"))
             response.isSuccessful
         }
     }
@@ -234,7 +228,7 @@ class KoSyncClient(
         passwordHash: String,
         documentHash: String,
     ): KoSyncProgress? {
-        val url = endpoint(serverUrl, "syncs", "progress", documentHash)
+        val url = SyncHttpSupport.buildEndpoint(serverUrl, "syncs", "progress", documentHash)
         val request =
             Request
                 .Builder()
@@ -245,7 +239,7 @@ class KoSyncClient(
                 .get()
                 .build()
         return client.newCall(request).execute().use { response ->
-            rejectRedirects(response.code, response.header("Location"))
+            SyncHttpSupport.rejectRedirects(response.code, response.header("Location"))
             when {
                 response.code == 404 -> null
                 response.isSuccessful -> {
@@ -258,26 +252,6 @@ class KoSyncClient(
                 }
                 else -> throw IOException("KOSync progress fetch failed with HTTP ${response.code}")
             }
-        }
-    }
-
-    private fun endpoint(
-        serverUrl: String,
-        vararg segments: String,
-    ) = serverUrl
-        .trim()
-        .trimEnd('/')
-        .toHttpUrl()
-        .newBuilder()
-        .apply { segments.forEach { addPathSegment(it) } }
-        .build()
-
-    private fun rejectRedirects(
-        statusCode: Int,
-        location: String?,
-    ) {
-        if (statusCode in 300..399) {
-            throw SyncRedirectRejectedException(statusCode, location)
         }
     }
 

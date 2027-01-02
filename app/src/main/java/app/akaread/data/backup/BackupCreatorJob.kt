@@ -13,7 +13,6 @@ import androidx.work.ForegroundInfo
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
@@ -21,6 +20,7 @@ import app.akaread.R
 import app.akaread.data.notification.Notifications
 import app.akaread.di.AppGraph
 import app.akaread.util.system.DataSyncTimeoutGuard
+import app.akaread.util.system.jobIsRunning
 import app.akaread.util.system.launcherIconBitmap
 import app.akaread.util.system.localeContext
 import app.akaread.util.system.notificationBuilder
@@ -133,10 +133,7 @@ class BackupCreatorJob(
     }
 
     companion object {
-        fun isManualJobRunning(context: Context): Boolean {
-            val list = WorkManager.getInstance(context).getWorkInfosByTag(TAG_MANUAL).get()
-            return list.any { it.state == WorkInfo.State.RUNNING }
-        }
+        fun isManualJobRunning(context: Context): Boolean = WorkManager.getInstance(context).jobIsRunning(TAG_MANUAL)
 
         fun setupTask(
             context: Context,

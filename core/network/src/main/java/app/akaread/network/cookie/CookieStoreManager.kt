@@ -27,20 +27,7 @@ class CookieStoreManager {
             } else {
                 val raw = manager.getCookie(urlString).orEmpty()
                 if (raw.isBlank()) return@runCatching emptyList()
-                raw.split(';').mapNotNull { pair ->
-                    val parsed = Cookie.parse(url, pair.trim()) ?: return@mapNotNull null
-                    ManagedCookie(
-                        domain = parsed.domain.lowercase(Locale.ROOT),
-                        name = parsed.name,
-                        value = parsed.value,
-                        path = parsed.path,
-                        hostOnly = parsed.hostOnly,
-                        expiresAtEpochSeconds = if (parsed.persistent) parsed.expiresAt / 1000L else null,
-                        secure = parsed.secure,
-                        httpOnly = parsed.httpOnly,
-                        sameSite = CookieSameSite.UNSPECIFIED,
-                    )
-                }
+                raw.split(';').mapNotNull { pair -> parseSetCookieHeader(url, pair.trim()) }
             }
         }.onFailure { Timber.w(it, "Failed to inspect cookies for %s", url.host) }
             .getOrDefault(emptyList())

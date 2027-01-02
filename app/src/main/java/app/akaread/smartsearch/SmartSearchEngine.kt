@@ -13,7 +13,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.supervisorScope
 import java.util.Locale
 import kotlin.coroutines.CoroutineContext
 
@@ -30,27 +29,21 @@ class SmartSearchEngine(
         title: String,
     ): SManga? {
         val titleNormalized = title.toNormalized().trim()
-        val eligibleManga =
-            supervisorScope {
-                val searchQuery = buildSearchQuery(titleNormalized, extraSearchParams)
-                val searchResults =
-                    source.getSearchManga(1, searchQuery, source.getFilterList())
+        val searchQuery = buildSearchQuery(titleNormalized, extraSearchParams)
+        val searchResults = source.getSearchManga(1, searchQuery, source.getFilterList())
+        if (searchResults.mangas.size == 1) {
+            return searchResults.mangas.first()
+        }
 
-                if (searchResults.mangas.size == 1) {
-                    return@supervisorScope listOf(SearchEntry(searchResults.mangas.first(), 1.0))
-                }
-
-                searchResults.mangas
-                    .map {
-                        val normalizedDistance =
-                            normalizedLevenshtein.similarity(titleNormalized, it.title.toNormalized().trim())
-                        SearchEntry(it, normalizedDistance)
-                    }.filter { (_, normalizedDistance) ->
-                        normalizedDistance >= MIN_NORMAL_ELIGIBLE_THRESHOLD
-                    }
-            }
-
-        return eligibleManga.maxByOrNull { it.dist }?.manga
+        return searchResults.mangas
+            .map {
+                val normalizedDistance =
+                    normalizedLevenshtein.similarity(titleNormalized, it.title.toNormalized().trim())
+                SearchEntry(it, normalizedDistance)
+            }.filter { (_, normalizedDistance) ->
+                normalizedDistance >= MIN_NORMAL_ELIGIBLE_THRESHOLD
+            }.maxByOrNull { it.dist }
+            ?.manga
     }
 
     suspend fun deepSearch(

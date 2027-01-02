@@ -168,15 +168,10 @@ class MainShellState {
 
     fun setBulkActionBarOverlay(
         owner: Any,
-        content: (@Composable (HazeState?) -> Unit)?,
+        content: @Composable (HazeState?) -> Unit,
     ) {
-        if (content != null) {
-            bulkActionBarOwner = owner
-            bulkActionBarOverlay = content
-        } else if (bulkActionBarOwner === owner) {
-            bulkActionBarOwner = null
-            bulkActionBarOverlay = null
-        }
+        bulkActionBarOwner = owner
+        bulkActionBarOverlay = content
     }
 
     fun clearBulkActionBarOverlay(owner: Any) {
@@ -188,16 +183,10 @@ class MainShellState {
 
     fun setBottomPeekOverlay(
         owner: Any,
-        content: (@Composable (HazeState?) -> Unit)?,
+        content: @Composable (HazeState?) -> Unit,
     ) {
-        if (content != null) {
-            bottomPeekOwner = owner
-            bottomPeekOverlay = content
-        } else if (bottomPeekOwner === owner) {
-            bottomPeekOwner = null
-            bottomPeekOverlay = null
-            bottomPeekHeightPx = 0
-        }
+        bottomPeekOwner = owner
+        bottomPeekOverlay = content
     }
 
     fun clearBottomPeekOverlay(owner: Any) {

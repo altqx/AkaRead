@@ -1,5 +1,9 @@
 package app.akaread.source.selfhosted
 
+import app.akaread.data.readinglist.childElements
+import app.akaread.data.readinglist.firstChildElement
+import app.akaread.data.readinglist.firstChildText
+import app.akaread.data.readinglist.parseSecureXmlDocument
 import eu.kanade.tachiyomi.network.GET
 import eu.kanade.tachiyomi.source.model.FilterList
 import eu.kanade.tachiyomi.source.model.MangasPage
@@ -14,9 +18,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import org.w3c.dom.Element
-import org.w3c.dom.Node
-import java.io.ByteArrayInputStream
-import javax.xml.parsers.DocumentBuilderFactory
 
 data class OpdsPseStreamSpec(
     val hrefTemplate: String,
@@ -122,13 +123,7 @@ class OpdsBuiltInSource(
             xml: String,
             config: SelfHostedServerConfig,
         ): MangasPage {
-            val factory =
-                DocumentBuilderFactory.newInstance().apply {
-                    isNamespaceAware = true
-                    isExpandEntityReferences = false
-                    runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-                }
-            val root = factory.newDocumentBuilder().parse(ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8))).documentElement
+            val root = parseSecureXmlDocument(xml).documentElement
             val hasNextPage =
                 root.childElements("link").any { it.getAttribute("rel").equals("next", ignoreCase = true) }
 
@@ -224,15 +219,9 @@ class OpdsBuiltInSource(
 
         fun parseOpdsPseFromAtom(xml: String): OpdsPseStreamSpec? {
             if (!xml.trimStart().startsWith("<")) return null
-            val factory =
-                DocumentBuilderFactory.newInstance().apply {
-                    isNamespaceAware = true
-                    isExpandEntityReferences = false
-                    runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
-                }
             val root =
                 runCatching {
-                    factory.newDocumentBuilder().parse(ByteArrayInputStream(xml.toByteArray(Charsets.UTF_8))).documentElement
+                    parseSecureXmlDocument(xml).documentElement
                 }.getOrNull() ?: return null
 
             val allLinks = mutableListOf<Element>()
@@ -284,25 +273,6 @@ class OpdsBuiltInSource(
                 Page(idx, imageUrl = config.remapUrl(link.href))
             }
         }
-
-        private fun Element.firstChildElement(localTag: String): Element? =
-            childElements(localTag).firstOrNull()
-
-        private fun Element.childElements(localTag: String): List<Element> {
-            val result = mutableListOf<Element>()
-            val children = childNodes
-            for (i in 0 until children.length) {
-                val node = children.item(i)
-                if (node.nodeType != Node.ELEMENT_NODE) continue
-                val elem = node as Element
-                val name = elem.localName ?: elem.tagName.substringAfter(':')
-                if (name.equals(localTag, ignoreCase = true)) result += elem
-            }
-            return result
-        }
-
-        private fun Element.firstChildText(localTag: String): String? =
-            firstChildElement(localTag)?.textContent?.trim()?.takeIf { it.isNotEmpty() }
     }
 
     @Serializable
