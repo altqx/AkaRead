@@ -328,8 +328,8 @@ private fun ReadingAnalyticsCard(
                         )
                         AnalyticsMetricTile(
                             label = "30-Day Total",
-                            value = analytics.thirtyDayDurationText,
-                            supportingText = "7d: ${analytics.sevenDayDurationText} · ${analytics.thirtyDayPages} pg",
+                            value = formatThirtyDayTotalText(analytics),
+                            supportingText = formatSevenDayTotalText(analytics),
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -440,6 +440,12 @@ private fun ReadingAnalyticsCard(
         }
     }
 }
+
+internal fun formatThirtyDayTotalText(analytics: ReadingAnalyticsSummary): String =
+    "${analytics.thirtyDayDurationText} · ${analytics.thirtyDayPages} pg"
+
+internal fun formatSevenDayTotalText(analytics: ReadingAnalyticsSummary): String =
+    "7d: ${analytics.sevenDayDurationText} · ${analytics.sevenDayPages} pg"
 
 @Composable
 private fun AnalyticsMetricTile(

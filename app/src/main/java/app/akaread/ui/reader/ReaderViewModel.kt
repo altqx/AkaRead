@@ -65,6 +65,7 @@ import app.akaread.ui.reader.settings.WebtoonAspectDetector
 import app.akaread.ui.reader.settings.WebtoonDetectionResult
 import app.akaread.ui.reader.viewer.GuidedViewConfig
 import app.akaread.ui.reader.viewer.GuidedViewController
+import app.akaread.ui.reader.viewer.GuidedViewState
 import app.akaread.ui.reader.viewer.NormalizedCropRect
 import app.akaread.ui.reader.viewer.PanelCropAndStitch
 import app.akaread.ui.reader.viewer.PanelReadingDirection
@@ -95,6 +96,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
@@ -104,6 +106,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
@@ -131,7 +134,8 @@ class ReaderViewModel(
     private val mutableState = MutableStateFlow(State())
     val state = mutableState.asStateFlow()
 
-    val guidedViewState = guidedViewController.state
+    private val guidedViewGate = GuidedViewGenerationGate(guidedViewController)
+    val guidedViewState: StateFlow<GuidedViewState> = guidedViewGate.state
     val ocrState = ocrCoordinator.state
 
     private val downloadProvider = DownloadProvider(preferences.context)
@@ -246,6 +250,9 @@ class ReaderViewModel(
     }
 
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            ocrCoordinator.reloadPersistedDictionaries(preferences.context)
+        }
         var secondRun = false
         state
             .map { it.viewerChapters?.currChapter }
@@ -789,6 +796,7 @@ class ReaderViewModel(
         page: ReaderPage,
         hasExtraPage: Boolean,
     ) {
+        resetGuidedView()
         val currentChapters = state.value.viewerChapters ?: return
 
         val selectedChapter = page.chapter
@@ -1409,8 +1417,9 @@ class ReaderViewModel(
         readingDirection: PanelReadingDirection,
     ) {
         guidedViewJob?.cancel()
+        guidedViewJob = null
+        val generation = guidedViewGate.beginGeneration()
         if (!preferences.guidedViewEnabled().get()) {
-            guidedViewController.reset()
             return
         }
         guidedViewJob =
@@ -1423,20 +1432,29 @@ class ReaderViewModel(
                             page.statusFlow.first { it == Page.State.READY || it == Page.State.ERROR }
                         }
                     if (status != Page.State.READY) return@launch
+                    ensureActive()
                     val bytes = page.stream?.invoke()?.use { it.readBytes() } ?: return@launch
                     ensureActive()
                     val bitmap = decodeGuidedViewBitmap(bytes)
-                    try {
-                        guidedViewController.analyzeBitmap(
-                            pageIndex = page.index,
-                            bitmap = bitmap,
-                            config = GuidedViewConfig(readingDirection = readingDirection),
-                        )
-                    } finally {
-                        if (!bitmap.isRecycled) {
-                            bitmap.recycle()
+                    val candidateController = GuidedViewController()
+                    val detectedState =
+                        try {
+                            candidateController.analyzeBitmap(
+                                pageIndex = page.index,
+                                bitmap = bitmap,
+                                config = GuidedViewConfig(readingDirection = readingDirection),
+                            )
+                        } finally {
+                            if (!bitmap.isRecycled) {
+                                bitmap.recycle()
+                            }
                         }
-                    }
+                    guidedViewGate.publishIfCurrent(
+                        generation = generation,
+                        isCoroutineActive = isActive,
+                        candidateController = candidateController,
+                        detectedState = detectedState,
+                    )
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Throwable) {
@@ -1445,14 +1463,14 @@ class ReaderViewModel(
             }
     }
 
-    fun nextGuidedPanel(): PanelRect? = guidedViewController.nextPanel()
+    fun nextGuidedPanel(): PanelRect? = guidedViewGate.nextPanel()
 
-    fun previousGuidedPanel(): PanelRect? = guidedViewController.previousPanel()
+    fun previousGuidedPanel(): PanelRect? = guidedViewGate.previousPanel()
 
     fun resetGuidedView() {
         guidedViewJob?.cancel()
         guidedViewJob = null
-        guidedViewController.reset()
+        guidedViewGate.reset()
     }
 
     private fun loadMokuroSidecarForChapter(chapter: ReaderChapter) {
@@ -1486,6 +1504,7 @@ class ReaderViewModel(
         ocrJob =
             viewModelScope.launch(Dispatchers.IO) {
                 try {
+                    ocrCoordinator.reloadPersistedDictionaries(preferences.context)
                     val pageKey = page.pageFileName ?: page.url.takeIf { it.isNotBlank() }
                     var result =
                         ocrCoordinator.hitTestAndLookup(
@@ -2089,4 +2108,58 @@ class ReaderViewModel(
             val card: SrsCard,
         ) : Event()
     }
+}
+
+internal class GuidedViewGenerationGate(
+    private val guidedViewController: GuidedViewController = GuidedViewController(),
+) {
+    private val lock = Any()
+    private var activeController: GuidedViewController = guidedViewController
+    private var guidedViewGeneration: Long = 0L
+    private val mutableState = MutableStateFlow(GuidedViewState())
+    val state: StateFlow<GuidedViewState> = mutableState.asStateFlow()
+
+    val currentGeneration: Long
+        get() = synchronized(lock) { guidedViewGeneration }
+
+    fun beginGeneration(): Long =
+        synchronized(lock) {
+            guidedViewGeneration += 1L
+            guidedViewController.reset()
+            activeController.reset()
+            activeController = guidedViewController
+            mutableState.value = GuidedViewState()
+            guidedViewGeneration
+        }
+
+    fun publishIfCurrent(
+        generation: Long,
+        isCoroutineActive: Boolean,
+        candidateController: GuidedViewController,
+        detectedState: GuidedViewState,
+    ): Boolean =
+        synchronized(lock) {
+            if (!isCoroutineActive || generation != guidedViewGeneration) {
+                return false
+            }
+            activeController = candidateController
+            mutableState.value = detectedState
+            true
+        }
+
+    fun nextPanel(): PanelRect? =
+        synchronized(lock) {
+            val panel = activeController.nextPanel() ?: return null
+            mutableState.value = activeController.current
+            panel
+        }
+
+    fun previousPanel(): PanelRect? =
+        synchronized(lock) {
+            val panel = activeController.previousPanel() ?: return null
+            mutableState.value = activeController.current
+            panel
+        }
+
+    fun reset(): Long = beginGeneration()
 }

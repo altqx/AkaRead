@@ -34,6 +34,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.view.Window
 import android.view.WindowManager
 import android.view.animation.AnimationUtils
@@ -318,6 +319,17 @@ class ReaderActivity :
     private var frontlightAccumulatedDy = 0f
     private var lastTapNormalizedX = 0.5f
     private var lastTapNormalizedY = 0.5f
+    private var ocrLookupTapNormalizedX = 0.5f
+    private var ocrLookupTapNormalizedY = 0.5f
+    private val viewerLocationInWindow = IntArray(2)
+    private var currentPageHasExtraPage = false
+    private val guidedViewPreDrawListener =
+        ViewTreeObserver.OnPreDrawListener {
+            if (viewModel.guidedViewState.value.activeMask != null) {
+                syncGuidedViewMaskOverlay()
+            }
+            true
+        }
     private var composeChromeView: ComposeView? = null
     private var needsReaderRecreateOnSettingsDismiss = false
     private var audioController: ReaderAudioController? = null
@@ -672,27 +684,28 @@ class ReaderActivity :
         val viewerIndex = binding.readerLayout.indexOfChild(binding.viewerContainer)
         binding.readerLayout.addView(guidedOverlay, if (viewerIndex >= 0) viewerIndex + 1 else 1)
         guidedViewMaskOverlay = guidedOverlay
+        binding.viewerContainer.viewTreeObserver.addOnPreDrawListener(guidedViewPreDrawListener)
+        binding.root.requestApplyInsets()
 
         preferences
             .guidedViewEnabled()
             .asImmediateFlowIn(lifecycleScope) { enabled ->
                 if (!enabled) {
                     viewModel.resetGuidedView()
-                    guidedViewMaskOverlay?.updateMask(null, enabled = false)
+                    syncGuidedViewMaskOverlay(mask = null)
                 } else {
                     val currentPage = viewModel.getCurrentChapter()?.pages?.getOrNull(currentPageIndexForJump)
-                    if (currentPage != null) {
+                    if (currentPage != null && !currentPageHasExtraPage && !isDoublePageActive()) {
                         viewModel.analyzePageForGuidedView(currentPage, currentGuidedReadingDirection())
+                    } else {
+                        syncGuidedViewMaskOverlay()
                     }
                 }
             }
 
         viewModel.guidedViewState
             .onEach { guidedState ->
-                guidedViewMaskOverlay?.updateMask(
-                    mask = guidedState.activeMask,
-                    enabled = preferences.guidedViewEnabled().get(),
-                )
+                syncGuidedViewMaskOverlay(mask = guidedState.activeMask)
             }.launchIn(lifecycleScope)
 
         activeKeymap = ReaderKeymapCodec.decode(preferences.readerKeymapJson().get())
@@ -755,6 +768,7 @@ class ReaderActivity :
 
     override fun onDestroy() {
         binding.root.removeOnLayoutChangeListener(rootPostureLayoutListener)
+        binding.viewerContainer.viewTreeObserver.takeIf { it.isAlive }?.removeOnPreDrawListener(guidedViewPreDrawListener)
         guidedViewMaskOverlay?.let { binding.readerLayout.removeView(it) }
         guidedViewMaskOverlay = null
         viewModel.resetGuidedView()
@@ -1397,12 +1411,18 @@ class ReaderActivity :
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
-            val viewportW = binding.viewerContainer.width.toFloat()
-            val viewportH = binding.viewerContainer.height.toFloat()
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN && !isReaderOverlayVisible()) {
+            val container = binding.viewerContainer
+            val viewportW = container.width.toFloat()
+            val viewportH = container.height.toFloat()
             if (viewportW > 0f && viewportH > 0f) {
-                lastTapNormalizedX = (ev.x / viewportW).coerceIn(0f, 1f)
-                lastTapNormalizedY = (ev.y / viewportH).coerceIn(0f, 1f)
+                container.getLocationInWindow(viewerLocationInWindow)
+                val localX = ev.x - viewerLocationInWindow[0]
+                val localY = ev.y - viewerLocationInWindow[1]
+                if (localX in 0f..viewportW && localY in 0f..viewportH) {
+                    lastTapNormalizedX = (localX / viewportW).coerceIn(0f, 1f)
+                    lastTapNormalizedY = (localY / viewportH).coerceIn(0f, 1f)
+                }
             }
         }
         if (isAutoScrolling && ev.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -1577,8 +1597,9 @@ class ReaderActivity :
             val noInsetForFullScreen = fullscreen && !isInMultiWindowMode
 
             val insetsToUse = if (!fullscreen) systemCutoutInsets else systemInsets
-            listOf(
+            listOfNotNull(
                 binding.viewerContainer,
+                guidedViewMaskOverlay,
                 binding.navigationOverlay,
                 binding.colorOverlay,
                 binding.brightnessOverlay,
@@ -2707,6 +2728,9 @@ class ReaderActivity :
         animate: Boolean = true,
     ) {
         val oldVisibility = menuVisible
+        if (visible && !oldVisibility) {
+            snapshotOcrTapCoordinates()
+        }
         menuVisible = visible
         if (visible) {
             coroutine?.cancel()
@@ -3383,11 +3407,13 @@ class ReaderActivity :
         }
         syncChapterAudioState(page.chapter)
         audioController?.onPageSelected(page)
-        if (preferences.guidedViewEnabled().get()) {
+        currentPageHasExtraPage = hasExtraPage
+        if (preferences.guidedViewEnabled().get() && !hasExtraPage && !isDoublePageActive()) {
             viewModel.analyzePageForGuidedView(page, currentGuidedReadingDirection())
         } else {
             viewModel.resetGuidedView()
         }
+        syncGuidedViewMaskOverlay()
         val pages = page.chapter.pages ?: return
         val chapterId = page.chapter.chapter.id
         currentChapterIdForJump = chapterId
@@ -3577,6 +3603,7 @@ class ReaderActivity :
                     ),
                 )
             }
+        snapshotOcrTapCoordinates()
         pageActionTargetPage = page
         pageActionExtraPage = extraPage
         composeChromeState.pageActionSheetItems = items
@@ -4636,18 +4663,57 @@ class ReaderActivity :
     private fun currentGuidedReadingDirection(): PanelReadingDirection =
         if (isR2LViewer()) PanelReadingDirection.RTL else PanelReadingDirection.LTR
 
+    private fun isGuidedViewSuppressed(): Boolean =
+        currentPageHasExtraPage ||
+            isDoublePageActive() ||
+            viewer?.isZoomedIn() == true
+
+    private fun syncGuidedViewMaskOverlay(
+        mask: EinkPanelMask? = viewModel.guidedViewState.value.activeMask,
+    ) {
+        val enabled = preferences.guidedViewEnabled().get() && !isGuidedViewSuppressed()
+        guidedViewMaskOverlay?.updateMask(mask = mask, enabled = enabled)
+    }
+
+    fun stepGuidedViewPanel(forward: Boolean): Boolean {
+        if (!preferences.guidedViewEnabled().get() || isGuidedViewSuppressed()) {
+            return false
+        }
+        val panel = if (forward) viewModel.nextGuidedPanel() else viewModel.previousGuidedPanel()
+        return panel != null
+    }
+
     private fun moveNextWithGuidedView() {
-        if (preferences.guidedViewEnabled().get() && viewModel.nextGuidedPanel() != null) {
+        if (stepGuidedViewPanel(forward = true)) {
             return
         }
         viewer?.moveToNext()
     }
 
     private fun movePreviousWithGuidedView() {
-        if (preferences.guidedViewEnabled().get() && viewModel.previousGuidedPanel() != null) {
+        if (stepGuidedViewPanel(forward = false)) {
             return
         }
         viewer?.moveToPrevious()
+    }
+
+    private fun isReaderOverlayVisible(): Boolean =
+        menuVisible ||
+            composeChromeState.topBarVisible ||
+            composeChromeState.bottomBarVisible ||
+            composeChromeState.settingsVisible ||
+            composeChromeState.pageActionSheetVisible ||
+            composeChromeState.discussionSheet.visible ||
+            composeChromeState.castSheetVisible ||
+            composeChromeState.bookmarkNoteSheetVisible ||
+            composeChromeState.thumbnailScrubberVisible ||
+            composeChromeState.goToPageDialogVisible ||
+            composeChromeState.marqueeCropActive ||
+            binding.chaptersSheet.root.sheetBehavior.isExpanded()
+
+    private fun snapshotOcrTapCoordinates() {
+        ocrLookupTapNormalizedX = lastTapNormalizedX
+        ocrLookupTapNormalizedY = lastTapNormalizedY
     }
 
     private fun handleFrontlightEdgeSwipe(ev: MotionEvent): Boolean {
@@ -4759,8 +4825,8 @@ class ReaderActivity :
     private fun triggerOcrLookup(page: ReaderPage) {
         viewModel.lookupOcrAt(
             page = page,
-            normalizedX = lastTapNormalizedX,
-            normalizedY = lastTapNormalizedY,
+            normalizedX = ocrLookupTapNormalizedX,
+            normalizedY = ocrLookupTapNormalizedY,
             viewportWidth = binding.viewerContainer.width.toFloat(),
             viewportHeight = binding.viewerContainer.height.toFloat(),
         )
@@ -4844,29 +4910,46 @@ class ReaderActivity :
                 color = Color.argb(176, 0, 0, 0)
                 style = Paint.Style.FILL
             }
+        private val contentRect = RectF()
         private val drawRect = RectF()
 
         fun updateMask(
             mask: EinkPanelMask?,
             enabled: Boolean,
         ) {
-            activeMask = if (enabled) mask else null
-            isVisible = activeMask != null && activeMask!!.maskRegions.isNotEmpty()
+            val effectiveMask = if (enabled) mask else null
+            val shouldBeVisible = effectiveMask != null && effectiveMask.maskRegions.isNotEmpty()
+            if (activeMask == effectiveMask && isVisible == shouldBeVisible) {
+                return
+            }
+            activeMask = effectiveMask
+            isVisible = shouldBeVisible
             invalidate()
         }
 
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             val mask = activeMask ?: return
-            if (mask.pageWidth <= 0 || mask.pageHeight <= 0 || width <= 0 || height <= 0) return
-            val scaleX = width.toFloat() / mask.pageWidth.toFloat()
-            val scaleY = height.toFloat() / mask.pageHeight.toFloat()
+            val content =
+                computeAspectFitContentRect(
+                    viewWidth = width.toFloat(),
+                    viewHeight = height.toFloat(),
+                    pageWidth = mask.pageWidth,
+                    pageHeight = mask.pageHeight,
+                ) ?: return
+            contentRect.set(content.left, content.top, content.right, content.bottom)
+            val pageW = mask.pageWidth.toFloat()
+            val pageH = mask.pageHeight.toFloat()
             for (region in mask.maskRegions) {
+                val normLeft = (region.left.toFloat() / pageW).coerceIn(0f, 1f)
+                val normTop = (region.top.toFloat() / pageH).coerceIn(0f, 1f)
+                val normRight = (region.right.toFloat() / pageW).coerceIn(0f, 1f)
+                val normBottom = (region.bottom.toFloat() / pageH).coerceIn(0f, 1f)
                 drawRect.set(
-                    region.left * scaleX,
-                    region.top * scaleY,
-                    region.right * scaleX,
-                    region.bottom * scaleY,
+                    contentRect.left + normLeft * contentRect.width(),
+                    contentRect.top + normTop * contentRect.height(),
+                    contentRect.left + normRight * contentRect.width(),
+                    contentRect.top + normBottom * contentRect.height(),
                 )
                 canvas.drawRect(drawRect, maskPaint)
             }
@@ -5072,6 +5155,41 @@ internal fun resolveReaderDesktopKeyAction(
         KeyEvent.KEYCODE_ESCAPE -> ReaderDesktopKeyAction.ESCAPE
         else -> null
     }
+}
+
+internal data class AspectFitRect(
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+) {
+    val width: Float
+        get() = right - left
+
+    val height: Float
+        get() = bottom - top
+}
+
+internal fun computeAspectFitContentRect(
+    viewWidth: Float,
+    viewHeight: Float,
+    pageWidth: Int,
+    pageHeight: Int,
+): AspectFitRect? {
+    if (viewWidth <= 0f || viewHeight <= 0f || pageWidth <= 0 || pageHeight <= 0) return null
+    val pageW = pageWidth.toFloat()
+    val pageH = pageHeight.toFloat()
+    val scale = minOf(viewWidth / pageW, viewHeight / pageH)
+    val contentW = pageW * scale
+    val contentH = pageH * scale
+    val left = (viewWidth - contentW) * 0.5f
+    val top = (viewHeight - contentH) * 0.5f
+    return AspectFitRect(
+        left = left,
+        top = top,
+        right = left + contentW,
+        bottom = top + contentH,
+    )
 }
 
 internal fun isConfirmKeyCode(keyCode: Int): Boolean =

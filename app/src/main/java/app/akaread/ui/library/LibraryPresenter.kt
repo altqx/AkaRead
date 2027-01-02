@@ -998,7 +998,7 @@ class LibraryPresenter(
                     }
 
                 if (categorySet.contains(0)) categories.add(0, createDefaultCategory())
-                val orderedRealCategories = orderCategoriesByHierarchy(categories)
+                val orderedRealCategories = orderCategoriesByHierarchy(categories).toList()
                 categories.clear()
                 categories.addAll(orderedRealCategories)
                 realCategoriesSnapshot = categories.toList()
@@ -2429,7 +2429,7 @@ internal fun orderCategoriesByHierarchy(
     delimiter: String = CategoryTreeBuilder.DEFAULT_DELIMITER,
 ): List<Category> {
     if (categories.size <= 1 || !CategoryTreeBuilder.hasHierarchy(categories, delimiter)) {
-        return categories
+        return categories.toList()
     }
     val defaultCategories = categories.filter { it.id == 0 }
     val regularCategories = categories.filter { it.id != 0 }

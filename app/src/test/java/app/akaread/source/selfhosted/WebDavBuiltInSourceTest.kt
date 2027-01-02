@@ -6,6 +6,7 @@ import app.akaread.data.preference.InMemoryPreferenceStore
 import app.akaread.data.readinglist.MetronInfoParser
 import app.akaread.source.LocalSource
 import eu.kanade.tachiyomi.source.model.FilterList
+import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.coroutines.runBlocking
 import okhttp3.MediaType.Companion.toMediaType
@@ -19,12 +20,14 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.CRC32
 import java.util.zip.ZipEntry
@@ -428,6 +431,374 @@ class WebDavBuiltInSourceTest {
         assertEquals("Action, Comedy, Cooking", mergedResolved.genre)
         assertEquals(SManga.COMPLETED, mergedResolved.status)
     }
+
+    @Test
+    fun localSourceFallsBackToLegacyJsonComicInfoAndChapterMetadataWhenMetronInfoIsMalformed() {
+        val baseDir = tempFolder.newFolder("local-malformed-metron")
+
+        val jsonFallbackDir = File(baseDir, "JsonFallback").apply { mkdirs() }
+        File(jsonFallbackDir, MetronInfoParser.METRON_INFO_FILE).writeText("<MetronInfo><Series><unclosed")
+        File(jsonFallbackDir, "details.json").writeText(
+            """
+            {
+              "title": "Planetes",
+              "author": "Makoto Yukimura",
+              "genre": ["Sci-Fi", "Drama"],
+              "status": 2,
+              "lang": "en"
+            }
+            """.trimIndent(),
+        )
+        var jsonLang: String? = null
+        val jsonResolved =
+            LocalSource.resolveMangaMetadata(
+                baseDirs = listOf(baseDir),
+                manga =
+                    SManga.create().apply {
+                        title = "JsonFallback"
+                        url = "JsonFallback"
+                    },
+                onLanguage = { jsonLang = it },
+            )
+        assertEquals("Planetes", jsonResolved.title)
+        assertEquals("Makoto Yukimura", jsonResolved.author)
+        assertEquals("Sci-Fi, Drama", jsonResolved.genre)
+        assertEquals(SManga.COMPLETED, jsonResolved.status)
+        assertEquals("en", jsonLang)
+
+        val comicInfoFallbackDir = File(baseDir, "ComicInfoFallback").apply { mkdirs() }
+        File(comicInfoFallbackDir, MetronInfoParser.METRON_INFO_FILE).writeText("not-xml-at-all")
+        File(comicInfoFallbackDir, COMIC_INFO_FILE).writeText(
+            ComicInfo(
+                series = "Monster",
+                writer = "Naoki Urasawa",
+                language = "ja",
+            ).toXml(),
+        )
+        var comicInfoLang: String? = null
+        val comicInfoResolved =
+            LocalSource.resolveMangaMetadata(
+                baseDirs = listOf(baseDir),
+                manga =
+                    SManga.create().apply {
+                        title = "ComicInfoFallback"
+                        url = "ComicInfoFallback"
+                    },
+                onLanguage = { comicInfoLang = it },
+            )
+        assertEquals("Monster", comicInfoResolved.title)
+        assertEquals("Naoki Urasawa", comicInfoResolved.author)
+        assertEquals("ja", comicInfoLang)
+
+        val chapterFallbackDir = File(baseDir, "ChapterFallback").apply { mkdirs() }
+        File(chapterFallbackDir, MetronInfoParser.METRON_INFO_FILE).writeText("<NotMetronInfo/>")
+        val chapterCbz = File(chapterFallbackDir, "Ch 01.cbz")
+        ZipOutputStream(FileOutputStream(chapterCbz)).use { zos ->
+            writeStoredEntry(zos, "001.jpg", byteArrayOf(1, 2, 3))
+            writeStoredEntry(
+                zos,
+                COMIC_INFO_FILE,
+                ComicInfo(series = "Pluto", writer = "Naoki Urasawa", language = "en").toXml().toByteArray(Charsets.UTF_8),
+            )
+        }
+        var chapterLang: String? = null
+        val chapterResolved =
+            LocalSource.resolveMangaMetadata(
+                baseDirs = listOf(baseDir),
+                manga =
+                    SManga.create().apply {
+                        title = "ChapterFallback"
+                        url = "ChapterFallback"
+                    },
+                onLanguage = { chapterLang = it },
+            )
+        assertEquals("Pluto", chapterResolved.title)
+        assertEquals("Naoki Urasawa", chapterResolved.author)
+        assertEquals("en", chapterLang)
+    }
+
+    @Test
+    fun webDavBrowseDiscoversNestedPublisherSubdirectoriesAsDistinctSeries() =
+        runBlocking {
+            val rootXml =
+                """
+                <?xml version="1.0" encoding="utf-8"?>
+                <d:multistatus xmlns:d="DAV:">
+                  <d:response>
+                    <d:href>/manga/</d:href>
+                    <d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat>
+                  </d:response>
+                  <d:response>
+                    <d:href>/manga/Publisher/</d:href>
+                    <d:propstat><d:prop><d:displayname>Publisher</d:displayname><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat>
+                  </d:response>
+                </d:multistatus>
+                """.trimIndent()
+
+            val publisherXml =
+                """
+                <?xml version="1.0" encoding="utf-8"?>
+                <d:multistatus xmlns:d="DAV:">
+                  <d:response>
+                    <d:href>/manga/Publisher/</d:href>
+                    <d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat>
+                  </d:response>
+                  <d:response>
+                    <d:href>/manga/Publisher/SeriesA/</d:href>
+                    <d:propstat><d:prop><d:displayname>SeriesA</d:displayname><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat>
+                  </d:response>
+                  <d:response>
+                    <d:href>/manga/Publisher/SeriesB/</d:href>
+                    <d:propstat><d:prop><d:displayname>SeriesB</d:displayname><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat>
+                  </d:response>
+                </d:multistatus>
+                """.trimIndent()
+
+            val seriesAXml =
+                """
+                <?xml version="1.0" encoding="utf-8"?>
+                <d:multistatus xmlns:d="DAV:">
+                  <d:response>
+                    <d:href>/manga/Publisher/SeriesA/</d:href>
+                    <d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat>
+                  </d:response>
+                  <d:response>
+                    <d:href>/manga/Publisher/SeriesA/ch1.cbz</d:href>
+                    <d:propstat>
+                      <d:prop>
+                        <d:displayname>ch1.cbz</d:displayname>
+                        <d:resourcetype/>
+                        <d:getlastmodified>Mon, 12 Jan 2026 10:00:00 GMT</d:getlastmodified>
+                      </d:prop>
+                    </d:propstat>
+                  </d:response>
+                  <d:response>
+                    <d:href>/manga/Publisher/SeriesA/cover.jpg</d:href>
+                    <d:propstat><d:prop><d:resourcetype/></d:prop></d:propstat>
+                  </d:response>
+                </d:multistatus>
+                """.trimIndent()
+
+            val seriesBXml =
+                """
+                <?xml version="1.0" encoding="utf-8"?>
+                <d:multistatus xmlns:d="DAV:">
+                  <d:response>
+                    <d:href>/manga/Publisher/SeriesB/</d:href>
+                    <d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat>
+                  </d:response>
+                  <d:response>
+                    <d:href>/manga/Publisher/SeriesB/ch1.cbz</d:href>
+                    <d:propstat>
+                      <d:prop>
+                        <d:displayname>ch1.cbz</d:displayname>
+                        <d:resourcetype/>
+                        <d:getlastmodified>Tue, 13 Jan 2026 12:00:00 GMT</d:getlastmodified>
+                      </d:prop>
+                    </d:propstat>
+                  </d:response>
+                </d:multistatus>
+                """.trimIndent()
+
+            val mockClient =
+                OkHttpClient
+                    .Builder()
+                    .addInterceptor { chain ->
+                        val req = chain.request()
+                        val path = req.url.encodedPath
+                        val body =
+                            when {
+                                req.method == "PROPFIND" && (path == "/manga/" || path == "/manga") -> rootXml
+                                req.method == "PROPFIND" && path == "/manga/Publisher" -> publisherXml
+                                req.method == "PROPFIND" && path == "/manga/Publisher/SeriesA" -> seriesAXml
+                                req.method == "PROPFIND" && path == "/manga/Publisher/SeriesB" -> seriesBXml
+                                else ->
+                                    return@addInterceptor Response
+                                        .Builder()
+                                        .request(req)
+                                        .protocol(Protocol.HTTP_1_1)
+                                        .code(404)
+                                        .message("Not Found: ${req.method} $path")
+                                        .body(ByteArray(0).toResponseBody())
+                                        .build()
+                            }
+                        Response
+                            .Builder()
+                            .request(req)
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(207)
+                            .message("Multi-Status")
+                            .body(body.toResponseBody("application/xml".toMediaType()))
+                            .build()
+                    }.build()
+
+            val config =
+                SelfHostedServerConfig(
+                    id = "nas-webdav-nested",
+                    type = SelfHostedServerType.WEBDAV,
+                    name = "NAS Nested",
+                    baseUrl = "https://nas.local/manga",
+                )
+            val cache = WebDavArchiveLruCache(tempFolder.newFolder("webdav-nested-cache"))
+            val provider = WebDavRemoteLibraryProvider(client = mockClient, archiveCache = cache)
+            val source = WebDavBuiltInSource(config = config, customClient = mockClient, customProvider = provider)
+
+            val popular = source.getPopularManga(1)
+            assertEquals(listOf("SeriesA", "SeriesB"), popular.mangas.map { it.title })
+            assertEquals(listOf("Publisher/SeriesA", "Publisher/SeriesB"), popular.mangas.map { it.url })
+            assertEquals(listOf("Publisher", "Publisher"), popular.mangas.map { it.author })
+            assertEquals("https://nas.local/manga/Publisher/SeriesA/cover.jpg", popular.mangas[0].thumbnail_url)
+            assertNull(popular.mangas[1].thumbnail_url)
+
+            val latest = source.getLatestUpdates(1)
+            assertEquals(listOf("SeriesB", "SeriesA"), latest.mangas.map { it.title })
+
+            val search = source.getSearchManga(1, "SeriesB", FilterList())
+            assertEquals(listOf("SeriesB"), search.mangas.map { it.title })
+            assertEquals("Publisher/SeriesB", search.mangas.single().url)
+        }
+
+    @Test
+    fun webDavChapterListAndPageListMaintainFormatParityAcrossCbzEpubAndPdf() =
+        runBlocking {
+            val cbzImageBytes = byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 10, 20)
+            val epubImageBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 30, 40)
+            val cbzBytes = buildZipBytes(mapOf("01.png" to cbzImageBytes))
+            val epubBytes =
+                buildZipBytes(
+                    mapOf(
+                        "META-INF/container.xml" to
+                            """
+                            <?xml version="1.0" encoding="UTF-8"?>
+                            <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+                              <rootfiles>
+                                <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+                              </rootfiles>
+                            </container>
+                            """.trimIndent().toByteArray(Charsets.UTF_8),
+                        "OEBPS/content.opf" to
+                            """
+                            <?xml version="1.0" encoding="UTF-8"?>
+                            <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+                              <manifest>
+                                <item id="p1" href="page1.xhtml" media-type="application/xhtml+xml"/>
+                                <item id="i1" href="images/01.jpg" media-type="image/jpeg"/>
+                              </manifest>
+                              <spine>
+                                <itemref idref="p1"/>
+                              </spine>
+                            </package>
+                            """.trimIndent().toByteArray(Charsets.UTF_8),
+                        "OEBPS/page1.xhtml" to
+                            """<html xmlns="http://www.w3.org/1999/xhtml"><body><img src="images/01.jpg"/></body></html>"""
+                                .toByteArray(Charsets.UTF_8),
+                        "OEBPS/images/01.jpg" to epubImageBytes,
+                    ),
+                )
+
+            val seriesPropfindXml =
+                """
+                <?xml version="1.0" encoding="utf-8"?>
+                <d:multistatus xmlns:d="DAV:">
+                  <d:response>
+                    <d:href>/manga/Publisher/ParitySeries/</d:href>
+                    <d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop></d:propstat>
+                  </d:response>
+                  <d:response>
+                    <d:href>/manga/Publisher/ParitySeries/Ch%2001.cbz</d:href>
+                    <d:propstat><d:prop><d:displayname>Ch 01.cbz</d:displayname><d:resourcetype/></d:prop></d:propstat>
+                  </d:response>
+                  <d:response>
+                    <d:href>/manga/Publisher/ParitySeries/Ch%2002.epub</d:href>
+                    <d:propstat><d:prop><d:displayname>Ch 02.epub</d:displayname><d:resourcetype/></d:prop></d:propstat>
+                  </d:response>
+                  <d:response>
+                    <d:href>/manga/Publisher/ParitySeries/Ch%2003.pdf</d:href>
+                    <d:propstat><d:prop><d:displayname>Ch 03.pdf</d:displayname><d:resourcetype/></d:prop></d:propstat>
+                  </d:response>
+                </d:multistatus>
+                """.trimIndent()
+
+            val mockClient =
+                OkHttpClient
+                    .Builder()
+                    .addInterceptor { chain ->
+                        val req = chain.request()
+                        val path = req.url.encodedPath
+                        val (code, body) =
+                            when {
+                                req.method == "PROPFIND" && path == "/manga/Publisher/ParitySeries" ->
+                                    207 to seriesPropfindXml.toResponseBody("application/xml".toMediaType())
+                                req.method == "GET" && path == "/manga/Publisher/ParitySeries/Ch%2001.cbz" ->
+                                    200 to cbzBytes.toResponseBody("application/vnd.comicbook+zip".toMediaType())
+                                req.method == "GET" && path == "/manga/Publisher/ParitySeries/Ch%2002.epub" ->
+                                    200 to epubBytes.toResponseBody("application/epub+zip".toMediaType())
+                                else ->
+                                    404 to ByteArray(0).toResponseBody()
+                            }
+                        Response
+                            .Builder()
+                            .request(req)
+                            .protocol(Protocol.HTTP_1_1)
+                            .code(code)
+                            .message("OK")
+                            .body(body)
+                            .build()
+                    }.build()
+
+            val config =
+                SelfHostedServerConfig(
+                    id = "nas-webdav-parity",
+                    type = SelfHostedServerType.WEBDAV,
+                    name = "NAS Parity",
+                    baseUrl = "https://nas.local/manga",
+                )
+            val cache = WebDavArchiveLruCache(tempFolder.newFolder("webdav-parity-cache"))
+            val provider = WebDavRemoteLibraryProvider(client = mockClient, archiveCache = cache)
+            val source = WebDavBuiltInSource(config = config, customClient = mockClient, customProvider = provider)
+
+            val parsedPropfindChapters = WebDavBuiltInSource.parseChaptersFromPropfind(seriesPropfindXml, config)
+            assertEquals(
+                listOf("Publisher/ParitySeries/Ch 02.epub", "Publisher/ParitySeries/Ch 01.cbz"),
+                parsedPropfindChapters.map { it.url },
+            )
+
+            val series =
+                SManga.create().apply {
+                    title = "ParitySeries"
+                    url = "Publisher/ParitySeries"
+                }
+            val chapters = source.getChapterList(series)
+            assertEquals(2, chapters.size)
+            assertEquals(
+                listOf("Publisher/ParitySeries/Ch 02.epub", "Publisher/ParitySeries/Ch 01.cbz"),
+                chapters.map { it.url },
+            )
+
+            val epubPages = source.getPageList(chapters[0])
+            assertEquals(1, epubPages.size)
+            assertEquals("OEBPS/images/01.jpg", WebDavBuiltInSource.extractArchiveEntryName(epubPages[0].imageUrl!!))
+            val epubImg = source.getImage(epubPages[0])
+            assertArrayEquals(epubImageBytes, epubImg.body.bytes())
+            assertEquals("image/jpeg", epubImg.body.contentType()?.toString())
+
+            val cbzPages = source.getPageList(chapters[1])
+            assertEquals(1, cbzPages.size)
+            val cbzImg = source.getImage(cbzPages[0])
+            assertArrayEquals(cbzImageBytes, cbzImg.body.bytes())
+            assertEquals("image/png", cbzImg.body.contentType()?.toString())
+
+            val unsupportedPdfChapter =
+                SChapter.create().apply {
+                    url = "Publisher/ParitySeries/Ch 03.pdf"
+                    name = "Ch 03"
+                }
+            try {
+                source.getPageList(unsupportedPdfChapter)
+                fail("Expected IOException for unsupported PDF chapter")
+            } catch (_: IOException) {
+            }
+        }
 
     private fun buildZipBytes(entries: Map<String, ByteArray>): ByteArray {
         val baos = ByteArrayOutputStream()

@@ -7,6 +7,7 @@ import app.akaread.data.readinglist.MetronInfoParser
 import app.akaread.di.AppGraph
 import app.akaread.source.LocalSource
 import app.akaread.util.lang.compareToCaseInsensitiveNaturalOrder
+import app.akaread.util.storage.EpubFile
 import app.akaread.util.storage.archive.ArchiveFormat
 import app.akaread.util.storage.archive.archiveReader
 import app.akaread.util.system.ImageUtil
@@ -18,6 +19,8 @@ import eu.kanade.tachiyomi.source.model.SChapter
 import eu.kanade.tachiyomi.source.model.SManga
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import okhttp3.Headers
@@ -63,7 +66,7 @@ class WebDavBuiltInSource(
     override suspend fun getPopularManga(page: Int): MangasPage {
         if (page > 1) return MangasPage(emptyList(), hasNextPage = false)
         return withContext(Dispatchers.IO) {
-            val resources = provider.listDirectory(config, relativePath = "", depth = "1")
+            val resources = collectBrowseResources()
             val mangas =
                 parseSeriesFromResources(resources, config)
                     .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
@@ -74,7 +77,7 @@ class WebDavBuiltInSource(
     override suspend fun getLatestUpdates(page: Int): MangasPage {
         if (page > 1) return MangasPage(emptyList(), hasNextPage = false)
         return withContext(Dispatchers.IO) {
-            val resources = provider.listDirectory(config, relativePath = "", depth = "1")
+            val resources = collectBrowseResources()
             val mangas = parseSeriesFromResources(resources, config, sortByLatest = true)
             MangasPage(mangas, hasNextPage = false)
         }
@@ -87,7 +90,7 @@ class WebDavBuiltInSource(
     ): MangasPage {
         if (page > 1) return MangasPage(emptyList(), hasNextPage = false)
         return withContext(Dispatchers.IO) {
-            val resources = provider.listDirectory(config, relativePath = "", depth = "1")
+            val resources = collectBrowseResources()
             val trimmed = query.trim()
             val mangas =
                 parseSeriesFromResources(resources, config)
@@ -98,6 +101,75 @@ class WebDavBuiltInSource(
                             manga.author?.contains(trimmed, ignoreCase = true) == true
                     }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
             MangasPage(mangas, hasNextPage = false)
+        }
+    }
+
+    private suspend fun collectBrowseResources(): List<WebDavResource> {
+        val collected = mutableListOf<WebDavResource>()
+        val visited = hashSetOf<String>()
+        scanBrowseDirectory(
+            dirPath = "",
+            depth = 0,
+            visited = visited,
+            collected = collected,
+        )
+        return collected
+    }
+
+    private suspend fun scanBrowseDirectory(
+        dirPath: String,
+        depth: Int,
+        visited: MutableSet<String>,
+        collected: MutableList<WebDavResource>,
+    ) {
+        currentCoroutineContext().ensureActive()
+        val normalizedKey = dirPath.lowercase(Locale.ROOT)
+        if (!visited.add(normalizedKey)) return
+
+        val resources =
+            if (depth == 0) {
+                provider.listDirectory(config, relativePath = "", depth = "1")
+            } else {
+                try {
+                    provider.listDirectory(config, relativePath = encodePathSegments(dirPath), depth = "1")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    return
+                }
+            }
+
+        val childDirs = mutableListOf<String>()
+        var hasDirectChapterFile = false
+
+        for (resource in resources) {
+            collected += resource
+            val relPath = extractRelativePath(resource.href, config) ?: continue
+            if (relPath.isEmpty() || relPath.equals(dirPath, ignoreCase = true) || isIgnoredPath(relPath)) continue
+
+            if (resource.isCollection) {
+                if (depth < MAX_SUBDIR_DEPTH) {
+                    childDirs += relPath
+                }
+            } else {
+                val parsed = MasterFolderHierarchyParser.parseRelativePath(relPath)
+                if (parsed != null && isSupportedChapterFile(parsed.relativePath)) {
+                    hasDirectChapterFile = true
+                }
+            }
+        }
+
+        if (depth > 0 && hasDirectChapterFile) {
+            return
+        }
+
+        for (childDir in childDirs) {
+            scanBrowseDirectory(
+                dirPath = childDir,
+                depth = depth + 1,
+                visited = visited,
+                collected = collected,
+            )
         }
     }
 
@@ -185,10 +257,10 @@ class WebDavBuiltInSource(
                     }
 
                     val parsedEntry = MasterFolderHierarchyParser.parseRelativePath(relPath)
-                    if (parsedEntry != null) {
+                    if (parsedEntry != null && isSupportedChapterFile(parsedEntry.relativePath)) {
                         hasArchiveInDir = true
                         chapters += entryToChapter(parsedEntry, timestamp)
-                    } else {
+                    } else if (parsedEntry == null) {
                         val fileName = relPath.substringAfterLast('/')
                         if (isImageFileName(fileName) && !isCoverFileName(fileName)) {
                             hasLooseImagesInDir = true
@@ -244,6 +316,22 @@ class WebDavBuiltInSource(
                 }
             }
 
+            if (ArchiveFormat.isEpubExtension(ArchiveFormat.extensionOf(chapter.url))) {
+                val archiveFile = provider.getOrFetchArchive(config, encodePathSegments(chapter.url))
+                return@withContext EpubFile(archiveFile).use { epub ->
+                    epub
+                        .getImagesFromPages()
+                        .filterNot { ArchiveFormat.isHiddenEntry(it) }
+                        .mapIndexed { index, entryName ->
+                            Page(
+                                index = index,
+                                url = chapter.url,
+                                imageUrl = buildArchivePageUrl(config, chapter.url, entryName),
+                            )
+                        }
+                }
+            }
+
             if (!ArchiveFormat.isSupportedArchiveFile(chapter.url)) {
                 throw IOException("Unsupported WebDAV chapter archive format: ${chapter.url}")
             }
@@ -288,8 +376,16 @@ class WebDavBuiltInSource(
                     ?: throw IOException("Missing WebDAV archive path for page ${page.index}")
             val archiveFile = provider.getOrFetchArchive(config, encodePathSegments(archiveRelPath))
             val bytes =
-                archiveFile.archiveReader().use { reader ->
-                    reader.getInputStream(entryName)?.use { it.readBytes() }
+                if (ArchiveFormat.isEpubExtension(ArchiveFormat.extensionOf(archiveRelPath))) {
+                    EpubFile(archiveFile).use { epub ->
+                        epub.getEntry(entryName)?.let { entry ->
+                            epub.getInputStream(entry).use { it.readBytes() }
+                        }
+                    }
+                } else {
+                    archiveFile.archiveReader().use { reader ->
+                        reader.getInputStream(entryName)?.use { it.readBytes() }
+                    }
                 } ?: throw IOException("Archive entry not found: $entryName")
 
             Response
@@ -423,6 +519,7 @@ class WebDavBuiltInSource(
                     }
 
                     val entry = MasterFolderHierarchyParser.parseRelativePath(relPath) ?: continue
+                    if (!isSupportedChapterFile(entry.relativePath)) continue
                     val seriesPath =
                         if (entry.publisher != null) {
                             "${entry.publisher}/${entry.series}"
@@ -445,17 +542,28 @@ class WebDavBuiltInSource(
             }
 
             if (seriesByPath.isEmpty()) {
+                val collectionPaths =
+                    resources
+                        .asSequence()
+                        .filter { it.isCollection }
+                        .mapNotNull { extractRelativePath(it.href, config) }
+                        .filter { it.isNotEmpty() && !isIgnoredPath(it) }
+                        .toSet()
                 for (resource in resources) {
                     if (!resource.isCollection) continue
                     val relPath = extractRelativePath(resource.href, config) ?: continue
-                    if (relPath.isEmpty() || '/' in relPath || isIgnoredPath(relPath)) continue
+                    if (relPath.isEmpty() || isIgnoredPath(relPath)) continue
+                    if (collectionPaths.any { it.startsWith("$relPath/") }) continue
                     val timestamp = parseWebDavTimestamp(resource.lastModified)
-                    val displayTitle = resource.displayName.trim().ifEmpty { relPath }
+                    val segments = relPath.split('/')
+                    val displayTitle = resource.displayName.trim().ifEmpty { segments.last() }
+                    val publisher = if (segments.size >= 2) segments.first() else null
                     seriesByPath.putIfAbsent(
                         relPath,
                         SManga.create().apply {
                             url = relPath
                             title = displayTitle
+                            author = publisher
                         } to timestamp,
                     )
                 }
@@ -491,6 +599,7 @@ class WebDavBuiltInSource(
                     val relPath = extractRelativePath(resource.href, config) ?: return@mapNotNull null
                     if (relPath.isEmpty() || isIgnoredPath(relPath)) return@mapNotNull null
                     val entry = MasterFolderHierarchyParser.parseRelativePath(relPath) ?: return@mapNotNull null
+                    if (!isSupportedChapterFile(entry.relativePath)) return@mapNotNull null
                     entryToChapter(entry, parseWebDavTimestamp(resource.lastModified))
                 }
             return sortChapters(chapters)
@@ -602,6 +711,11 @@ class WebDavBuiltInSource(
                 val byNum = c2.chapter_number.compareTo(c1.chapter_number)
                 if (byNum != 0) byNum else c2.name.compareToCaseInsensitiveNaturalOrder(c1.name)
             }
+
+        internal fun isSupportedChapterFile(pathOrFileName: String): Boolean {
+            val ext = ArchiveFormat.extensionOf(pathOrFileName)
+            return ArchiveFormat.isSupportedArchiveExtension(ext) || ArchiveFormat.isEpubExtension(ext)
+        }
 
         private fun isDirectoryChapter(chapterUrl: String): Boolean = chapterUrl.endsWith("/")
 

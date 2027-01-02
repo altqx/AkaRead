@@ -5,6 +5,8 @@ import app.akaread.core.model.ReadingSession
 import app.akaread.core.model.Series
 import app.akaread.data.analytics.ReadingAnalyticsEngine
 import app.akaread.ui.more.stats.compose.RoomRepositorySummary
+import app.akaread.ui.more.stats.compose.formatSevenDayTotalText
+import app.akaread.ui.more.stats.compose.formatThirtyDayTotalText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -193,6 +195,45 @@ class StatsAnalyticsWiringTest {
 
         assertEquals(ReadingAnalyticsEngine.MAX_PAGES_PER_MINUTE * 60.0, fastSummary.pagesPerHour!!, 0.01)
         assertEquals(ReadingAnalyticsEngine.MIN_PAGES_PER_MINUTE * 60.0, slowSummary.pagesPerHour!!, 0.01)
+    }
+
+    @Test
+    fun excludesOlderSessionsFromSevenDayPageTotalsAndLabels() {
+        val today = LocalDate.parse("2026-03-30")
+        val sessions =
+            listOf(
+                session(
+                    seriesId = 1L,
+                    chapterId = 10L,
+                    date = today.minusDays(15).toString(),
+                    hour = 20,
+                    durationMs = 900_000L,
+                    pages = 45,
+                ),
+                session(
+                    seriesId = 1L,
+                    chapterId = 11L,
+                    date = today.minusDays(2).toString(),
+                    hour = 21,
+                    durationMs = 600_000L,
+                    pages = 25,
+                ),
+            )
+
+        val summary =
+            buildReadingAnalyticsSummary(
+                engine = engine,
+                sessions = sessions,
+                today = today,
+                zoneId = utc,
+            )
+
+        assertEquals(25, summary.sevenDayPages)
+        assertEquals(600_000L, summary.sevenDayDurationMs)
+        assertEquals(70, summary.thirtyDayPages)
+        assertEquals(1_500_000L, summary.thirtyDayDurationMs)
+        assertEquals("7d: 10min · 25 pg", formatSevenDayTotalText(summary))
+        assertEquals("25min · 70 pg", formatThirtyDayTotalText(summary))
     }
 
     private fun session(

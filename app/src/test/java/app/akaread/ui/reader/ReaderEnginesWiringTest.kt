@@ -238,6 +238,153 @@ class ReaderEnginesWiringTest {
             assertTrue(coordinator.searchChapter("冒険").isEmpty())
         }
 
+    @Test
+    fun guidedViewGenerationGateRejectsStaleAndCancelledCompletionsAndComputesAspectFitBounds() {
+        val width = 200
+        val height = 240
+        val page1Pixels = IntArray(width * height) { 0xFFFFFFFF.toInt() }
+        val page1TopLeft = PanelRect(10, 10, 90, 110)
+        val page1TopRight = PanelRect(110, 10, 190, 110)
+        listOf(page1TopLeft, page1TopRight).forEach { rect ->
+            fillRect(page1Pixels, width, rect, 0xFF181818.toInt())
+        }
+
+        val page2Pixels = IntArray(width * height) { 0xFFFFFFFF.toInt() }
+        val page2Top = PanelRect(20, 10, 180, 100)
+        val page2Bottom = PanelRect(20, 130, 180, 220)
+        listOf(page2Top, page2Bottom).forEach { rect ->
+            fillRect(page2Pixels, width, rect, 0xFF181818.toInt())
+        }
+
+        val gate = GuidedViewGenerationGate()
+        val gen1 = gate.beginGeneration()
+        val candidate1 = GuidedViewController()
+        val state1 =
+            candidate1.analyzePixels(
+                pageIndex = 1,
+                argbPixels = page1Pixels,
+                width = width,
+                height = height,
+                config = GuidedViewConfig(readingDirection = PanelReadingDirection.RTL),
+            )
+
+        assertTrue(gate.publishIfCurrent(gen1, isCoroutineActive = true, candidate1, state1))
+        assertEquals(1, gate.state.value.pageIndex)
+        assertEquals(page1TopRight, gate.state.value.activePanel)
+        assertNotNull(gate.state.value.activeMask)
+
+        val gen2 = gate.beginGeneration()
+        assertTrue(gen2 > gen1)
+        assertEquals(-1, gate.state.value.pageIndex)
+        assertFalse(gate.state.value.hasPanels)
+        assertNull(gate.state.value.activeMask)
+        assertNull(gate.nextPanel())
+
+        assertFalse(gate.publishIfCurrent(gen1, isCoroutineActive = true, candidate1, state1))
+        assertFalse(gate.state.value.hasPanels)
+        assertNull(gate.state.value.activeMask)
+
+        val candidate2 = GuidedViewController()
+        val state2 =
+            candidate2.analyzePixels(
+                pageIndex = 2,
+                argbPixels = page2Pixels,
+                width = width,
+                height = height,
+                config = GuidedViewConfig(readingDirection = PanelReadingDirection.RTL),
+            )
+        assertFalse(gate.publishIfCurrent(gen2, isCoroutineActive = false, candidate2, state2))
+        assertFalse(gate.state.value.hasPanels)
+        assertNull(gate.state.value.activeMask)
+
+        assertTrue(gate.publishIfCurrent(gen2, isCoroutineActive = true, candidate2, state2))
+        assertEquals(2, gate.state.value.pageIndex)
+        assertEquals(page2Top, gate.state.value.activePanel)
+        assertEquals(page2Bottom, gate.nextPanel())
+        assertEquals(page2Bottom, gate.state.value.activePanel)
+        assertEquals(page2Top, gate.previousPanel())
+
+        val genAfterReset = gate.reset()
+        assertTrue(genAfterReset > gen2)
+        assertFalse(gate.state.value.hasPanels)
+        assertNull(gate.state.value.activeMask)
+        assertFalse(gate.publishIfCurrent(gen2, isCoroutineActive = true, candidate2, state2))
+
+        val portraitFit = computeAspectFitContentRect(viewWidth = 1000f, viewHeight = 2000f, pageWidth = 800, pageHeight = 1000)
+        assertNotNull(portraitFit)
+        assertEquals(0f, portraitFit!!.left, 0.01f)
+        assertEquals(375f, portraitFit.top, 0.01f)
+        assertEquals(1000f, portraitFit.right, 0.01f)
+        assertEquals(1625f, portraitFit.bottom, 0.01f)
+
+        val landscapeFit = computeAspectFitContentRect(viewWidth = 2000f, viewHeight = 1000f, pageWidth = 800, pageHeight = 1000)
+        assertNotNull(landscapeFit)
+        assertEquals(600f, landscapeFit!!.left, 0.01f)
+        assertEquals(0f, landscapeFit.top, 0.01f)
+        assertEquals(1400f, landscapeFit.right, 0.01f)
+        assertEquals(1000f, landscapeFit.bottom, 0.01f)
+    }
+
+    @Test
+    fun persistedYomitanDictionariesReloadAcrossFreshStoreAndDeleteOnClear() {
+        val dictDir = tempFolder.newFolder(ReaderOcrCoordinator.YOMITAN_DICTIONARIES_DIR)
+        val zipBytes =
+            buildZipBytes(
+                mapOf(
+                    "index.json" to """{"title":"JMdict Persistent","format":3,"revision":"2026-02"}""",
+                    "term_bank_1.json" to
+                        """
+                        [
+                          ["食べる", "たべる", "v1 vt", "v1", 100, ["to eat"], 1, ""]
+                        ]
+                        """.trimIndent(),
+                ),
+            )
+
+        val initialStore = YomitanDictionaryStore()
+        val importedMeta =
+            ReaderOcrCoordinator.persistAndImportZip(
+                directory = dictDir,
+                store = initialStore,
+                input = ByteArrayInputStream(zipBytes),
+            )
+        assertEquals("JMdict Persistent", importedMeta.title)
+        assertEquals(1, initialStore.loadedDictionaries.size)
+        val persistedFiles = dictDir.listFiles { file -> file.isFile && file.extension == "zip" }.orEmpty()
+        assertEquals(1, persistedFiles.size)
+
+        val restartedStore = YomitanDictionaryStore()
+        assertTrue(restartedStore.loadedDictionaries.isEmpty())
+        val restartedCoordinator =
+            ReaderOcrCoordinator(
+                yomitanDictionaryStore = restartedStore,
+                owOcrHttpBackend = null,
+                srsVocabBuilder = SrsVocabBuilder(preferenceStore = InMemoryPreferenceStore()),
+                persistedDictionariesDir = dictDir,
+            )
+        assertEquals(1, restartedStore.loadedDictionaries.size)
+        assertEquals(1, restartedCoordinator.state.value.loadedDictionaryCount)
+
+        val lookup =
+            restartedCoordinator.lookupText(
+                pageIndex = 0,
+                text = "食べていた",
+                blockBounds = NormalizedRect(0.1f, 0.1f, 0.4f, 0.3f),
+            )
+        assertNotNull(lookup.dictionaryLookup)
+        assertEquals("食べる", lookup.dictionaryLookup!!.dictionaryForm)
+
+        restartedCoordinator.clearDictionaries(dictDir)
+        assertTrue(restartedStore.loadedDictionaries.isEmpty())
+        assertEquals(0, restartedCoordinator.state.value.loadedDictionaryCount)
+        assertTrue(dictDir.listFiles { file -> file.isFile && file.extension == "zip" }.orEmpty().isEmpty())
+
+        val postClearStore = YomitanDictionaryStore()
+        val reloadedCount = ReaderOcrCoordinator.reloadPersistedDictionaries(dictDir, postClearStore)
+        assertEquals(0, reloadedCount)
+        assertTrue(postClearStore.loadedDictionaries.isEmpty())
+    }
+
     private fun fillRect(
         pixels: IntArray,
         stride: Int,

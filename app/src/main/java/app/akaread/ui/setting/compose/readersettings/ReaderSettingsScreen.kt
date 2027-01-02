@@ -132,6 +132,8 @@ fun ReaderSettingsScreen(
     onMultiSelectClick: MultiSelectDialogLauncher = { _, _, _, _, _, _, _, _ -> },
     yomitanDictionarySummary: String = "",
     onImportYomitanDictionaryClick: () -> Unit = {},
+    hasLoadedYomitanDictionaries: Boolean = false,
+    onClearYomitanDictionariesClick: () -> Unit = {},
     srsDeckSummary: String = "",
     onExportSrsAnkiTsvClick: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -586,6 +588,7 @@ fun ReaderSettingsScreen(
                 put("create_folder_per_manga", nextIdx++)
                 put("category_ocr", nextIdx)
                 put("import_yomitan_dictionary", nextIdx)
+                put("clear_yomitan_dictionaries", nextIdx)
                 put("export_srs_anki_tsv", nextIdx)
                 put(Keys.owOcrEndpointUrl, nextIdx)
             }
@@ -1775,6 +1778,17 @@ fun ReaderSettingsScreen(
                         shapes = shapes,
                         highlighted = highlightedKey == "import_yomitan_dictionary",
                     )
+                }
+                if (hasLoadedYomitanDictionaries) {
+                    item { shapes ->
+                        ClickPreferenceRow(
+                            title = "Clear Yomitan dictionaries",
+                            summary = "Remove imported dictionaries from device",
+                            onClick = onClearYomitanDictionariesClick,
+                            shapes = shapes,
+                            highlighted = highlightedKey == "clear_yomitan_dictionaries",
+                        )
+                    }
                 }
                 item { shapes ->
                     ClickPreferenceRow(

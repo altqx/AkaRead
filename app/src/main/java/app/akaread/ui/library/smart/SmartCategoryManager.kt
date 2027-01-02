@@ -112,6 +112,14 @@ class SmartCategoryManager(
         return BUILT_IN_PRESETS
     }
 
+    fun restoreBuiltInPresets(): List<SmartCategory> {
+        val builtInIds = BUILT_IN_PRESETS.mapTo(HashSet()) { it.id }
+        val customCategories = getAll().filter { !it.builtIn && it.id !in builtInIds }
+        val restored = BUILT_IN_PRESETS + customCategories
+        saveAll(restored)
+        return restored
+    }
+
     fun evaluate(
         smartCategory: SmartCategory,
         items: List<LibraryItem>,

@@ -6,6 +6,7 @@ import android.view.Display
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -20,6 +21,7 @@ import app.akaread.data.preference.PreferenceValues
 import app.akaread.data.preference.asImmediateFlow
 import app.akaread.data.preference.asImmediateFlowIn
 import app.akaread.di.AppGraph
+import app.akaread.ui.reader.ocr.ReaderOcrCoordinator
 import app.akaread.ui.reader.settings.AutoWebtoonMode
 import app.akaread.ui.reader.settings.FlashColor
 import app.akaread.ui.reader.settings.OrientationType
@@ -60,6 +62,14 @@ class SettingsReaderController : ComposeSettingsController() {
         var loadedTermCount by remember { mutableIntStateOf(yomitanDictionaryStore.termCount) }
         var srsCardCount by remember { mutableIntStateOf(srsVocabBuilder.getCards().size) }
 
+        LaunchedEffect(Unit) {
+            withContext(Dispatchers.IO) {
+                ReaderOcrCoordinator.reloadPersistedDictionaries(context, yomitanDictionaryStore)
+            }
+            loadedDictCount = yomitanDictionaryStore.loadedDictionaries.size
+            loadedTermCount = yomitanDictionaryStore.termCount
+        }
+
         val importYomitanLauncher =
             rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
                 if (uri == null) return@rememberLauncherForActivityResult
@@ -67,7 +77,7 @@ class SettingsReaderController : ComposeSettingsController() {
                     try {
                         val meta =
                             context.contentResolver.openInputStream(uri)?.use { stream ->
-                                yomitanDictionaryStore.importZipStream(stream)
+                                ReaderOcrCoordinator.persistAndImportZip(context, yomitanDictionaryStore, stream)
                             } ?: error("Unable to read selected dictionary archive")
                         val dictCount = yomitanDictionaryStore.loadedDictionaries.size
                         val termCount = yomitanDictionaryStore.termCount
@@ -128,6 +138,27 @@ class SettingsReaderController : ComposeSettingsController() {
             yomitanDictionarySummary = yomitanSummary,
             onImportYomitanDictionaryClick = {
                 importYomitanLauncher.launch(arrayOf("application/zip", "application/octet-stream", "*/*"))
+            },
+            hasLoadedYomitanDictionaries = loadedDictCount > 0,
+            onClearYomitanDictionariesClick = {
+                coroutineScope.launch(Dispatchers.IO) {
+                    try {
+                        ReaderOcrCoordinator.clearPersistedDictionaries(context, yomitanDictionaryStore)
+                        val dictCount = yomitanDictionaryStore.loadedDictionaries.size
+                        val termCount = yomitanDictionaryStore.termCount
+                        withContext(Dispatchers.Main) {
+                            loadedDictCount = dictCount
+                            loadedTermCount = termCount
+                            context.toast("Cleared Yomitan dictionaries")
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        withContext(Dispatchers.Main) {
+                            context.toast("Failed to clear dictionaries: ${e.message ?: "Unknown error"}")
+                        }
+                    }
+                }
             },
             srsDeckSummary = srsSummary,
             onExportSrsAnkiTsvClick = {
@@ -854,6 +885,11 @@ class SettingsReaderController : ComposeSettingsController() {
                     key = "import_yomitan_dictionary"
                     title = "Import Yomitan dictionary (.zip)"
                     summary = "Import a Yomitan .zip dictionary"
+                }
+                preference {
+                    key = "clear_yomitan_dictionaries"
+                    title = "Clear Yomitan dictionaries"
+                    summary = "Remove imported dictionaries from device"
                 }
                 preference {
                     key = "export_srs_anki_tsv"

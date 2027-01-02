@@ -33,6 +33,7 @@ import app.akaread.data.preference.MANGA_OUTSIDE_RELEASE_PERIOD
 import app.akaread.data.preference.MARK_DUPLICATE_CHAPTER_READ_EXISTING
 import app.akaread.data.preference.MARK_DUPLICATE_CHAPTER_READ_NEW
 import app.akaread.data.preference.asImmediateFlowIn
+import app.akaread.data.readinglist.CblEntry
 import app.akaread.data.readinglist.CblReadingList
 import app.akaread.data.readinglist.CblReadingListParser
 import app.akaread.data.readinglist.LibraryChapterRef
@@ -47,6 +48,7 @@ import app.akaread.ui.library.display.TabbedLibraryDisplaySheet
 import app.akaread.ui.library.smart.SmartCategory
 import app.akaread.ui.library.smart.SmartCategoryManager
 import app.akaread.ui.main.MainActivity
+import app.akaread.ui.manga.MangaDetailsController
 import app.akaread.ui.setting.compose.ComposeSettingsController
 import app.akaread.ui.setting.compose.librarysettings.SettingsLibraryScreen
 import app.akaread.util.system.launchIO
@@ -66,6 +68,7 @@ class SettingsLibraryController : ComposeSettingsController() {
     private val db: DatabaseHelper = AppGraph.get().databaseHelper
     private val readingListManager: ReadingListManager = AppGraph.get().readingListManager
     private val smartCategoryManager: SmartCategoryManager = AppGraph.get().smartCategoryManager
+    private var activeReadingListEntryByListId by mutableStateOf<Map<String, Pair<Long, Long>>>(emptyMap())
 
     @Composable
     override fun ComposeContent() {
@@ -88,11 +91,23 @@ class SettingsLibraryController : ComposeSettingsController() {
             onLibraryUpdateIntervalChange = ::onLibraryUpdateIntervalChange,
             onLibraryUpdateDeviceRestrictionChange = ::onLibraryUpdateDeviceRestrictionChange,
             contentPadding = contentPaddingValues(),
-            readingListsCount = readingLists.size,
-            readingListsGhostCount = readingLists.sumOf { it.ghostCount },
+            readingLists = readingLists,
+            activeReadingListEntries = activeReadingListEntryByListId,
             smartCategories = smartCategories,
             onImportCblClick = { importCblLauncher.launch(arrayOf("*/*")) },
             onRelinkReadingListsClick = { relinkAllReadingLists(context) },
+            onOpenReadingListEntry = { listId, entry -> openReadingListEntry(context, listId, entry) },
+            onOpenPreviousReadingListEntry = { listId, mangaId, chapterId ->
+                navigateReadingListEntry(context, listId, mangaId, chapterId, forward = false)
+            },
+            onOpenNextReadingListEntry = { listId, mangaId, chapterId ->
+                navigateReadingListEntry(context, listId, mangaId, chapterId, forward = true)
+            },
+            onDeleteReadingList = { list ->
+                readingListManager.deleteList(list.id)
+                activeReadingListEntryByListId = activeReadingListEntryByListId - list.id
+                context.toast("Deleted reading list \"${list.name}\"")
+            },
             onCreateSmartCategory = { name, query ->
                 runCatching {
                     smartCategories =
@@ -114,10 +129,79 @@ class SettingsLibraryController : ComposeSettingsController() {
                 smartCategories = smartCategoryManager.setEnabled(id, enabled)
             },
             onResetSmartCategoryPresets = {
-                smartCategories = smartCategoryManager.resetToDefaults()
-                context.toast("Restored ${smartCategories.size} smart category presets")
+                smartCategories = smartCategoryManager.restoreBuiltInPresets()
+                context.toast("Restored ${SmartCategoryManager.BUILT_IN_PRESETS.size} smart category presets")
             },
         )
+    }
+
+    private fun openReadingListEntry(
+        context: Context,
+        listId: String,
+        entry: CblEntry,
+    ) {
+        val mangaId = entry.linkedMangaId
+        val chapterId = entry.linkedChapterId
+        if (mangaId == null || chapterId == null) {
+            context.toast("Entry is not linked to your library")
+            return
+        }
+        activeReadingListEntryByListId = activeReadingListEntryByListId + (listId to (mangaId to chapterId))
+        openReadingListManga(context, mangaId)
+    }
+
+    private fun navigateReadingListEntry(
+        context: Context,
+        listId: String,
+        currentMangaId: Long,
+        currentChapterId: Long,
+        forward: Boolean,
+    ) {
+        val target =
+            if (forward) {
+                readingListManager.resolveNextChapter(
+                    listId = listId,
+                    currentMangaId = currentMangaId,
+                    currentChapterId = currentChapterId,
+                )
+            } else {
+                readingListManager.resolvePreviousChapter(
+                    listId = listId,
+                    currentMangaId = currentMangaId,
+                    currentChapterId = currentChapterId,
+                )
+            }
+        if (target == null) {
+            context.toast(if (forward) "No next linked entry" else "No previous linked entry")
+            return
+        }
+        activeReadingListEntryByListId = activeReadingListEntryByListId + (listId to (target.mangaId to target.chapterId))
+        openReadingListManga(context, target.mangaId)
+    }
+
+    private fun openReadingListManga(
+        context: Context,
+        mangaId: Long,
+    ) {
+        viewScope.launchIO {
+            try {
+                val manga = db.getManga(mangaId).executeAsBlocking()
+                withUIContext {
+                    if (manga != null) {
+                        hostRouter.pushController(MangaDetailsController(manga).withFadeTransaction())
+                    } else {
+                        context.toast("Series is no longer in your library")
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Timber.e(e, "Failed to open reading list entry mangaId=$mangaId")
+                withUIContext {
+                    context.toast("Unable to open series")
+                }
+            }
+        }
     }
 
     private fun importCblFromUri(
@@ -358,6 +442,12 @@ class SettingsLibraryController : ComposeSettingsController() {
 
             preferenceCategory {
                 title = "Reading Lists & Smart Categories"
+                preference {
+                    key = "reading_lists_manage"
+                    isPersistent = false
+                    title = "Reading lists"
+                    summary = "Browse, open, and manage saved CBL reading lists"
+                }
                 preference {
                     key = "reading_lists_import_cbl"
                     isPersistent = false

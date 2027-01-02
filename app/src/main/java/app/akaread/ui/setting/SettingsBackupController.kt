@@ -102,6 +102,7 @@ class SettingsBackupController : ComposeSettingsController() {
         val koSyncDeviceName by preferences.koSyncDeviceName().collectAsState()
         val googleDriveClientId by preferences.googleDriveClientId().collectAsState()
         val googleDriveAccessToken by preferences.googleDriveAccessToken().collectAsState()
+        val googleDriveRefreshToken by preferences.googleDriveRefreshToken().collectAsState()
         val syncExcludeDevicePrefs by preferences.syncExcludeDevicePreferences().collectAsState()
         val context = LocalContext.current
         val usingUnifiedStorage = baseStorageDirectory.isNotBlank()
@@ -228,7 +229,9 @@ class SettingsBackupController : ComposeSettingsController() {
                     koSyncHasPassword = koSyncPasswordHash.isNotBlank(),
                     koSyncDeviceName = koSyncDeviceName,
                     googleDriveClientId = googleDriveClientId,
-                    googleDriveConnected = googleDriveAccessToken.isNotBlank(),
+                    googleDriveConnected =
+                        googleDriveAccessToken.isNotBlank() ||
+                            (googleDriveClientId.isNotBlank() && googleDriveRefreshToken.isNotBlank()),
                     excludeDevicePreferences = syncExcludeDevicePrefs,
                 ),
             onSaveSyncYomi = ::onSaveSyncYomi,
@@ -236,6 +239,7 @@ class SettingsBackupController : ComposeSettingsController() {
             onSaveKoSync = ::onSaveKoSync,
             onLaunchGoogleDriveAuth = ::onLaunchGoogleDriveAuth,
             onCompleteGoogleDriveAuth = ::onCompleteGoogleDriveAuth,
+            onDisconnectGoogleDrive = ::onDisconnectGoogleDrive,
             onExcludeDevicePreferencesChange = { preferences.syncExcludeDevicePreferences().set(it) },
             onSyncNowClick = ::onSyncNowClick,
             contentPadding = contentPaddingValues(),
@@ -556,8 +560,9 @@ class SettingsBackupController : ComposeSettingsController() {
         val trimmedClientId = clientId.trim()
         val trimmedRedirectUri = redirectUri.trim().ifBlank { CloudSyncCoordinator.DEFAULT_GOOGLE_DRIVE_REDIRECT_URI }
         val trimmedCode = authCode.trim()
-        val verifier = pendingGoogleDriveCodeVerifier
-        if (trimmedClientId.isBlank() || trimmedCode.isBlank() || verifier.isNullOrBlank()) {
+        val coordinator = CloudSyncCoordinator.fromAppGraph(appContext)
+        val verifier = pendingGoogleDriveCodeVerifier?.takeIf { it.isNotBlank() } ?: coordinator.pendingGoogleDriveCodeVerifier()
+        if (trimmedClientId.isBlank() || trimmedCode.isBlank() || verifier.isBlank()) {
             activity?.toast("Launch browser authorization first, then paste the code")
             return
         }
@@ -565,14 +570,12 @@ class SettingsBackupController : ComposeSettingsController() {
         viewScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    CloudSyncCoordinator
-                        .fromAppGraph(appContext)
-                        .completeGoogleDriveAuth(
-                            clientId = trimmedClientId,
-                            redirectUri = trimmedRedirectUri,
-                            authorizationCode = trimmedCode,
-                            codeVerifier = verifier,
-                        )
+                    coordinator.completeGoogleDriveAuth(
+                        clientId = trimmedClientId,
+                        redirectUri = trimmedRedirectUri,
+                        authorizationCode = trimmedCode,
+                        codeVerifier = verifier,
+                    )
                 }
                 pendingGoogleDriveCodeVerifier = null
                 scheduleCloudSyncIfConfigured()
@@ -583,6 +586,14 @@ class SettingsBackupController : ComposeSettingsController() {
                 activity?.toast(e.message ?: "Google Drive authorization failed")
             }
         }
+    }
+
+    private fun onDisconnectGoogleDrive() {
+        val appContext = applicationContext ?: activity?.applicationContext ?: return
+        CloudSyncCoordinator.fromAppGraph(appContext).disconnectGoogleDrive()
+        pendingGoogleDriveCodeVerifier = null
+        scheduleCloudSyncIfConfigured()
+        activity?.toast("Google Drive disconnected")
     }
 
     private fun onSyncNowClick() {

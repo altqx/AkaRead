@@ -298,7 +298,11 @@ class LocalSource(
                 runCatching { file.inputStream().use { ComicInfo.parse(it) } }.getOrNull()?.language?.let { return it }
             }
             findRootMetronInfoFile(mangaDirs)?.let { file ->
-                runCatching { file.readBytes() }.getOrNull()?.let(::parseMetronMetadata)?.language?.let { return it }
+                runCatching { file.readBytes() }
+                    .getOrNull()
+                    ?.let { bytes -> runCatching { parseMetronMetadata(bytes) }.getOrNull() }
+                    ?.language
+                    ?.let { return it }
             }
             findLegacyJsonEntry(mangaDirs)?.let { (_, file) ->
                 runCatching { file.inputStream().use { json.decodeFromStream<MangaJson>(it) } }.getOrNull()?.lang?.let { return it }
@@ -335,7 +339,10 @@ class LocalSource(
                                 .onFailure { Timber.e(it, "Failed to read ${MetronInfoParser.METRON_INFO_FILE} for ${manga.title}") }
                                 .getOrNull()
                         if (metronBytes != null) {
-                            val metron = parseMetronMetadata(metronBytes)
+                            val metron =
+                                runCatching { parseMetronMetadata(metronBytes) }
+                                    .onFailure { Timber.e(it, "Failed to parse ${MetronInfoParser.METRON_INFO_FILE} for ${manga.title}") }
+                                    .getOrNull()
                             if (metron != null) {
                                 applyMetronMetadata(
                                     target = updated,
@@ -346,6 +353,8 @@ class LocalSource(
                                 if (comicInfo.language == null) {
                                     metron.language?.let(onLanguage)
                                 }
+                            } else {
+                                Timber.w("Failed to parse ${MetronInfoParser.METRON_INFO_FILE} for ${manga.title}")
                             }
                         }
                     }
@@ -361,13 +370,18 @@ class LocalSource(
                     runCatching { rootMetronInfo.readBytes() }
                         .onFailure { Timber.e(it, "Failed to read ${MetronInfoParser.METRON_INFO_FILE} for ${manga.title}") }
                         .getOrNull()
-                val metron = metronBytes?.let(::parseMetronMetadata)
-                if (metron != null) {
-                    noXmlFiles.forEach(File::delete)
-                    metron.language?.let(onLanguage)
-                    return manga.copyWithMetronMetadata(metron)
+                if (metronBytes != null) {
+                    val metron =
+                        runCatching { parseMetronMetadata(metronBytes) }
+                            .onFailure { Timber.e(it, "Failed to parse ${MetronInfoParser.METRON_INFO_FILE} for ${manga.title}") }
+                            .getOrNull()
+                    if (metron != null) {
+                        noXmlFiles.forEach(File::delete)
+                        metron.language?.let(onLanguage)
+                        return manga.copyWithMetronMetadata(metron)
+                    }
+                    Timber.w("Failed to parse ${MetronInfoParser.METRON_INFO_FILE} for ${manga.title}")
                 }
-                return manga
             }
 
             findLegacyJsonEntry(mangaDirs)?.let { (dir, jsonFile) ->
@@ -416,15 +430,25 @@ class LocalSource(
                             hadReadFailure = true
                             Timber.e(it, "Failed to read $COMIC_INFO_FILE from ${chapterFile.name}")
                         }.getOrNull()
-                val comicInfo = comicBytes?.let { ComicInfo.parse(it.inputStream()) }
+                val comicInfo =
+                    comicBytes?.let {
+                        runCatching { ComicInfo.parse(it.inputStream()) }
+                            .onFailure { Timber.e(it, "Failed to parse $COMIC_INFO_FILE from ${chapterFile.name}") }
+                            .getOrNull()
+                    }
 
                 val metronBytes =
                     runCatching { readChapterMetronInfo(chapterFile) }
                         .onFailure { Timber.e(it, "Failed to read ${MetronInfoParser.METRON_INFO_FILE} from ${chapterFile.name}") }
                         .getOrNull()
-                val metron = metronBytes?.let(::parseMetronMetadata)
+                val metron =
+                    metronBytes?.let {
+                        runCatching { parseMetronMetadata(it) }
+                            .onFailure { Timber.e(it, "Failed to parse ${MetronInfoParser.METRON_INFO_FILE} from ${chapterFile.name}") }
+                            .getOrNull()
+                    }
 
-                if (comicInfo != null) {
+                if (comicInfo != null && comicBytes != null) {
                     val targetDir = chapterFile.parentFile ?: mangaDirs.first()
                     runCatching { writeBytesSafely(File(targetDir, COMIC_INFO_FILE), comicBytes) }
                         .onFailure { Timber.e(it, "Failed to write extracted $COMIC_INFO_FILE for ${manga.title}") }

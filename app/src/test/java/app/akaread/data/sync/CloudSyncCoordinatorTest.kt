@@ -8,6 +8,8 @@ import app.akaread.data.backup.models.BackupProtoBuf
 import app.akaread.data.preference.InMemoryPreferenceStore
 import app.akaread.data.readinglist.CblEntry
 import app.akaread.data.readinglist.CblReadingList
+import app.akaread.data.readinglist.LibraryChapterRef
+import app.akaread.data.readinglist.LibrarySeriesRef
 import app.akaread.data.readinglist.ReadingListManager
 import kotlinx.coroutines.runBlocking
 import okhttp3.Interceptor
@@ -168,6 +170,120 @@ class CloudSyncCoordinatorTest {
             assertEquals(listOf("Remote Title"), restoredBackup.backupManga.map { it.title })
             assertNotNull(readingListManager.getList("remote-list"))
             assertEquals("Remote Event Order", readingListManager.getList("remote-list")!!.name)
+            assertEquals(listOf("7:/series/remote"), readingListManager.getList("remote-list")!!.entries.map { it.series })
+        }
+
+    @Test
+    fun syncYomiReadingListsPreserveEntriesRelinkAndRespectUpdatedAtTimestamps() =
+        runBlocking {
+            var now = 10_000L
+            var serverRecords =
+                listOf(
+                    SyncReadingListRecord(
+                        id = "event-1",
+                        name = "Event Order v1",
+                        seriesKeys = listOf("Berserk:1", "Vagabond:2"),
+                        updatedAtMs = 5_000L,
+                    ),
+                )
+            val sentReadingLists = mutableListOf<List<SyncReadingListRecord>>()
+            val helperClient = SyncYomiV2Client(fakeOkHttpClient { emptyResponse(it, 200) })
+
+            val okHttp =
+                fakeOkHttpClient { request ->
+                    when (request.url.encodedPath) {
+                        "/api/sync/v2/capabilities" ->
+                            jsonResponse(
+                                request,
+                                200,
+                                """{"protocol_version":2,"supports_deletions":true,"supports_chunked_merge":true,"supports_extension_items":true}""",
+                            )
+                        "/api/sync/v2/merge" -> {
+                            val buf = Buffer()
+                            request.body!!.writeTo(buf)
+                            val outgoing = decodeGzippedBackup(buf.readByteArray())
+                            sentReadingLists += helperClient.decodeReadingLists(outgoing.items)
+                            val serverBackup = Backup(items = serverRecords.map(helperClient::encodeReadingListItem))
+                            Response
+                                .Builder()
+                                .request(request)
+                                .protocol(Protocol.HTTP_1_1)
+                                .code(200)
+                                .message("OK")
+                                .header("Content-Encoding", "gzip")
+                                .body(encodeGzippedBackup(serverBackup).toResponseBody("application/x-protobuf".toMediaType()))
+                                .build()
+                        }
+                        else -> emptyResponse(request, 404)
+                    }
+                }
+
+            val readingListManager = ReadingListManager(InMemoryPreferenceStore())
+            val config =
+                InMemoryCloudSyncConfigStore(
+                    syncYomiHost = "https://sync.example.com",
+                    syncYomiApiKey = "secret-api-key",
+                )
+            val coordinator =
+                createCoordinator(
+                    config = config,
+                    okHttpClient = okHttp,
+                    bridge = FakeCloudSyncBackupBridge(localBytes = encodeGzippedBackup(Backup())),
+                    readingListManager = readingListManager,
+                    readingListRelinkCatalogProvider = {
+                        listOf(LibrarySeriesRef(mangaId = 10L, title = "Berserk")) to
+                            listOf(LibraryChapterRef(chapterId = 101L, mangaId = 10L, chapterNumber = 1f, name = "Ch. 1"))
+                    },
+                    clockMillis = { now },
+                )
+
+            val first = coordinator.syncSyncYomi()
+            assertTrue(first is CloudSyncBackendResult.Success)
+            val imported = readingListManager.getList("event-1")
+            assertNotNull(imported)
+            assertEquals("Event Order v1", imported!!.name)
+            assertEquals(2, imported.entries.size)
+            assertEquals("Berserk", imported.entries[0].series)
+            assertEquals("1", imported.entries[0].number)
+            assertEquals(10L, imported.entries[0].linkedMangaId)
+            assertEquals(101L, imported.entries[0].linkedChapterId)
+            assertEquals("Vagabond", imported.entries[1].series)
+            assertEquals("2", imported.entries[1].number)
+            assertTrue(imported.entries[1].isGhost)
+
+            now = 20_000L
+            serverRecords =
+                listOf(
+                    SyncReadingListRecord(
+                        id = "event-1",
+                        name = "Stale Name",
+                        seriesKeys = listOf("Old:9"),
+                        updatedAtMs = 4_000L,
+                    ),
+                )
+            val second = coordinator.syncSyncYomi()
+            assertTrue(second is CloudSyncBackendResult.Success)
+            assertEquals(5_000L, sentReadingLists[1].single().updatedAtMs)
+            assertEquals("Event Order v1", readingListManager.getList("event-1")!!.name)
+            assertEquals(2, readingListManager.getList("event-1")!!.entries.size)
+
+            now = 30_000L
+            serverRecords =
+                listOf(
+                    SyncReadingListRecord(
+                        id = "event-1",
+                        name = "Event Order v2",
+                        seriesKeys = listOf("Berserk:1", "Monster:3"),
+                        updatedAtMs = 8_000L,
+                    ),
+                )
+            val third = coordinator.syncSyncYomi()
+            assertTrue(third is CloudSyncBackendResult.Success)
+            val updated = readingListManager.getList("event-1")!!
+            assertEquals("Event Order v2", updated.name)
+            assertEquals(listOf("Berserk" to "1", "Monster" to "3"), updated.entries.map { it.series to it.number })
+            assertEquals(10L, updated.entries[0].linkedMangaId)
+            assertEquals(101L, updated.entries[0].linkedChapterId)
         }
 
     @Test
@@ -322,6 +438,104 @@ class CloudSyncCoordinatorTest {
         }
 
     @Test
+    fun syncKoSyncActivelyPullsAheadRemoteProgressPushesLocalProgressAndDrainsQueue() =
+        runBlocking {
+            val chapterRemoteAhead =
+                KoSyncChapterSnapshot(
+                    chapterId = 1L,
+                    mangaId = 10L,
+                    sourceId = 1L,
+                    mangaUrl = "/manga/one",
+                    chapterUrl = "/ch/1",
+                    lastPageRead = 4,
+                    pagesLeft = 16,
+                    read = false,
+                    lastReadMs = 1_700_000_000_000L,
+                )
+            val chapterLocalAhead =
+                KoSyncChapterSnapshot(
+                    chapterId = 2L,
+                    mangaId = 10L,
+                    sourceId = 1L,
+                    mangaUrl = "/manga/one",
+                    chapterUrl = "/ch/2",
+                    lastPageRead = 15,
+                    pagesLeft = 5,
+                    read = false,
+                    lastReadMs = 1_700_000_100_000L,
+                )
+            val hashRemoteAhead = CloudSyncCoordinator.computeKoSyncDocumentHash(chapterRemoteAhead)
+            val hashLocalAhead = CloudSyncCoordinator.computeKoSyncDocumentHash(chapterLocalAhead)
+            val pushedDocs = mutableListOf<String>()
+            var failPushes = false
+
+            val okHttp =
+                fakeOkHttpClient { request ->
+                    when {
+                        request.method == "GET" && request.url.encodedPath == "/syncs/progress/$hashRemoteAhead" ->
+                            jsonResponse(
+                                request,
+                                200,
+                                """{"document":"$hashRemoteAhead","progress":"page-12","percentage":0.6,"device":"Kobo","device_id":"k1","timestamp":1700000500}""",
+                            )
+                        request.method == "GET" && request.url.encodedPath == "/syncs/progress/$hashLocalAhead" ->
+                            emptyResponse(request, 404)
+                        request.method == "PUT" && request.url.encodedPath == "/syncs/progress" -> {
+                            val buf = Buffer()
+                            request.body!!.writeTo(buf)
+                            val body = buf.readUtf8()
+                            if (failPushes) {
+                                emptyResponse(request, 503)
+                            } else {
+                                Regex("\"document\":\"([^\"]+)\"").find(body)?.groupValues?.get(1)?.let { pushedDocs += it }
+                                emptyResponse(request, 200)
+                            }
+                        }
+                        else -> emptyResponse(request, 404)
+                    }
+                }
+
+            val progressStore = FakeKoSyncProgressStore(listOf(chapterRemoteAhead, chapterLocalAhead))
+            val koSyncClient = KoSyncClient(okHttp)
+            koSyncClient.retryQueue.enqueue(
+                KoSyncProgress(document = "doc-queued-before", progress = "page-2", percentage = 0.1, device = "Pixel"),
+            )
+            val config =
+                InMemoryCloudSyncConfigStore(
+                    syncDeviceId = "akaread-test",
+                    koSyncServerUrl = "https://kosync.example.com",
+                    koSyncUsername = "alice",
+                    koSyncPasswordHash = KoSyncClient.hashPassword("pw"),
+                    koSyncDeviceName = "Pixel",
+                )
+            val coordinator =
+                createCoordinator(
+                    config = config,
+                    okHttpClient = okHttp,
+                    bridge = FakeCloudSyncBackupBridge(),
+                    koSyncClient = koSyncClient,
+                    koSyncProgressStore = progressStore,
+                )
+
+            val result = coordinator.syncKoSync()
+            assertTrue("Expected Success, got $result", result is CloudSyncBackendResult.Success)
+            assertEquals(listOf("doc-queued-before", hashLocalAhead), pushedDocs)
+            assertEquals(0, koSyncClient.retryQueue.size())
+            assertEquals(1, progressStore.appliedUpdates.size)
+            val applied = progressStore.appliedUpdates.single()
+            assertEquals(1L, applied.chapterId)
+            assertEquals(12, applied.lastPageRead)
+            assertEquals(8, applied.pagesLeft)
+            assertFalse(applied.read)
+
+            failPushes = true
+            val failedSync = coordinator.syncKoSync()
+            assertTrue("Expected Failure on push 503, got $failedSync", failedSync is CloudSyncBackendResult.Failure)
+            assertEquals(1, koSyncClient.retryQueue.size())
+            assertEquals(hashLocalAhead, koSyncClient.retryQueue.snapshot().single().document)
+        }
+
+    @Test
     fun googleDrivePkceAuthExchangeRefreshAndPeerDeltaSyncWorkEndToEnd() =
         runBlocking {
             val peerPayload = "peer-delta-bytes".toByteArray(StandardCharsets.UTF_8)
@@ -430,6 +644,194 @@ class CloudSyncCoordinatorTest {
         }
 
     @Test
+    fun googleDriveRefreshesOnHttp401AndRetriesSync() =
+        runBlocking {
+            val ownFilename = GoogleDrivePkceSyncService.seriesDeltaFilename(0L, "library", "phone-1")
+            var refreshCalls = 0
+            var listCalls = 0
+            val seenAuthHeaders = mutableListOf<String?>()
+
+            val okHttp =
+                fakeOkHttpClient { request ->
+                    when {
+                        request.url.encodedPath == "/token" -> {
+                            refreshCalls++
+                            jsonResponse(
+                                request,
+                                200,
+                                """{"access_token":"tok-fresh","expires_in":7200}""",
+                            )
+                        }
+                        request.method == "GET" && request.url.encodedPath == "/drive/v3/files" -> {
+                            listCalls++
+                            val auth = request.header("Authorization")
+                            seenAuthHeaders += auth
+                            if (auth == "Bearer tok-stale") {
+                                emptyResponse(request, 401)
+                            } else {
+                                jsonResponse(request, 200, """{"files":[{"id":"own-id","name":"$ownFilename"}]}""")
+                            }
+                        }
+                        request.url.encodedPath.startsWith("/upload/drive/v3/files") ->
+                            jsonResponse(request, 200, """{"id":"own-id","name":"$ownFilename"}""")
+                        else -> emptyResponse(request, 404)
+                    }
+                }
+
+            val now = 1_700_000_000_000L
+            val config =
+                InMemoryCloudSyncConfigStore(
+                    syncDeviceId = "phone-1",
+                    googleDriveClientId = "client-123",
+                    googleDriveAccessToken = "tok-stale",
+                    googleDriveRefreshToken = "ref-1",
+                )
+            val coordinator =
+                createCoordinator(
+                    config = config,
+                    okHttpClient = okHttp,
+                    bridge = FakeCloudSyncBackupBridge(localBytes = "local".toByteArray(StandardCharsets.UTF_8)),
+                    clockMillis = { now },
+                )
+
+            val result =
+                coordinator.syncGoogleDrive(
+                    apiBaseUrl = "https://drive.test",
+                    uploadBaseUrl = "https://drive.test",
+                    tokenEndpoint = "https://oauth.test/token",
+                )
+
+            assertTrue("Expected Success after 401 refresh, got $result", result is CloudSyncBackendResult.Success)
+            assertEquals(1, refreshCalls)
+            assertEquals(2, listCalls)
+            assertEquals(listOf("Bearer tok-stale", "Bearer tok-fresh"), seenAuthHeaders)
+            assertEquals("tok-fresh", config.googleDriveAccessToken)
+            assertEquals(now + 7_200_000L, config.googleDriveAccessTokenExpiryMs)
+        }
+
+    @Test
+    fun googleDriveSkipsUnchangedPeerDeltaWatermarksAndRestoresWhenPeerChanges() =
+        runBlocking {
+            val ownFilename = GoogleDrivePkceSyncService.seriesDeltaFilename(0L, "library", "phone-1")
+            val peerFilename = GoogleDrivePkceSyncService.seriesDeltaFilename(0L, "library", "tablet-2")
+            var peerModifiedTime = "2026-05-01T10:00:00Z"
+            var peerPayload = "peer-v1".toByteArray(StandardCharsets.UTF_8)
+            var peerDownloads = 0
+
+            val okHttp =
+                fakeOkHttpClient { request ->
+                    when {
+                        request.method == "GET" && request.url.encodedPath == "/drive/v3/files" ->
+                            jsonResponse(
+                                request,
+                                200,
+                                """{"files":[{"id":"own-id","name":"$ownFilename","modifiedTime":"2026-05-01T09:00:00Z"},{"id":"peer-id","name":"$peerFilename","modifiedTime":"$peerModifiedTime"}]}""",
+                            )
+                        request.url.encodedPath.startsWith("/upload/drive/v3/files") ->
+                            jsonResponse(request, 200, """{"id":"own-id","name":"$ownFilename"}""")
+                        request.method == "GET" && request.url.encodedPath == "/drive/v3/files/peer-id" -> {
+                            peerDownloads++
+                            Response
+                                .Builder()
+                                .request(request)
+                                .protocol(Protocol.HTTP_1_1)
+                                .code(200)
+                                .message("OK")
+                                .body(peerPayload.toResponseBody("application/octet-stream".toMediaType()))
+                                .build()
+                        }
+                        else -> emptyResponse(request, 404)
+                    }
+                }
+
+            val config =
+                InMemoryCloudSyncConfigStore(
+                    syncDeviceId = "phone-1",
+                    googleDriveClientId = "client-123",
+                    googleDriveAccessToken = "tok-valid",
+                )
+            val bridge = FakeCloudSyncBackupBridge(localBytes = "own".toByteArray(StandardCharsets.UTF_8))
+            val coordinator = createCoordinator(config, okHttp, bridge)
+
+            val first = coordinator.syncGoogleDrive(apiBaseUrl = "https://drive.test", uploadBaseUrl = "https://drive.test")
+            assertTrue(first is CloudSyncBackendResult.Success)
+            assertEquals(1, peerDownloads)
+            assertEquals(1, bridge.restoredPayloads.size)
+            assertArrayEquals(peerPayload, bridge.restoredPayloads[0])
+
+            val second = coordinator.syncGoogleDrive(apiBaseUrl = "https://drive.test", uploadBaseUrl = "https://drive.test")
+            assertTrue(second is CloudSyncBackendResult.Success)
+            assertEquals(1, peerDownloads)
+            assertEquals(1, bridge.restoredPayloads.size)
+
+            peerModifiedTime = "2026-05-02T12:00:00Z"
+            peerPayload = "peer-v2".toByteArray(StandardCharsets.UTF_8)
+            val third = coordinator.syncGoogleDrive(apiBaseUrl = "https://drive.test", uploadBaseUrl = "https://drive.test")
+            assertTrue(third is CloudSyncBackendResult.Success)
+            assertEquals(2, peerDownloads)
+            assertEquals(2, bridge.restoredPayloads.size)
+            assertArrayEquals(peerPayload, bridge.restoredPayloads[1])
+        }
+
+    @Test
+    fun googleDriveRedirectAuthAndDisconnectClearAllStoredState() =
+        runBlocking {
+            val okHttp =
+                fakeOkHttpClient { request ->
+                    if (request.url.encodedPath == "/token") {
+                        jsonResponse(
+                            request,
+                            200,
+                            """{"access_token":"tok-redirect","refresh_token":"ref-redirect","expires_in":3600}""",
+                        )
+                    } else {
+                        emptyResponse(request, 404)
+                    }
+                }
+
+            val config =
+                InMemoryCloudSyncConfigStore(
+                    googleDriveClientId = "client-redirect",
+                    googleDrivePeerWatermarks = mapOf("peer-id" to "series_abc_tablet.akabk|mtime:2026-05-01T00:00:00Z"),
+                )
+            val coordinator = createCoordinator(config, okHttp, FakeCloudSyncBackupBridge())
+
+            val authRequest =
+                coordinator.buildGoogleDriveAuthRequest(
+                    clientId = "client-redirect",
+                    redirectUri = CloudSyncCoordinator.DEFAULT_GOOGLE_DRIVE_REDIRECT_URI,
+                    state = "st-1",
+                )
+            assertEquals(authRequest.codeVerifier, config.googleDrivePkceVerifier)
+
+            val token =
+                coordinator.completeGoogleDriveAuthFromRedirect(
+                    authorizationCode = "code-redirect",
+                    returnedState = "st-1",
+                    tokenEndpoint = "https://oauth.test/token",
+                )
+            assertEquals("tok-redirect", token.accessToken)
+            assertEquals("tok-redirect", config.googleDriveAccessToken)
+            assertEquals("ref-redirect", config.googleDriveRefreshToken)
+            assertEquals("", config.googleDrivePkceVerifier)
+            assertTrue(config.googleDriveAccessTokenExpiryMs > 0L)
+
+            config.googleDrivePkceVerifier = "leftover-verifier"
+            coordinator.disconnectGoogleDrive()
+
+            assertEquals("", config.googleDriveAccessToken)
+            assertEquals("", config.googleDriveRefreshToken)
+            assertEquals(0L, config.googleDriveAccessTokenExpiryMs)
+            assertEquals("", config.googleDrivePkceVerifier)
+            assertEquals("", config.googleDrivePkceRedirectUri)
+            assertEquals("", config.googleDrivePkceState)
+            assertTrue(config.googleDrivePeerWatermarks.isEmpty())
+
+            val afterDisconnect = coordinator.syncGoogleDrive(apiBaseUrl = "https://drive.test", uploadBaseUrl = "https://drive.test")
+            assertTrue("Expected Skipped after disconnect, got $afterDisconnect", afterDisconnect is CloudSyncBackendResult.Skipped)
+        }
+
+    @Test
     fun syncAllConfiguredAggregatesMixedBackendOutcomesInOrder() =
         runBlocking {
             val okHttp =
@@ -493,6 +895,9 @@ class CloudSyncCoordinatorTest {
         bridge: CloudSyncBackupBridge,
         koSyncClient: KoSyncClient = KoSyncClient(okHttpClient),
         readingListManager: ReadingListManager? = null,
+        koSyncProgressStore: KoSyncProgressStore? = null,
+        readingListRelinkCatalogProvider: (suspend () -> Pair<List<LibrarySeriesRef>, List<LibraryChapterRef>>)? = null,
+        clockMillis: () -> Long = { 1_700_000_000_000L },
     ): CloudSyncCoordinator =
         CloudSyncCoordinator(
             configStore = config,
@@ -502,7 +907,9 @@ class CloudSyncCoordinatorTest {
             googleDriveSyncService = GoogleDrivePkceSyncService(okHttpClient),
             backupBridge = bridge,
             readingListManager = readingListManager,
-            clockMillis = { 1_700_000_000_000L },
+            koSyncProgressStore = koSyncProgressStore,
+            readingListRelinkCatalogProvider = readingListRelinkCatalogProvider,
+            clockMillis = clockMillis,
         )
 
     private fun encodeGzippedBackup(backup: Backup): ByteArray {
@@ -575,11 +982,43 @@ private class InMemoryCloudSyncConfigStore(
     override val googleDriveClientId: String = "",
     override var googleDriveAccessToken: String = "",
     override var googleDriveRefreshToken: String = "",
+    override var googleDriveAccessTokenExpiryMs: Long = 0L,
+    override var googleDrivePkceVerifier: String = "",
+    override var googleDrivePkceRedirectUri: String = "",
+    override var googleDrivePkceState: String = "",
+    override var googleDrivePeerWatermarks: Map<String, String> = emptyMap(),
+    override var readingListSyncMetadata: Map<String, String> = emptyMap(),
     override val koSyncServerUrl: String = "",
     override val koSyncUsername: String = "",
     override val koSyncPasswordHash: String = "",
     override val koSyncDeviceName: String = "",
 ) : CloudSyncConfigStore
+
+private data class AppliedKoSyncUpdate(
+    val chapterId: Long,
+    val lastPageRead: Int,
+    val pagesLeft: Int,
+    val read: Boolean,
+    val remoteTimestampMs: Long,
+)
+
+private class FakeKoSyncProgressStore(
+    private val chapters: List<KoSyncChapterSnapshot>,
+) : KoSyncProgressStore {
+    val appliedUpdates = mutableListOf<AppliedKoSyncUpdate>()
+
+    override suspend fun getRecentChapters(limit: Int): List<KoSyncChapterSnapshot> = chapters.take(limit)
+
+    override suspend fun applyRemoteProgress(
+        chapterId: Long,
+        lastPageRead: Int,
+        pagesLeft: Int,
+        read: Boolean,
+        remoteTimestampMs: Long,
+    ) {
+        appliedUpdates += AppliedKoSyncUpdate(chapterId, lastPageRead, pagesLeft, read, remoteTimestampMs)
+    }
+}
 
 private class FakeCloudSyncBackupBridge(
     private val localBytes: ByteArray = byteArrayOf(),

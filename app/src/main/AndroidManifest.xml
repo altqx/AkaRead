@@ -189,6 +189,26 @@
                     android:host="open"
                     android:scheme="mihon" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:pathPrefix="/oauth2redirect"
+                    android:scheme="app.akaread" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:host="oauth2redirect"
+                    android:scheme="app.akaread" />
+            </intent-filter>
             <intent-filter android:label="@string/open_in_akaread">
                 <action android:name="android.intent.action.SEND" />
 

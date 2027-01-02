@@ -112,6 +112,7 @@ fun BackupSettingsScreen(
     onSaveKoSync: (String, String, String, String) -> Unit = { _, _, _, _ -> },
     onLaunchGoogleDriveAuth: (String, String) -> Unit = { _, _ -> },
     onCompleteGoogleDriveAuth: (String, String, String) -> Unit = { _, _, _ -> },
+    onDisconnectGoogleDrive: () -> Unit = {},
     onExcludeDevicePreferencesChange: (Boolean) -> Unit = {},
     onSyncNowClick: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -557,6 +558,10 @@ fun BackupSettingsScreen(
                 showGoogleDriveDialog = false
                 onCompleteGoogleDriveAuth(clientId, redirectUri, authCode)
             },
+            onDisconnect = {
+                showGoogleDriveDialog = false
+                onDisconnectGoogleDrive()
+            },
             onDismiss = { showGoogleDriveDialog = false },
         )
     }
@@ -759,6 +764,7 @@ private fun GoogleDriveConfigDialog(
     connected: Boolean,
     onLaunchAuth: (String, String) -> Unit,
     onCompleteAuth: (String, String, String) -> Unit,
+    onDisconnect: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     var clientId by remember(initialClientId) { mutableStateOf(initialClientId) }
@@ -776,9 +782,9 @@ private fun GoogleDriveConfigDialog(
                 Text(
                     text =
                         if (connected) {
-                            "Google Drive PKCE authorization is active. Re-authorize to refresh credentials."
+                            "Google Drive PKCE authorization is active. Re-authorize to refresh credentials or disconnect."
                         } else {
-                            "Authorize with Google Drive using OAuth 2.0 PKCE, then paste the returned code."
+                            "Authorize with Google Drive using OAuth 2.0 PKCE. The browser redirects back automatically, or paste the returned code below."
                         },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -804,6 +810,15 @@ private fun GoogleDriveConfigDialog(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text("Authorize in Browser")
+                }
+                if (connected) {
+                    OutlinedButton(
+                        onClick = onDisconnect,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Disconnect")
+                    }
                 }
                 OutlinedTextField(
                     value = authorizationCode,

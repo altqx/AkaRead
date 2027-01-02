@@ -1,8 +1,10 @@
 package app.akaread.ui.deeplink
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.view.ViewGroup
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -49,6 +51,8 @@ import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import app.akaread.R
 import app.akaread.data.database.DatabaseHelper
 import app.akaread.data.database.models.Manga
+import app.akaread.data.sync.CloudSyncCoordinator
+import app.akaread.data.sync.CloudSyncJob
 import app.akaread.di.fromAppGraph
 import app.akaread.presentation.core.components.LoadingScreen
 import app.akaread.source.SourceManager
@@ -60,6 +64,8 @@ import app.akaread.ui.reader.ReaderActivity
 import app.akaread.util.chapter.syncChaptersWithSource
 import app.akaread.util.compose.AppComposeTheme
 import app.akaread.util.system.isInNightMode
+import app.akaread.util.system.toast
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -140,6 +146,11 @@ class DeepLinkActivity : BaseThemedActivity() {
 
     private fun resolveIntent(intent: Intent?) {
         resolveJob?.cancel()
+        val dataUri = intent?.data
+        if (isGoogleDriveOAuthRedirect(dataUri)) {
+            handleGoogleDriveOAuthRedirect(dataUri!!)
+            return
+        }
         val rawText =
             when (intent?.action) {
                 Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
@@ -155,6 +166,64 @@ class DeepLinkActivity : BaseThemedActivity() {
                 val result = resolver.resolve(rawText)
                 withContext(Dispatchers.Main) {
                     handleResult(result)
+                }
+            }
+    }
+
+    private fun isGoogleDriveOAuthRedirect(uri: Uri?): Boolean {
+        if (uri == null) return false
+        if (!uri.scheme.equals(GOOGLE_DRIVE_OAUTH_SCHEME, ignoreCase = true)) return false
+        val host = uri.host.orEmpty()
+        val path = uri.path.orEmpty()
+        return host.equals(GOOGLE_DRIVE_OAUTH_SEGMENT, ignoreCase = true) ||
+            path == "/$GOOGLE_DRIVE_OAUTH_SEGMENT" ||
+            path.startsWith("/$GOOGLE_DRIVE_OAUTH_SEGMENT/")
+    }
+
+    private fun handleGoogleDriveOAuthRedirect(uri: Uri) {
+        val error = uri.getQueryParameter("error")?.trim()
+        if (!error.isNullOrBlank()) {
+            toast("Google Drive authorization cancelled: $error", Toast.LENGTH_LONG)
+            finish()
+            return
+        }
+        val code = uri.getQueryParameter("code")?.trim()
+        if (code.isNullOrBlank()) {
+            toast("Google Drive authorization failed: missing code", Toast.LENGTH_LONG)
+            finish()
+            return
+        }
+        val state = uri.getQueryParameter("state")?.trim()
+        val fallbackRedirect =
+            uri
+                .buildUpon()
+                .clearQuery()
+                .fragment(null)
+                .build()
+                .toString()
+                .ifBlank { CloudSyncCoordinator.DEFAULT_GOOGLE_DRIVE_REDIRECT_URI }
+
+        uiState = DeepLinkUiState.Loading
+        resolveJob =
+            lifecycleScope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        CloudSyncCoordinator
+                            .fromAppGraph(applicationContext)
+                            .completeGoogleDriveAuthFromRedirect(
+                                authorizationCode = code,
+                                returnedState = state,
+                                fallbackRedirectUri = fallbackRedirect,
+                            )
+                    }
+                    CloudSyncJob.setupTask(applicationContext)
+                    toast("Google Drive connected")
+                    finish()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    toast(e.message ?: "Google Drive authorization failed", Toast.LENGTH_LONG)
+                    finish()
                 }
             }
     }
@@ -193,6 +262,11 @@ class DeepLinkActivity : BaseThemedActivity() {
             }
         startActivity(searchIntent)
         finish()
+    }
+
+    private companion object {
+        private const val GOOGLE_DRIVE_OAUTH_SCHEME = "app.akaread"
+        private const val GOOGLE_DRIVE_OAUTH_SEGMENT = "oauth2redirect"
     }
 }
 

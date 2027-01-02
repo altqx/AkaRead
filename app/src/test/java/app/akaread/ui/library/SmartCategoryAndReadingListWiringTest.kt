@@ -16,6 +16,7 @@ import app.akaread.ui.setting.importAndRelinkCblReadingList
 import eu.kanade.tachiyomi.source.model.SManga
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -219,6 +220,139 @@ class SmartCategoryAndReadingListWiringTest {
             )
         assertEquals(300L, nextTarget?.mangaId)
         assertEquals(3001L, nextTarget?.chapterId)
+    }
+
+    @Test
+    fun orderCategoriesByHierarchyNeverAliasesOrEmptiesFlatMutableLists() {
+        val defaultCat = Category.create("Default").apply { id = 0; order = -1 }
+        val manga = Category.create("Manga").apply { id = 1; order = 0 }
+        val manhwa = Category.create("Manhwa").apply { id = 2; order = 1 }
+
+        val emptyMutable = mutableListOf<Category>()
+        val orderedEmpty = orderCategoriesByHierarchy(emptyMutable)
+        assertNotSame(emptyMutable, orderedEmpty)
+        emptyMutable.clear()
+        emptyMutable.addAll(orderedEmpty)
+        assertTrue(emptyMutable.isEmpty())
+
+        val singleMutable = mutableListOf(manga)
+        val orderedSingle = orderCategoriesByHierarchy(singleMutable)
+        assertNotSame(singleMutable, orderedSingle)
+        singleMutable.clear()
+        singleMutable.addAll(orderedSingle)
+        assertEquals(listOf(1), singleMutable.map { it.id })
+
+        val flatMultiMutable = mutableListOf(defaultCat, manga, manhwa)
+        val orderedFlat = orderCategoriesByHierarchy(flatMultiMutable)
+        assertNotSame(flatMultiMutable, orderedFlat)
+        flatMultiMutable.clear()
+        flatMultiMutable.addAll(orderedFlat)
+        assertEquals(listOf(0, 1, 2), flatMultiMutable.map { it.id })
+    }
+
+    @Test
+    fun restoringBuiltInSmartCategoryPresetsPreservesCustomCategories() {
+        val store = InMemoryPreferenceStore()
+        val manager = SmartCategoryManager(store)
+
+        manager.setEnabled("preset_binge_ready", false)
+        manager.delete("preset_dropping_soon")
+        val customEnabled =
+            SmartCategory(
+                id = "custom_sci_fi",
+                name = "Sci-Fi Backlog",
+                query = "tag:Sci-Fi unread>0",
+                builtIn = false,
+                enabled = true,
+            )
+        val customDisabled =
+            SmartCategory(
+                id = "custom_paused",
+                name = "Paused Longform",
+                query = "unread>=20",
+                builtIn = false,
+                enabled = false,
+            )
+        manager.upsert(customEnabled)
+        manager.upsert(customDisabled)
+
+        val restored = manager.restoreBuiltInPresets()
+        val reloaded = SmartCategoryManager(store).getAll()
+        assertEquals(restored, reloaded)
+
+        val builtInIds = SmartCategoryManager.BUILT_IN_PRESETS.map { it.id }
+        assertEquals(builtInIds + listOf("custom_sci_fi", "custom_paused"), reloaded.map { it.id })
+        assertTrue(reloaded.filter { it.builtIn }.all { it.enabled })
+        assertEquals(customEnabled, reloaded.first { it.id == "custom_sci_fi" })
+        assertEquals(customDisabled, reloaded.first { it.id == "custom_paused" })
+    }
+
+    @Test
+    fun readingListNavigationResolvesNextAndPreviousEntriesAcrossGhostsAndDeleteRemovesList() {
+        val manager = ReadingListManager(InMemoryPreferenceStore())
+        val cblXml =
+            """
+            <?xml version="1.0" encoding="utf-8"?>
+            <ReadingList>
+              <Name>Crossover Reading Order</Name>
+              <Books>
+                <Book Series="Alpha" Number="1" IssueType="core" />
+                <Book Series="Beta" Number="2" IssueType="tie-in" />
+                <Book Series="Missing Ghost" Number="3" IssueType="core" />
+                <Book Series="Gamma" Number="4" IssueType="core" />
+              </Books>
+            </ReadingList>
+            """.trimIndent()
+
+        val summary =
+            importAndRelinkCblReadingList(
+                raw = cblXml,
+                formatHint = "crossover.cbl",
+                readingListManager = manager,
+                libraryMangas =
+                    listOf(
+                        libraryManga(id = 10L, title = "Alpha"),
+                        libraryManga(id = 20L, title = "Beta"),
+                        libraryManga(id = 30L, title = "Gamma"),
+                    ),
+                chapters =
+                    listOf(
+                        chapter(id = 101L, mangaId = 10L, number = 1f, name = "Chapter 1"),
+                        chapter(id = 201L, mangaId = 20L, number = 2f, name = "Chapter 2"),
+                        chapter(id = 301L, mangaId = 30L, number = 4f, name = "Chapter 4"),
+                    ),
+            )
+
+        val listId = summary.list.id
+        assertEquals(1, summary.remainingGhostCount)
+
+        val fromAlphaNext = manager.resolveNextChapter(listId, currentMangaId = 10L, currentChapterId = 101L)
+        assertEquals(20L, fromAlphaNext?.mangaId)
+        assertEquals(201L, fromAlphaNext?.chapterId)
+
+        val fromBetaNextSkipsGhost = manager.resolveNextChapter(listId, currentMangaId = 20L, currentChapterId = 201L)
+        assertEquals(30L, fromBetaNextSkipsGhost?.mangaId)
+        assertEquals(301L, fromBetaNextSkipsGhost?.chapterId)
+
+        assertNull(manager.resolveNextChapter(listId, currentMangaId = 30L, currentChapterId = 301L))
+
+        val fromGammaPrevSkipsGhost = manager.resolvePreviousChapter(listId, currentMangaId = 30L, currentChapterId = 301L)
+        assertEquals(20L, fromGammaPrevSkipsGhost?.mangaId)
+        assertEquals(201L, fromGammaPrevSkipsGhost?.chapterId)
+
+        val fromBetaPrev = manager.resolvePreviousChapter(listId, currentMangaId = 20L, currentChapterId = 201L)
+        assertEquals(10L, fromBetaPrev?.mangaId)
+        assertEquals(101L, fromBetaPrev?.chapterId)
+
+        assertNull(manager.resolvePreviousChapter(listId, currentMangaId = 10L, currentChapterId = 101L))
+
+        val coreOnlyPrev = manager.resolvePreviousChapter(listId, currentMangaId = 30L, currentChapterId = 301L, coreOnly = true)
+        assertEquals(10L, coreOnlyPrev?.mangaId)
+        assertEquals(101L, coreOnlyPrev?.chapterId)
+
+        manager.deleteList(listId)
+        assertTrue(manager.getLists().isEmpty())
+        assertTrue(manager.listsFlow.value.isEmpty())
     }
 
     private fun libraryManga(

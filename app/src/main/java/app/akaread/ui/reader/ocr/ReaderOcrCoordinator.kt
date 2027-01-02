@@ -1,5 +1,6 @@
 package app.akaread.ui.reader.ocr
 
+import android.content.Context
 import app.akaread.data.ocr.BubbleOcrEngine
 import app.akaread.data.ocr.ChapterOcrSearchIndex
 import app.akaread.data.ocr.MokuroDocument
@@ -15,6 +16,7 @@ import app.akaread.data.ocr.PopupRect
 import app.akaread.data.ocr.SrsCard
 import app.akaread.data.ocr.SrsRating
 import app.akaread.data.ocr.SrsVocabBuilder
+import app.akaread.data.ocr.YomitanDictionaryMeta
 import app.akaread.data.ocr.YomitanDictionaryStore
 import app.akaread.data.ocr.YomitanLookupResult
 import app.akaread.di.AppGraph
@@ -23,6 +25,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import java.util.concurrent.ConcurrentHashMap
 
 data class OcrHitLookupResult(
@@ -52,6 +56,7 @@ class ReaderOcrCoordinator(
     private val srsVocabBuilder: SrsVocabBuilder = AppGraph.get().srsVocabBuilder,
     private val mokuroParser: MokuroSidecarParser = MokuroSidecarParser(),
     private val searchIndex: ChapterOcrSearchIndex = ChapterOcrSearchIndex(),
+    persistedDictionariesDir: File? = null,
 ) {
     private val indexLock = Any()
 
@@ -61,6 +66,35 @@ class ReaderOcrCoordinator(
     private val pageResults = ConcurrentHashMap<Int, OcrPageResult>()
     private val _state = MutableStateFlow(buildState(activeLookup = null, searchQuery = "", searchMatches = emptyList()))
     val state: StateFlow<ReaderOcrState> = _state.asStateFlow()
+
+    init {
+        if (persistedDictionariesDir != null) {
+            reloadPersistedDictionaries(persistedDictionariesDir)
+        }
+    }
+
+    fun reloadPersistedDictionaries(
+        context: Context,
+        forceReload: Boolean = false,
+    ): Int = reloadPersistedDictionaries(yomitanDictionariesDir(context), forceReload)
+
+    fun reloadPersistedDictionaries(
+        directory: File,
+        forceReload: Boolean = false,
+    ): Int {
+        val loaded = reloadPersistedDictionaries(directory, yomitanDictionaryStore, forceReload)
+        refreshState()
+        return loaded
+    }
+
+    fun clearDictionaries(context: Context) {
+        clearDictionaries(yomitanDictionariesDir(context))
+    }
+
+    fun clearDictionaries(directory: File) {
+        clearPersistedDictionaries(directory, yomitanDictionaryStore)
+        refreshState(activeLookup = null)
+    }
 
     fun loadMokuroJson(rawJson: String): MokuroDocument {
         val document = mokuroParser.parse(rawJson)
@@ -434,5 +468,115 @@ class ReaderOcrCoordinator(
     companion object {
         const val DEFAULT_POPUP_WIDTH_PX = 320f
         const val DEFAULT_POPUP_HEIGHT_PX = 180f
+        const val YOMITAN_DICTIONARIES_DIR = "yomitan_dictionaries"
+
+        private val reloadLock = Any()
+
+        fun yomitanDictionariesDir(context: Context): File = File(context.filesDir, YOMITAN_DICTIONARIES_DIR)
+
+        fun persistAndImportZip(
+            context: Context,
+            store: YomitanDictionaryStore,
+            input: InputStream,
+        ): YomitanDictionaryMeta = persistAndImportZip(yomitanDictionariesDir(context), store, input)
+
+        fun persistAndImportZip(
+            directory: File,
+            store: YomitanDictionaryStore,
+            input: InputStream,
+        ): YomitanDictionaryMeta {
+            if (!directory.exists() && !directory.mkdirs()) {
+                throw IOException("Unable to create Yomitan dictionary directory: ${directory.absolutePath}")
+            }
+            val tempFile = File.createTempFile("yomitan_import_", ".zip.tmp", directory)
+            try {
+                tempFile.outputStream().buffered().use { out ->
+                    input.copyTo(out)
+                }
+                return synchronized(reloadLock) {
+                    val meta = store.importZip(tempFile)
+                    val targetFile = persistedDictionaryFile(directory, meta.title)
+                    if (targetFile.exists()) {
+                        targetFile.delete()
+                    }
+                    if (!tempFile.renameTo(targetFile)) {
+                        tempFile.copyTo(targetFile, overwrite = true)
+                        tempFile.delete()
+                    }
+                    meta
+                }
+            } catch (e: Throwable) {
+                tempFile.delete()
+                throw e
+            }
+        }
+
+        fun reloadPersistedDictionaries(
+            context: Context,
+            store: YomitanDictionaryStore,
+            forceReload: Boolean = false,
+        ): Int = reloadPersistedDictionaries(yomitanDictionariesDir(context), store, forceReload)
+
+        fun reloadPersistedDictionaries(
+            directory: File,
+            store: YomitanDictionaryStore,
+            forceReload: Boolean = false,
+        ): Int =
+            synchronized(reloadLock) {
+                if (!forceReload && store.loadedDictionaries.isNotEmpty()) {
+                    return store.loadedDictionaries.size
+                }
+                if (!directory.isDirectory) {
+                    return store.loadedDictionaries.size
+                }
+                val zipFiles =
+                    directory
+                        .listFiles { file -> file.isFile && file.extension.equals("zip", ignoreCase = true) }
+                        ?.sortedWith(compareBy<File> { it.lastModified() }.thenBy { it.name })
+                        .orEmpty()
+                for (zipFile in zipFiles) {
+                    runCatching { store.importZip(zipFile) }
+                }
+                store.loadedDictionaries.size
+            }
+
+        fun clearPersistedDictionaries(
+            context: Context,
+            store: YomitanDictionaryStore,
+        ) {
+            clearPersistedDictionaries(yomitanDictionariesDir(context), store)
+        }
+
+        fun clearPersistedDictionaries(
+            directory: File,
+            store: YomitanDictionaryStore,
+        ) {
+            synchronized(reloadLock) {
+                store.clear()
+                directory
+                    .listFiles { file ->
+                        file.isFile &&
+                            (
+                                file.extension.equals("zip", ignoreCase = true) ||
+                                    file.name.endsWith(".zip.tmp", ignoreCase = true)
+                            )
+                    }?.forEach { it.delete() }
+            }
+        }
+
+        private fun persistedDictionaryFile(
+            directory: File,
+            dictionaryTitle: String,
+        ): File {
+            val sanitized =
+                dictionaryTitle
+                    .trim()
+                    .replace(Regex("[^A-Za-z0-9._-]+"), "_")
+                    .trim('_')
+                    .take(64)
+                    .ifBlank { "dictionary" }
+            val hash = Integer.toHexString(dictionaryTitle.hashCode())
+            return File(directory, "${sanitized}_$hash.zip")
+        }
     }
 }
